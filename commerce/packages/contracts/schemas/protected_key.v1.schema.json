@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fedcommerce.local/schemas/protected_key.v1.schema.json",
+  "title": "protected_key.v1",
+  "description": "판매자 -> C. 보호 라운드 한 번에만 쓰는 X25519 임시 공개키(D0026). seller는 Bearer 토큰으로 확인하고 본문과 대조한다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "round_id", "seller_id", "key_agreement", "public_key"],
+  "properties": {
+    "schema_version": {"const": "protected_key.v1"},
+    "round_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+    "seller_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+    "key_agreement": {"const": "x25519"},
+    "public_key": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "X25519 공개키 32바이트의 소문자 hex"}
+  }
+}

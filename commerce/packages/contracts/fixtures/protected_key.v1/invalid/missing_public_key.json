@@ -1,0 +1,6 @@
+{
+  "schema_version": "protected_key.v1",
+  "round_id": "round-0007",
+  "seller_id": "seller-990001",
+  "key_agreement": "x25519"
+}

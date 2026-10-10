@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fedcommerce.local/schemas/protected_peers.v1.schema.json",
+  "title": "protected_peers.v1",
+  "description": "C -> 판매자. 고정 cohort 전원의 공개키가 모인 뒤 한 번 공개하는 라운드 설정(D0026). 판매자는 이 메시지의 정규 JSON SHA-256(peers_hash)을 제출에 적어 같은 키 목록을 받았음을 밝힌다. keys는 seller_id 오름차순이며 중복이 없다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "round_id", "model_version", "manifest_hash", "architecture_version",
+               "element_count", "clip", "frac_bits", "metric_clip", "metric_frac_bits", "keys"],
+  "properties": {
+    "schema_version": {"const": "protected_peers.v1"},
+    "round_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+    "model_version": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+    "manifest_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "architecture_version": {"type": "integer", "minimum": 1},
+    "element_count": {"type": "integer", "minimum": 1, "maximum": 2097148,
+                      "description": "manifest 순서로 펼친 delta 원소 수. 지표 칸 4개는 따로 붙는다"},
+    "clip": {"type": "number", "exclusiveMinimum": 0, "description": "2 x local_steps x learning_rate (D0026)"},
+    "frac_bits": {"const": 20},
+    "metric_clip": {"const": 64},
+    "metric_frac_bits": {"const": 10},
+    "keys": {
+      "type": "array",
+      "minItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["seller_id", "public_key"],
+        "properties": {
+          "seller_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+          "public_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    }
+  }
+}

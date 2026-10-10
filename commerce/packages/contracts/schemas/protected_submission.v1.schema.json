@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fedcommerce.local/schemas/protected_submission.v1.schema.json",
+  "title": "protected_submission.v1",
+  "description": "판매자 -> C. 마스크한 벡터(uint32 little-endian, element_count + 지표 4칸)의 바이트 설명(D0026). 개별 delta·loss·completed를 싣지 않는다. 학습을 끝내지 못한 판매자는 제출하지 않고, 라운드는 deadline에 폐기된다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "transport_mode", "round_id", "seller_id", "peers_hash",
+               "payload_sha256", "payload_nbytes"],
+  "properties": {
+    "schema_version": {"const": "protected_submission.v1"},
+    "transport_mode": {"const": "protected"},
+    "round_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+    "seller_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+    "peers_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "payload_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "payload_nbytes": {"type": "integer", "minimum": 20, "maximum": 8388608, "multipleOf": 4}
+  }
+}

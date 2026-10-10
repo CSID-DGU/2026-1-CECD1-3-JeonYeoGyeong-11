@@ -194,6 +194,19 @@ def _semantic_errors(contract: str, payload: Any) -> List[Tuple[str, str, str]]:
             out.append(("SCHEMA_INVALID", "/aggregated_in_round_id",
                         "disposition이 집계가 아닌데 aggregated_in_round_id가 non-null이다"))
 
+    if contract == "protected_peers.v1":
+        # D0026. Every seller derives its pair masks from this list, so it must be one fixed order,
+        # and the sum of N clipped values must not wrap around Z_2^32.
+        keys = [k for k in payload.get("keys") or [] if isinstance(k, dict)]
+        sellers = [k.get("seller_id") for k in keys]
+        if _dup(sellers) is not None or _dup([k.get("public_key") for k in keys]) is not None:
+            out.append(("SCHEMA_INVALID", "/keys", "keys 안에서 seller_id나 public_key가 중복됐다"))
+        elif sellers != sorted(sellers):
+            out.append(("SCHEMA_INVALID", "/keys", "keys가 seller_id 오름차순이 아니다"))
+        clip = payload.get("clip")
+        if isinstance(clip, (int, float)) and len(keys) * clip * 2 ** 20 >= 2 ** 31:
+            out.append(("SCHEMA_INVALID", "/clip", "N x clip x 2^20이 2^31 이상이라 합이 감긴다"))
+
     if contract in ("shared_model_manifest.v1", "delta_manifest.v1"):
         tensors = payload.get("tensors") or []
         names = [t.get("name") for t in tensors if isinstance(t, dict)]
