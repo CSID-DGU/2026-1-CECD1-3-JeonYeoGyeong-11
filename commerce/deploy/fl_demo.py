@@ -339,6 +339,16 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings) -> lis
     check("R7 a live catalog change on a cohort seller stops its FL: the round is discarded",
           changed.status_code == 201 and state == "discarded" and coordinator.registry.latest()["model_version"] == latest,
           "%s/%s" % (changed.status_code, state))
+
+    # R5 retries the home page, so a request that failed with 500 can still end in PASS.
+    # The merchant logs are where an unhandled exception in any app shows up.
+    crashed = {}
+    for seller_id in plan:
+        text = (root / seller_id / "merchant.log").read_bytes().decode("utf-8", "replace")
+        if text.count("Traceback (most recent call last)"):
+            crashed[seller_id] = text.count("Traceback (most recent call last)")
+    check("R8 no seller app logged an unhandled exception", not crashed,
+          ", ".join("%s:%d" % item for item in sorted(crashed.items())) or "0 tracebacks")
     return checks
 
 
