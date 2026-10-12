@@ -1,8 +1,9 @@
-"""C: coordinator HTTP app for synthetic rounds. Health only until it is configured.
+"""C: coordinator HTTP app for synthetic and protected rounds. Health only until it is configured.
 
 Routes and status codes are documented in this service's README; the invariants are
 interfaces.md §6 and §8. Without REGISTRY_DIR/AUTH_FILE/ROUND_STATE_DIR the app keeps
-the scaffold behaviour (health only). FL_MODE=protected fails closed at start (g4).
+the scaffold behaviour (health only). FL_MODE picks one round kind per process: protected
+(D0026, the default) adds the key and peers routes; synthetic_plaintext takes npz deltas.
 
 Interim, pending OQ13: contract_error.v1 has no authentication code, so a missing or
 invalid token gets 401 with `WWW-Authenticate: Bearer` and an empty body. Oversize
@@ -170,14 +171,26 @@ def create_app(settings: CoordinatorSettings | None = None, *, now=None) -> Fast
     async def model_weights(model_version: str):
         return Response(coordinator.registry.weights(_safe_id(model_version)), media_type="application/octet-stream")
 
-    @app.post("/rounds/{round_id}/submissions")
-    async def declare(round_id: str, request: Request):
+    async def _json_body(request: Request):
         body = await _read_capped(request, MAX_ENVELOPE_BYTES)
         try:
-            envelope = json.loads(body, parse_constant=_reject_constant)
+            return json.loads(body, parse_constant=_reject_constant)
         except ValueError:
             raise ContractError("SCHEMA_INVALID") from None
-        coordinator.declare(request.state.seller, _safe_id(round_id), envelope)
+
+    @app.post("/rounds/{round_id}/keys")
+    async def register_key(round_id: str, request: Request):
+        peers = coordinator.register_key(request.state.seller, _safe_id(round_id), await _json_body(request))
+        return Response(status_code=202) if peers is None else JSONResponse(peers)
+
+    @app.get("/rounds/{round_id}/peers")
+    async def peers(round_id: str, request: Request):
+        message = coordinator.peers(request.state.seller, _safe_id(round_id))
+        return Response(status_code=204) if message is None else JSONResponse(message)
+
+    @app.post("/rounds/{round_id}/submissions")
+    async def declare(round_id: str, request: Request):
+        coordinator.declare(request.state.seller, _safe_id(round_id), await _json_body(request))
         return Response(status_code=201, headers={"Location": "/rounds/%s/submissions/delta" % round_id})
 
     @app.put("/rounds/{round_id}/submissions/delta")

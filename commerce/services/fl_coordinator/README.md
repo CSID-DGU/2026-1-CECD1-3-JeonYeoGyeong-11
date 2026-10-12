@@ -1,6 +1,6 @@
 # FL coordinator · C
 
-진입점: `main:app`. `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR`가 없으면 health만 제공한다. 런처는 지금 이 값을 넘기지 않는다. 셋을 주면 아래 합성 라운드 경로를 연다. `FL_MODE=protected`(기본값)는 g4 전까지 기동 단계에서 `FeatureNotImplemented`로 실패하며, 평문으로 떨어지지 않는다. 검사는 `gate c1`.
+진입점: `main:app`. `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR`가 없으면 health만 제공한다. 런처는 지금 이 값을 넘기지 않는다. 셋을 주면 아래 라운드 경로를 연다. `FL_MODE`가 프로세스 하나의 라운드 종류를 정한다: `protected`(기본값, D0026)와 `synthetic_plaintext`(D0025). 보호 coordinator는 평문 제출을, 평문 coordinator는 키 교환을 403 `FORBIDDEN`으로 거부한다. 검사는 `gate c1`(합성)·`gate g4`(보호).
 작업 순서는 [C 카드](../../../docs/team/tasks/C.md)를 따른다. 합성 라운드는 생성 합성 텐서만 쓴다. 보호 프로토콜 미확정 상태에서 실데이터 경로를 활성화하지 않는다.
 
 ## 구성 요소
@@ -8,7 +8,7 @@
 - `round_core.py`: `SyntheticRound`(고정 cohort 전원 완료 시 균등 평균, 아니면 전체 폐기, 개별 delta는 메모리에만 두고 라운드가 끝나면 버림)와 `ModelRegistry`.
 - `aggregate_uniform(deltas)`: B의 실험실 실행기가 직접 부르는 같은 규칙이다. 입력은 고정 cohort 순서의 delta 목록이며 미완료 참여자는 `None`으로 넣는다. 반환값은 float32 균등 평균이고, 하나라도 `None`이거나 목록이 비면 `None`(라운드 폐기)이다. 결과는 비보호 FL 시뮬레이션이다(D0020).
 - `npz_payload.py`: npz 길이·항목·shape·dtype·유한값 검증.
-- `protected_round.py`: `ProtectedRound`, D0026의 보호 라운드(HTTP와 분리). 아직 HTTP와 `FL_MODE=protected`에 연결하지 않아 서비스는 계속 fail-closed다. 검사는 `gate g4`.
+- `protected_round.py`: `ProtectedRound`, D0026의 보호 라운드(HTTP와 분리). `FL_MODE=protected`의 `Coordinator`가 이것으로 라운드를 열며, clip은 `2 × local_steps × learning_rate`(`secure_mask.clip_for`)다. 검사는 `gate g4`.
   - 고정 cohort(5명 이상)의 `protected_key.v1`을 모아 `protected_peers.v1`을 한 번 공개한다. 같은 키 재전송은 멱등, 다른 키·다른 판매자와 같은 키는 `DUPLICATE_ROUND_SUBMIT`이다.
   - `protected_submission.v1`은 peers_hash(`MANIFEST_MISMATCH`)·round(`NOT_FOUND`)·길이와 SHA-256(`SCHEMA_INVALID`)을 확인한다. peers 공개 전 제출은 `ILLEGAL_STATE_TRANSITION`이다.
   - 전원이 제출했을 때만 Z_2^32에서 합해 평균 delta와 지표 합계를 낸다. 일부의 합은 만들지 않는다. deadline이 지나면 폐기하고 마지막 모델을 유지한다. 합이나 폐기 뒤에는 마스크 벡터와 키를 버린다.
@@ -31,7 +31,7 @@
   - `python -m commerce.services.fl_coordinator.import_release --registry <REGISTRY_DIR> --manifest <json> --weights <npz> --model-version <id> --kind trained|random_init`.
   - B의 불변 architecture config 등록값과의 대조는 그 등록부가 생긴 뒤 추가한다.
 
-## 합성 라운드 경로
+## 라운드 경로
 
 불변식은 [인터페이스](../../../docs/design/interfaces.md) §6·8에 있다. `/healthz`를 뺀 모든 경로는 판매자 Bearer 토큰이 필요하다. seller는 토큰에서 읽고 본문의 seller와 대조한다.
 
@@ -41,8 +41,10 @@
 | GET /models/latest | 인증 | 200 model_release, 미등록이면 404 |
 | GET /models/{model_version}/manifest | 인증 | 200 shared_model_manifest |
 | GET /models/{model_version}/weights | 인증 | 200 npz (`application/octet-stream`) |
-| POST /rounds/{round_id}/submissions | round_submission (1 MiB 이하) | 201 빈 본문, Location은 아래 PUT 경로 |
-| PUT /rounds/{round_id}/submissions/delta | npz (8 MiB 이하) | 202 round_submit_ack |
+| POST /rounds/{round_id}/keys | 보호만. protected_key.v1 (1 MiB 이하) | 전원의 키가 모였으면 200 protected_peers, 아니면 202 빈 본문 |
+| GET /rounds/{round_id}/peers | 보호만. 인증 | 200 protected_peers, 키가 덜 모였으면 204 |
+| POST /rounds/{round_id}/submissions | 합성: round_submission, 보호: protected_submission (1 MiB 이하) | 201 빈 본문, Location은 아래 PUT 경로 |
+| PUT /rounds/{round_id}/submissions/delta | 합성: npz, 보호: 마스크한 uint32 벡터 (8 MiB 이하) | 202 round_submit_ack |
 | GET /rounds/{round_id}/result | 인증 | 200 round_submit_ack |
 
 - ack는 accepted_on_time / aggregated_on_time / dropped_incomplete / round_discarded만 쓴다. POST 단계에서는 집계하지 않는다.
@@ -52,7 +54,8 @@
   - 404 `NOT_FOUND`(없는 모델·라운드·경로)
   - 422 검증 오류
   - 409 상태·중복·manifest 충돌·폐기된 라운드
-- 재시작 전 라운드의 결과 조회는 409 `ROUND_DISCARDED`다.
+- 재시작 전 라운드의 결과 조회는 409 `ROUND_DISCARDED`다. 보호 라운드가 deadline에 폐기된 뒤의 키·peers·제출도 같다.
+- 보호 라운드의 순서는 키 → peers → 마스크 벡터다. peers 공개 전 제출은 409 `ILLEGAL_STATE_TRANSITION`이다. 전원이 제출하기 전에는 합을 계산하지 않으며 부분합을 어디에도 내지 않는다.
 - PUT 전에 POST가 없으면 409 `ILLEGAL_STATE_TRANSITION`이다.
 - 전송 한도는 수신 중 누적 바이트에 적용한다.
 - **OQ13 전 임시 처리:** 토큰이 없거나 틀리면 401과 `WWW-Authenticate: Bearer`만 보내고 본문은 비운다. v1 enum에 인증 오류 코드가 없기 때문이다.

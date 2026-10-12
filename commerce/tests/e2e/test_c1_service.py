@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from commerce.packages.contracts.errors import ContractError, FeatureNotImplemented
+from commerce.packages.contracts.errors import ContractError
 from commerce.services.fl_coordinator.round_core import ModelRegistry, check_contract
 from commerce.services.fl_coordinator.service import Coordinator, RoundLedger, RoundSettings
 from commerce.tests.e2e import dummy_round as dummy
@@ -71,9 +71,11 @@ class OpeningRounds(_CoordinatorCase):
     def test_a_cohort_below_three_is_refused(self):
         self.assertEqual(self.code(self.coordinator().open_round, SELLERS[:2]), "SCHEMA_INVALID")
 
-    def test_protected_mode_fails_closed(self):
-        with self.assertRaises(FeatureNotImplemented):
-            Coordinator(ModelRegistry(self.root / "registry"), RoundLedger(self.root / "rounds"), mode="protected")
+    def test_a_plaintext_coordinator_has_no_key_exchange(self):
+        coordinator = self.coordinator()
+        config = coordinator.open_round(SELLERS)
+        self.assertEqual(self.code(coordinator.register_key, "seller-a", config["round_id"], {}), "FORBIDDEN")
+        self.assertEqual(self.code(coordinator.peers, "seller-a", config["round_id"]), "FORBIDDEN")
 
 
 class RoundOutcome(_CoordinatorCase):
@@ -123,8 +125,7 @@ class RoundOutcome(_CoordinatorCase):
         self.assertEqual(self.code(coordinator.declare, "seller-a", config["round_id"], submission), "FORBIDDEN")
         self.assertEqual(self.code(coordinator.declare, "seller-b", "round-other", submission), "NOT_FOUND")
         protected = dict(submission, transport_mode="protected")
-        self.assertIn(self.code(coordinator.declare, "seller-b", config["round_id"], protected),
-                      ("FORBIDDEN", "SCHEMA_INVALID", "INVALID_ENUM_VALUE"))
+        self.assertEqual(self.code(coordinator.declare, "seller-b", config["round_id"], protected), "FORBIDDEN")
 
 
 class Restart(_CoordinatorCase):
