@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -146,8 +147,16 @@ def _serve_coordinator(root: Path, variant: str):
     base = root / "fl" / variant
     app = create_app(CoordinatorSettings(base / "registry", base / "auth.json", base / "rounds",
                                          mode="synthetic_plaintext"))
+    # The central side's request log goes to a file in the demo root, so R9 can check it holds
+    # no customer, order or purchase identifier (G4: nothing of a transaction stays central).
+    log = logging.FileHandler(base / "coordinator.log", encoding="utf-8")
+    log.setFormatter(logging.Formatter("%(asctime)s %(name)s %(message)s"))
+    for name in ("uvicorn.error", "uvicorn.access"):
+        logger = logging.getLogger(name)
+        logger.handlers, logger.propagate = [log], False
+        logger.setLevel(logging.INFO)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=COORDINATOR_PORT,
-                                           log_level="warning", access_log=False))
+                                           log_config=None, access_log=True))
     thread = threading.Thread(target=server.run, name="fl-demo-coordinator", daemon=True)
     thread.start()
     return app.state.coordinator, server, thread
@@ -349,6 +358,24 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings) -> lis
             crashed[seller_id] = text.count("Traceback (most recent call last)")
     check("R8 no seller app logged an unhandled exception", not crashed,
           ", ".join("%s:%d" % item for item in sorted(crashed.items())) or "0 tracebacks")
+
+    # Every customer, order (basket) and purchase_event ID that any seller's ledger holds, and
+    # every token secret, looked for in everything the coordinator wrote: registry, round
+    # ledger, auth file and its request log. Item IDs are public catalog data and not checked.
+    from commerce.packages.recommender.feature_store import FeatureStore
+    secrets_ = set()
+    for seller_id in plan:
+        snap = FeatureStore(_paths(root, seller_id)[0], seller_id).snapshot()
+        for basket in snap.baskets:
+            secrets_ |= {basket.customer_id_local, basket.basket_id_local, basket.purchase_event_id}
+        secrets_.add(plan[seller_id]["token"].split(".", 1)[1])
+    central = [path for path in (root / "fl").rglob("*") if path.is_file()]
+    found = {path.relative_to(root).as_posix(): sum(1 for s in secrets_ if s.encode("utf-8") in path.read_bytes())
+             for path in central}
+    found = {path: hits for path, hits in found.items() if hits}
+    check("R9 nothing of a transaction or a token is in the coordinator's files or log", not found and central,
+          ", ".join("%s:%d" % item for item in sorted(found.items()))
+          or "%d identifiers, %d files" % (len(secrets_), len(central)))
     return checks
 
 
