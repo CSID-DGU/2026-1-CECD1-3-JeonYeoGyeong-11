@@ -1,7 +1,8 @@
 """Coordinator state over the round core: one variant, one registry, at most one open round.
 
-HTTP-free, so tests and a future trigger drive it directly. Opening a round is an
-operator action; who triggers rounds and when is still open (OQ08). The cohort is
+HTTP-free, so tests and the demo runner drive it directly. Opening a round is an
+operator action: commerce.deploy.fl_demo opens a fixed number (D0025); there is no
+scheduler in the first scope. The cohort is
 fixed when the round opens and never changes during it (D0017).
 
 Restart rule (interfaces.md §6): a round that was open when the coordinator stopped

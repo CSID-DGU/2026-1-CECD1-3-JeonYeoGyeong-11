@@ -126,7 +126,7 @@ def create_app(settings: CoordinatorSettings | None = None, *, now=None) -> Fast
     coordinator = Coordinator(ModelRegistry(settings.registry_dir), RoundLedger(settings.round_state_dir),
                               mode=settings.mode, **kwargs)
     sellers = SellerAuth(settings.auth_file)
-    app.state.coordinator = coordinator  # the operator side (open_round) is in-process until OQ08
+    app.state.coordinator = coordinator  # the operator side (open_round) stays in-process; no scheduler (D0025)
 
     @app.middleware("http")
     async def _authenticate(request: Request, call_next):
