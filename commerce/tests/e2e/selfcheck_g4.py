@@ -10,8 +10,10 @@ import unittest
 REMAINING = (
     "the team's decision on the policy rule that lets fl_demo run --mode protected (five sellers, separate"
     " processes; passed 9/9 locally on 2026-10-12 with B's snapshot_digest and A's sqlite fix applied)",
-    "delta size re-measured on the first trained release and a large seller before fixing the clip (D0026)",
-    "no customer transaction in central HTTP/log/temp/DB, checked with A and B on the service path",
+    "delta size measured once more on B's first lab-trained release (a ten-round FL base and a large synthetic"
+    " seller clipped nothing on 2026-10-12, docs/design/secure-aggregation.md §5)",
+    "no customer transaction on the central side beyond the coordinator: central_api and temp files, with A and B"
+    " (fl_demo --rehearse R9 covers the coordinator's files and request log)",
     "real-data protected rounds enabled only after the items above",
 )
 
