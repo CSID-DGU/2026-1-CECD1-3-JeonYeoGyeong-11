@@ -20,7 +20,7 @@
   - `provenance.json`은 학습된 release·random init·FL 라운드를 구분하는 로컬 운영 기록이며 서빙하지 않는다.
 - `service.Coordinator`: variant 하나의 상태다.
   - 운영자가 `open_round(cohort, RoundSettings(...))`로 라운드를 열며 cohort는 그때 고정된다. 열린 라운드는 한 번에 하나다.
-  - 누가 언제 라운드를 여는지(트리거)와 고정 라운드 수는 OQ08에서 정한다. 그때까지 라운드는 같은 프로세스 안에서만 연다(`app.state.coordinator`).
+  - 라운드는 운영자가 같은 프로세스 안에서 연다(`app.state.coordinator`). 합성 시연에서는 `commerce.deploy.fl_demo`가 고정 라운드 수만큼 연다(D0025). 판매자 쪽 참여는 C의 FL client가 시작하고 B는 스스로 학습하지 않는다([모델 경계](../../../docs/design/model.md) §5). 자동 스케줄러는 첫 범위 밖이다.
   - `RoundLedger`는 `ROUND_STATE_DIR`에 라운드마다 상태·기준 모델·deadline·cohort 크기·결과 모델만 쓴다. delta·지표·비밀·참여자 ID는 쓰지 않는다.
   - 재시작하면 열려 있던 라운드를 `discarded`로 기록하고 그 round_id는 다시 쓰지 않는다.
 - `auth.py`: 판매자 토큰 `<seller_id>.<secret>`. `AUTH_FILE`(파일)에는 scrypt 해시만 둔다.
