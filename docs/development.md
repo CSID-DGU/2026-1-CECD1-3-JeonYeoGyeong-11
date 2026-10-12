@@ -109,7 +109,7 @@ flowchart LR
 
 `ContractError`는 기존 v1 코드와 로컬 `field_path`를 가진다. `to_payload()`는 고객/상품 ID 누출을 막기 위해 상세 경로와 원문을 제거하고 유효한 `contract_error.v1`을 만든다. A가 실제 API를 추가할 때 인증 401, 권한 403, 없음 404, 충돌 409, 검증 422 등 동작에 맞춰 매핑한다.
 
-`FeatureNotImplemented`와 `JobBusyError`는 로컬 예외다. v1 JSON enum에 새 코드를 넣지 않았다. 미구현 예외를 잡아 정상 추천·delivered·학습 완료로 바꾸지 않는다. 현재 FL enabled=true는 protected/synthetic_plaintext 모두 시작 실패한다. 합성 모드조차 입력 출처 확인과 전송 구현이 준비된 뒤 활성화한다.
+`FeatureNotImplemented`와 `JobBusyError`는 로컬 예외다. v1 JSON enum에 새 코드를 넣지 않았다. 미구현 예외를 잡아 정상 추천·delivered·학습 완료로 바꾸지 않는다. FL enabled=true는 protected/synthetic_plaintext 모두 coordinator URL·토큰·합성 입력 확인 파일이 있어야 시작한다(D0025). 판매자 앱의 환경변수 경로에는 확인 파일이 없어 시작 실패하며, 확인 파일은 `commerce/deploy/fl_demo.py`만 만든다. 실데이터 보호 라운드는 G4의 마지막 단계에서 켠다.
 
 ## 남은 결정과 인계
 

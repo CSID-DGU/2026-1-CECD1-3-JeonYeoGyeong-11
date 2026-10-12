@@ -1,4 +1,4 @@
-"""One synthetic round and one release install, driven over B's runtime and the seller job executor.
+"""One round (synthetic or protected) and one release install, over B's runtime and the seller job executor.
 
 Every B call runs on the injected jobs executor (one worker per seller), so training
 never overlaps another seller task and never blocks a request loop. FLClient.start
@@ -7,10 +7,14 @@ passed as `check_input`; c1 also drives them directly with a generated-tensor ru
 """
 from __future__ import annotations
 
+import time
+from datetime import datetime, timezone
 from typing import Callable
 
+from commerce.packages.contracts.errors import ContractError
 from commerce.packages.contracts.ports import RecommenderRuntime, SellerJobExecutor
 from commerce.packages.contracts.types import ModelVariant, Payload
+from commerce.packages.fl_client.secure_mask import MaskingSession
 from commerce.packages.fl_client.submission import build_submission, check_round_matches, verify_release
 from commerce.packages.fl_client.transport import CoordinatorTransport
 
@@ -36,6 +40,41 @@ def participate(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport:
     result = jobs.submit(lambda: runtime.train_round(local_data_ref, config, model_variant=model_variant)).result()
     submission, payload = build_submission(runtime.seller_id, manifest, config, result)
     return transport.submit(config["round_id"], submission, payload)
+
+
+def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport: CoordinatorTransport,
+                          model_variant: ModelVariant, *, config: Payload,
+                          check_input: Callable[[str], None] | None = None, poll_seconds: float = 1.0,
+                          sleep: Callable[[float], None] = time.sleep,
+                          now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> Payload | None:
+    """One protected round for this seller (D0026). Returns the ack, or None when nothing was submitted.
+
+    The round's model and the input are checked first; then a fresh X25519 key is sent before
+    training, so the other members are not kept waiting while this seller trains. Training is
+    the same as a synthetic round. A seller that did not complete
+    submits nothing (protected_submission.v1 carries no completed flag) and the round is
+    discarded at its deadline. Once the peers message is out, the delta is clipped, quantized
+    and masked; the private key is gone after that and only the masked bytes are sent.
+    """
+    round_id = config["round_id"]
+    manifest = jobs.submit(lambda: runtime.get_shared_manifest(model_variant=model_variant)).result()
+    check_round_matches(config, manifest)  # a different variant or base: do not train
+    local_data_ref = jobs.submit(runtime.get_local_data_ref).result()
+    if check_input is not None:
+        jobs.submit(lambda: check_input(local_data_ref)).result()
+    session = MaskingSession(runtime.seller_id, round_id)
+    peers = transport.send_key(round_id, session.key_message())
+    result = jobs.submit(lambda: runtime.train_round(local_data_ref, config, model_variant=model_variant)).result()
+    if not result.completed:
+        return None
+    deadline = datetime.strptime(config["deadline"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    while peers is None:
+        if now() > deadline:
+            raise ContractError("ROUND_DISCARDED")  # a member never sent its key
+        sleep(poll_seconds)
+        peers = transport.peers(round_id)
+    envelope, payload = session.submit(peers, manifest, result.shared_delta, result.metrics)
+    return transport.submit(round_id, envelope, payload)
 
 
 def install_latest(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport: CoordinatorTransport,

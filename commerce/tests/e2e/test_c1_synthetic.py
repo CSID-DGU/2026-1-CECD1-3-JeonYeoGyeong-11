@@ -134,11 +134,12 @@ class StartRules(_LoopCase):
         asyncio.run(client.start())
         asyncio.run(client.stop())
 
-    def test_plaintext_needs_coordinator_token_and_attestation(self):
+    def test_both_modes_need_coordinator_token_and_attestation(self):
+        # protected too: real-data protected rounds are the last G4 step (D0025 attestation until then)
         for config in (FLClientConfig(enabled=True, mode="synthetic_plaintext"),
                        FLClientConfig(enabled=True, mode="synthetic_plaintext", coordinator_url="http://x", token="t"),
-                       FLClientConfig(enabled=True, mode="protected", coordinator_url="http://x", token="t",
-                                      synthetic_attestation=Path("a.json"))):
+                       FLClientConfig(enabled=True, mode="protected"),
+                       FLClientConfig(enabled=True, mode="protected", coordinator_url="http://x", token="t")):
             with self.assertRaises(FeatureNotImplemented):
                 self.run_start(config)
 
