@@ -7,7 +7,6 @@ import os
 import unittest
 
 REMAINING = (
-    "redelivery after a B failure reflected exactly once, checked through the real runtime",
     "the same flow as separate processes is commerce.deploy.fl_demo --rehearse (manual)",
 )
 
