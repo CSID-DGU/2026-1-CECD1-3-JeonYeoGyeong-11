@@ -4,6 +4,7 @@
     python -m commerce.deploy.fl_demo --rounds 2 --keep     # stay up afterwards (Ctrl+C to stop)
     python -m commerce.deploy.fl_demo --rounds 2 --rehearse # whole-flow checks over A's screens and routes
     python -m commerce.deploy.fl_demo --encoder-dir <frozen_text> --release-dir <release>  # real model
+    python -m commerce.deploy.fl_demo --mode protected --rounds 2 --rehearse  # D0026 masking, five sellers
 
 run_local keeps FL off. This runner builds a fresh demo root (commerce/deploy/var/fl_demo/<time>/,
 Git-ignored), fills each seller's feature store from B's deterministic g3 scenario, writes a
@@ -13,7 +14,12 @@ merchant app per seller (A's create_app) with FL_MODE=synthetic_plaintext. It th
 number of rounds over the cohort; the fourth seller is not in the cohort and only installs the
 new base (install_only). With --rehearse that seller is filled through A's demo seed instead and
 the run ends with HTTP checks of the whole flow (see commerce/deploy/README.md). Every seller's FL client refuses to submit if its snapshot no longer matches the
-attestation, for instance after a live order. Generated synthetic input only; no protection.
+attestation, for instance after a live order. Generated synthetic input only.
+
+--mode protected runs the same flow with FL_MODE=protected (D0026): the cohort grows to five
+(two more sellers from the same generator, the protocol's minimum) and every round is pairwise
+masked, so the coordinator only sees the sum. The attestation is still required: protected FL on
+real data is the last G4 step.
 """
 from __future__ import annotations
 
@@ -33,6 +39,24 @@ ROOT = Path(__file__).resolve().parents[2]
 COORDINATOR_PORT = 8250  # apart from run_local's 8200 so both can run
 MERCHANT_BASE_PORT = 8150  # seller i listens on 8150 + i
 GENERATOR = "commerce.packages.recommender.scenario.g3"
+MODES = ("synthetic_plaintext", "protected")
+PROTECTED_EXTRA = ("g3-seller-d", "g3-seller-e")  # a protected cohort has at least five members (D0026)
+
+
+def _scenario(mode: str):
+    """B's g3 scenario; for protected rounds two more grocery sellers from the same generator."""
+    from commerce.packages.recommender import scenario as sc
+    data = sc.scenario()
+    if mode == "protected":
+        for k, seller in enumerate(PROTECTED_EXTRA, start=len(sc.COHORT)):
+            data.sellers[seller] = sc._seller(seller, sc.GROCERY, "식품", "%s-item" % seller.rsplit("-", 1)[1],
+                                              customers=30, visits=7, seed=10 + k, with_new_item=True)
+    return data
+
+
+def _cohort(mode: str) -> tuple[str, ...]:
+    from commerce.packages.recommender import scenario as sc
+    return sc.COHORT + (PROTECTED_EXTRA if mode == "protected" else ())
 
 
 def _expected_digest(seller) -> str:
@@ -73,7 +97,7 @@ def _seed_storefront(root: Path, seller_id: str) -> None:
 
 
 def prepare(root: Path, *, tiny: bool, encoder_dir: str | None, release_dir: str | None, variant: str,
-            storefront_from_a: bool = False) -> dict:
+            storefront_from_a: bool = False, mode: str = "synthetic_plaintext") -> dict:
     """Fresh stores, attestations for the cohort, base-0 and tokens. Returns the seller plan.
 
     Cohort sellers get B's deterministic g3 scenario and an attestation. The seller outside
@@ -89,10 +113,10 @@ def prepare(root: Path, *, tiny: bool, encoder_dir: str | None, release_dir: str
     if root.exists() and any(root.iterdir()):
         raise SystemExit("demo root must be new or empty: %s" % root)  # never reuse an existing store
     make = _runtime_factory(tiny, encoder_dir)
-    data = sc.scenario()
+    data, cohort = _scenario(mode), _cohort(mode)
     plan, manifest, tensors = {}, None, None
     for seller_id, seller in data.sellers.items():
-        in_cohort = seller_id in sc.COHORT
+        in_cohort = seller_id in cohort
         plan[seller_id] = {"in_cohort": in_cohort}
         if not in_cohort and storefront_from_a:
             _seed_storefront(root, seller_id)
@@ -125,10 +149,10 @@ def prepare(root: Path, *, tiny: bool, encoder_dir: str | None, release_dir: str
     return plan
 
 
-def _tamper(root: Path, seller_id: str, tiny: bool, encoder_dir: str | None) -> None:
+def _tamper(root: Path, seller_id: str, tiny: bool, encoder_dir: str | None, mode: str) -> None:
     """Show the OQ17 guard: one purchase the generator did not write, as a live order would be."""
     from commerce.packages.recommender import scenario as sc
-    seller = sc.scenario().sellers[seller_id]
+    seller = _scenario(mode).sellers[seller_id]
     features, models, _ = _paths(root, seller_id)
     runtime = _runtime_factory(tiny, encoder_dir)(seller_id, features, models)
     try:
@@ -141,12 +165,11 @@ def _tamper(root: Path, seller_id: str, tiny: bool, encoder_dir: str | None) -> 
     print("tampered: %s got one purchase outside its attestation" % seller_id, flush=True)
 
 
-def _serve_coordinator(root: Path, variant: str):
+def _serve_coordinator(root: Path, variant: str, mode: str):
     import uvicorn
     from commerce.services.fl_coordinator.main import CoordinatorSettings, create_app
     base = root / "fl" / variant
-    app = create_app(CoordinatorSettings(base / "registry", base / "auth.json", base / "rounds",
-                                         mode="synthetic_plaintext"))
+    app = create_app(CoordinatorSettings(base / "registry", base / "auth.json", base / "rounds", mode=mode))
     # The central side's request log goes to a file in the demo root, so R9 can check it holds
     # no customer, order or purchase identifier (G4: nothing of a transaction stays central).
     log = logging.FileHandler(base / "coordinator.log", encoding="utf-8")
@@ -189,12 +212,12 @@ def run(args) -> int:
     root = Path(args.root) if args.root else ROOT / "commerce/deploy/var/fl_demo" / datetime.now(
         timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     tiny = not args.encoder_dir
-    print("demo root: %s (%s model)" % (root, "CI-sized" if tiny else "real"), flush=True)
+    print("demo root: %s (%s model, %s)" % (root, "CI-sized" if tiny else "real", args.mode), flush=True)
     plan = prepare(root, tiny=tiny, encoder_dir=args.encoder_dir, release_dir=args.release_dir, variant=args.variant,
-                   storefront_from_a=args.rehearse)
+                   storefront_from_a=args.rehearse, mode=args.mode)
     if args.tamper:
-        _tamper(root, args.tamper, tiny, args.encoder_dir)
-    coordinator, server, thread = _serve_coordinator(root, args.variant)
+        _tamper(root, args.tamper, tiny, args.encoder_dir, args.mode)
+    coordinator, server, thread = _serve_coordinator(root, args.variant, args.mode)
     coordinator_url = "http://127.0.0.1:%d" % COORDINATOR_PORT
     processes: list[subprocess.Popen] = []
     logs: list = []
@@ -204,7 +227,7 @@ def run(args) -> int:
             port = MERCHANT_BASE_PORT + i
             command = [sys.executable, "-m", "commerce.deploy.fl_demo", "merchant", "--root", str(root),
                        "--seller", seller_id, "--port", str(port), "--coordinator", coordinator_url,
-                       "--variant", args.variant]
+                       "--variant", args.variant, "--mode", args.mode]
             if args.encoder_dir:
                 command += ["--encoder-dir", args.encoder_dir]
             if not info["in_cohort"]:
@@ -226,7 +249,7 @@ def run(args) -> int:
             deadline_seconds=args.deadline)
         results = []
         for number in range(1, args.rounds + 1):
-            config = coordinator.open_round(sc.COHORT, settings)
+            config = coordinator.open_round(_cohort(args.mode), settings)
             print("round %d open: %s on %s" % (number, config["round_id"], config["model_version"]), flush=True)
             while coordinator.ledger.get(config["round_id"])["state"] == "open":
                 time.sleep(0.5)
@@ -244,7 +267,7 @@ def run(args) -> int:
         ok = all(state == "aggregated" for state in results)
         print("FL DEMO %s: rounds=%s" % ("OK" if ok else "INCOMPLETE", ",".join(results)), flush=True)
         if args.rehearse:
-            checks = rehearse(plan, root, coordinator, args.variant, settings)
+            checks = rehearse(plan, root, coordinator, args.variant, settings, _cohort(args.mode))
             failed = [name for name, passed, _ in checks if not passed]
             print("REHEARSAL %s: checks=%d failed=%s" % ("OK" if not failed else "FAILED", len(checks),
                                                           ",".join(failed) or "none"), flush=True)
@@ -270,7 +293,8 @@ def run(args) -> int:
             log.close()
 
 
-def rehearse(plan: dict, root: Path, coordinator, variant: str, settings) -> list[tuple[str, bool, str]]:
+def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
+             cohort: tuple[str, ...]) -> list[tuple[str, bool, str]]:
     """Whole-flow checks over HTTP after the rounds (A screens + B runtime + C coordinator).
 
     The storefront is the seller outside the cohort, filled through A's demo seed. Every
@@ -337,11 +361,11 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings) -> lis
         check("R6 seller compare screen shows the four arms", login.status_code == 303 and compare.status_code == 200
               and arms, "%s/%s" % (login.status_code, compare.status_code))
 
-    cohort_seller = sc.COHORT[0]
+    cohort_seller = cohort[0]
     with httpx.Client(base_url=plan[cohort_seller]["url"], timeout=60.0) as api:
         changed = api.post("/sellers/%s/catalog-items" % cohort_seller, json={
             "item_id_local": "rehearsal-live-item", "title_text": "리허설 상품", "display_price_minor": 1000})
-    guard = coordinator.open_round(sc.COHORT, replace(settings, deadline_seconds=20))
+    guard = coordinator.open_round(cohort, replace(settings, deadline_seconds=20))
     while coordinator.ledger.get(guard["round_id"])["state"] == "open":
         time.sleep(0.5)
     state = coordinator.ledger.get(guard["round_id"])["state"]
@@ -387,12 +411,16 @@ def merchant(args) -> int:
     from commerce.services.merchant_api.main import create_app
 
     features, models, attest = _paths(Path(args.root), args.seller)
-    settings = MerchantSettings(
-        seller_id=args.seller, feature_db_path=features, model_dir=models,
-        fl=FLClientConfig(enabled=True, mode="synthetic_plaintext", model_variant=args.variant,
-                          coordinator_url=args.coordinator, token=os.environ["FL_DEMO_TOKEN"],
-                          synthetic_attestation=None if args.install_only else attest,
-                          install_only=args.install_only, poll_seconds=1.0))
+    attest = None if args.install_only else attest
+    if args.mode == "protected":
+        fl = FLClientConfig(enabled=True, mode="protected", model_variant=args.variant,
+                            coordinator_url=args.coordinator, token=os.environ["FL_DEMO_TOKEN"],
+                            synthetic_attestation=attest, install_only=args.install_only, poll_seconds=1.0)
+    else:
+        fl = FLClientConfig(enabled=True, mode="synthetic_plaintext", model_variant=args.variant,
+                            coordinator_url=args.coordinator, token=os.environ["FL_DEMO_TOKEN"],
+                            synthetic_attestation=attest, install_only=args.install_only, poll_seconds=1.0)
+    settings = MerchantSettings(seller_id=args.seller, feature_db_path=features, model_dir=models, fl=fl)
     factory = _runtime_factory(not args.encoder_dir, args.encoder_dir)
     app = create_app(settings, context_factory=lambda s: build_context(s, runtime_factory=factory))
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning", access_log=False)
@@ -406,6 +434,8 @@ def main(argv=None) -> int:
     for p in (parser, child):
         p.add_argument("--variant", default="text_relation", choices=("text_only", "text_relation"))
         p.add_argument("--encoder-dir", help="frozen encoder folder for the real model (omit: CI-sized model)")
+        p.add_argument("--mode", default="synthetic_plaintext", choices=MODES,
+                       help="protected: pairwise-masked rounds over a five-seller cohort (D0026)")
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--root", help="new or empty demo folder (default: commerce/deploy/var/fl_demo/<time>)")
     parser.add_argument("--release-dir", help="first release folder (release.json, manifest.json, weights.npz)")

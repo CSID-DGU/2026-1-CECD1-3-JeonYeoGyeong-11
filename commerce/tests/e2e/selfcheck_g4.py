@@ -8,8 +8,8 @@ import os
 import unittest
 
 REMAINING = (
-    "the same protected round as separate processes: fl_demo has three cohort sellers and its policy rule allows"
-    " only synthetic_plaintext, so a protected demo needs five sellers and a policy decision",
+    "the team's decision on the policy rule that lets fl_demo run --mode protected (five sellers, separate"
+    " processes; passed 9/9 locally on 2026-10-12 with B's snapshot_digest and A's sqlite fix applied)",
     "delta size re-measured on the first trained release and a large seller before fixing the clip (D0026)",
     "no customer transaction in central HTTP/log/temp/DB, checked with A and B on the service path",
     "real-data protected rounds enabled only after the items above",
