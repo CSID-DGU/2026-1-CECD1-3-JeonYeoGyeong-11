@@ -133,7 +133,17 @@ def mask(self, vec, peers, round_id, model_version):
   | model.md §6 | 0.08 | 큰 판매자 | 0.0263 | 0.0195 | 0 | 0.33 |
 
   - 결론: 8건 모두 clip에 잘린 원소가 없고, 가장 큰 값도 clip의 43%다. `clip = 2 × local_steps × learning_rate`를 유지한다. 작은 판매자는 epoch 상한 때문에 step이 덜 돌아 §6 설정에서도 delta가 작다.
-  - 한계: base는 B의 실험실에서 학습한 첫 release가 아니라 합성 cohort의 FL 10라운드 결과이고, 판매자는 모두 합성이다. B의 첫 release가 나오면 같은 스크립트로 한 번 더 잰다. 스크립트는 저장소 밖(`clip_probe.py`)에 두었다.
+  - B의 실험실 release로 다시 잰 결과(같은 날): base는 `ic100-R_lm-r500`(text_relation)과 `ic100-T_lm-r500`(text_only)이다. 둘 다 Instacart 판매자 100곳의 비보호 FL 500라운드이고 가중치 최대는 3.93·3.99다. 판매자와 설정은 위와 같다.
+
+  | release | 설정 | clip | g3 cohort 3곳 최대 | 큰 판매자 최대 | 잘린 원소 | 최대 / clip |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | R_lm | fl_demo | 0.04 | 0.0130~0.0138 | 0.0168 | 0 | 0.42 |
+  | R_lm | model.md §6 | 0.08 | 0.0115~0.0116 | 0.0267 | 0 | 0.33 |
+  | T_lm | fl_demo | 0.04 | 0.0133~0.0137 | 0.0169 | 0 | 0.42 |
+  | T_lm | model.md §6 | 0.08 | 0.0115~0.0119 | 0.0290 | 0 | 0.36 |
+
+  - 결론: 두 base와 두 variant의 24건 모두 잘린 원소가 없다. delta의 상한은 AdamW의 `local_steps × lr × (1 + weight_decay × max|w|)`로 데이터와 무관하게 정해지고, 측정값은 그 상한 아래다. 그래서 실제 Instacart 판매자 측정은 이 확인에 필요하지 않다고 본다. optimizer나 학습 설정을 크게 바꾸면 다시 잰다.
+  - 한계: 판매자는 모두 합성이다. clip을 넘는 값은 잘려 평균이 조금 치우칠 뿐 개별 값이 드러나지는 않으며, 합의 감김은 coordinator가 라운드를 열 때 막는다. 스크립트는 저장소 밖(`clip_probe.py`)에 두었다.
 - uint32는 float32와 같은 4바이트다. 전송 한도 8 MiB([인터페이스](interfaces.md) §5)는 마스크 전에도 후에도 같다. 헤더를 제외하면 약 209만 원소가 상한이다.
 
 ## 6. 한계와 결정
