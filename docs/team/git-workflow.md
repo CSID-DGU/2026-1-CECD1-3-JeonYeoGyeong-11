@@ -162,13 +162,13 @@ GitHub에서 팀 계정 셋이 자동화로 오인돼 숨겨졌다. 짧은 시�
 ## CI와 저장소 설정
 
 GitLab Free가 강제하는 것은 세 가지다. 사람이 설정한다.
-- `main` 보호: Allowed to push and merge = No one, Allowed to merge = Developers + Maintainers, Allowed to force push = 끔.
+- `main` 보호: Allowed to push and merge = No one, Allowed to merge = Maintainers(Owner 포함), Allowed to force push = 끔.
 - 파이프라인 통과: Pipelines must succeed 켬, Skipped pipelines are considered successful 끔. 파이프라인은 `.gitlab-ci.yml`의 job `scaffold`다. lock을 설치하고 gate contracts·scaffold·docs·policy·business, smoke 실행, `commerce/tools` 단위 테스트를 차례로 돌린다. target이 `main`인 MR과 `main` push에서 돈다.
 - thread 해결: All threads must be resolved 켬.
 
 병합 설정: Merge method = Merge commit(semi-linear·fast-forward가 아니다. 브랜치를 최신으로 맞추라고 요구하지 않아 rebase가 필요 없다), Squash commits when merging = Do not allow, Delete source branch 기본 켬, Auto-cancel redundant pipelines 켬.
 
-그룹과 멤버: 그룹은 비공개다. Owner는 A와 B 두 명이라 한 계정이 막혀도 관리할 수 있다. C는 Maintainer 또는 Developer다. 아래 runner 때문에 멤버는 팀 세 사람만 둔다.
+그룹과 멤버: 그룹은 비공개다. Owner는 A와 B 두 명이라 한 계정이 막혀도 관리할 수 있다. C는 Maintainer다(`main` 병합이 Maintainer 이상이라 Developer로는 병합할 수 없다). 아래 runner 때문에 멤버는 팀 세 사람만 둔다.
 
 **CI runner.** 파이프라인은 B의 PC(Windows 11, Docker 없음)에 등록한 GitLab Runner로 돈다. shell 실행기·PowerShell이고 태그는 `jyg-pc`다. runner는 관리자 권한이 아니라 B의 사용자 계정으로 실행한다. GitLab이 제공하는 instance runner는 끈다. 그래서 무료 월 400분을 쓰지 않는다(GitHub 실측으로는 월 1,000분 이상 필요할 수 있었다, 추정).
 - PC가 꺼져 있으면 파이프라인은 대기했다가 PC가 켜지면 돈다. 그동안은 병합할 수 없다. 급하면 B에게 알린다.
