@@ -5,7 +5,7 @@
 # 어디서 도나
 #   B의 PC(Windows 11, Docker 없음)에 등록한 GitLab Runner다. shell 실행기, 태그
 #   `jyg-pc`, shell은 Windows PowerShell 5.1(`shell = "powershell"`, 이 PC에는 pwsh가
-#   없다). runner는 관리자가 아니라 B의 사용자 계정으로 실행한다. instance runner는
+#   없다). runner는 B의 사용자 계정으로, 관리자 권한(UAC 승격) 없이 실행한다. instance runner는
 #   프로젝트 설정에서 꺼서 GitLab 무료 CI 분(월 400분)을 쓰지 않는다.
 #   PC가 꺼져 있거나 runner가 멈춰 있으면 job은 pending으로 기다리다가 PC가 켜지면 돈다.
 #   너무 오래 꺼져 있으면 GitLab이 기다리던 job을 실패(stuck)로 끝낼 수 있다. 그때는

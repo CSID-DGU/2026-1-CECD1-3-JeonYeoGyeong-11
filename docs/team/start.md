@@ -56,7 +56,7 @@ git switch -c commerce/a/first-order origin/main
 
 ## 4. 다음 사람이 이어받을 때
 
-인계는 [MR 템플릿](../../.gitlab/merge_request_templates/Default.md)을 짧게 채우면 된다. 특히 검사 결과와 미구현·stub을 적는다. SHA·파이프라인·병합 상태는 GitLab MR 화면이 보여 준다. 파이프라인은 B의 PC에 있는 runner에서 돌아서 그 PC가 꺼져 있으면 대기한다. 대기는 실패가 아니다([작업 규칙](working-agreement.md) §3 '머신이 세 대라는 전제'). 팀원이 결과를 읽고 필요한 검사를 재현한다. 코드 생성과 검증 완료는 구분한다.
+인계는 [MR 템플릿](../../.gitlab/merge_request_templates/Default.md)을 짧게 채우면 된다. 특히 검사 결과와 미구현·stub을 적는다. SHA·파이프라인·병합 상태는 GitLab MR 화면이 보여 준다. 파이프라인은 B의 PC에 있는 runner에서 돌아서 그 PC가 꺼져 있으면 대기한다. 대기는 코드 실패가 아니다. 너무 오래 대기해 GitLab이 실패로 끝내면 runner가 켜진 뒤 한 번 다시 실행한다([작업 규칙](working-agreement.md) §3 '머신이 세 대라는 전제'). 팀원이 결과를 읽고 필요한 검사를 재현한다. 코드 생성과 검증 완료는 구분한다.
 
 새 에이전트에 전달할 정보도 역할·작업 범위·기준 MR/SHA와 그 MR의 인계면 충분하다. 공통 규칙은 루트 AGENTS.md를 사용한다. Git 업로드와 병합은 [Git 규약](git-workflow.md)을 따른다.
 

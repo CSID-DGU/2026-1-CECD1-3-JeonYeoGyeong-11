@@ -118,7 +118,7 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
 - **최종 제출과 GitLab 운영.** B 사람이 2026-10-13에 정했고, 세 사람이 이 D에서 확인한다.
   - 최종 제출은 공개 GitHub 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11이다. GitLab `main`을 push mirror로 GitHub `main`에 계속 복사한다. 이를 위해 사람이 GitHub `main` 보호를 풀고, 미러용 GitHub 토큰(이 저장소만, 쓰기)을 GitLab 미러 설정에 넣는다. GitHub에는 직접 push하거나 PR을 열지 않는다.
   - GitLab 그룹은 비공개이고, A·B·C 세 사람 모두 Owner다(한 계정이 막혀도 다른 두 사람이 관리할 수 있게).
-  - CI는 B의 PC(Windows 11, Docker 없음)에 등록한 GitLab Runner(shell 실행기, PowerShell, 태그 `jyg-pc`)로 돈다. runner는 관리자 권한이 아니라 B의 사용자 계정으로 실행한다. instance runner는 끄므로 무료 월 400분을 쓰지 않는다. PC가 꺼져 있으면 파이프라인은 대기했다가 켜지면 돈다. 팀원 MR의 CI 코드가 검토 전에 이 PC에서 실행되므로 그룹 멤버는 팀 세 사람만 둔다.
+  - CI는 B의 PC(Windows 11, Docker 없음)에 등록한 GitLab Runner(shell 실행기, PowerShell, 태그 `jyg-pc`)로 돈다. runner는 B의 사용자 계정으로, 관리자 권한(UAC 승격) 없이 실행한다. instance runner는 끄므로 무료 월 400분을 쓰지 않는다. PC가 꺼져 있으면 파이프라인은 대기했다가 켜지면 돈다. 팀원 MR의 CI 코드가 검토 전에 이 PC에서 실행되므로 그룹 멤버는 팀 세 사람만 둔다.
   - `main` 보호와 병합 설정은 [Git 협업](../team/git-workflow.md) 'CI와 저장소 설정'대로 사람이 설정한다. 번호는 이슈 `#N`, MR `!N`이며, 2026-10-13 이전 커밋 메시지와 문서의 `#N`은 GitHub 번호다.
   - 이 결정의 MR은 사람이 GitHub 저장소를 GitLab으로 가져온 뒤 GitLab의 첫 MR로 연다. GitHub에서는 열지 않는다(`.github` 워크플로를 지우므로 GitHub 보호에 걸린다).
 - **소유와 범위.**
