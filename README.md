@@ -2,7 +2,7 @@
 
 판매자별 거래 데이터를 로컬에 보관하면서 공통 추천 모델을 학습하는 팀프로젝트입니다. 서로 다른 상품 목록을 가진 판매자와 구매 이력이 없는 신상품을 대상으로 추천·학습·서비스 연결을 검증합니다.
 
-작업은 gitlab.com의 비공개 그룹 저장소에서 합니다(주소는 이전 뒤 적습니다). **최종 제출은 GitHub 공개 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11입니다.** GitLab `main`을 push mirror로 GitHub `main`에 계속 복사하므로, GitHub에서는 PR을 열거나 직접 push하지 않습니다. 2026-10-13까지의 PR·이슈 기록은 GitHub에 그대로 남아 있습니다([작업 규칙](docs/team/working-agreement.md) §7).
+작업은 gitlab.com의 비공개 그룹 저장소 https://gitlab.com/JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11 에서 합니다. **최종 제출은 GitHub 공개 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11입니다.** GitLab `main`을 push mirror로 GitHub `main`에 계속 복사하므로, GitHub에서는 PR을 열거나 직접 push하지 않습니다. 2026-10-13까지의 PR·이슈 기록은 GitHub에 그대로 남아 있습니다([작업 규칙](docs/team/working-agreement.md) §7).
 
 ## 현재 상태
 

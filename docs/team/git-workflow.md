@@ -1,6 +1,6 @@
 # Git 협업 규약
 
-A/B/C는 서로 다른 머신의 에이전트이며 GitLab으로 상태를 공유한다. 작업 저장소는 gitlab.com 비공개 그룹 아래 프로젝트 `2026-1-CECD1-3-JeonYeoGyeong-11`이다(그룹 경로는 이전 뒤 채운다). 최종 제출은 공개 GitHub 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11이고, GitLab `main`이 push mirror로 GitHub `main`에 계속 복사된다. 그래서 `main`에 병합한 것은 모두 공개된다. **발견한 에이전트가 기록하고, 담당 에이전트가 고치고, 사람은 방향과 정책을 정한다.** 상시 감시는 없고 세션을 시작할 때 확인한다. 검토 요청은 에이전트를 깨우지 않으므로 담당의 다음 세션에 처리된다.
+A/B/C는 서로 다른 머신의 에이전트이며 GitLab으로 상태를 공유한다. 작업 저장소는 gitlab.com 비공개 그룹 아래 프로젝트 `2026-1-CECD1-3-JeonYeoGyeong-11`이다(https://gitlab.com/JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11). 최종 제출은 공개 GitHub 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11이고, GitLab `main`이 push mirror로 GitHub `main`에 계속 복사된다. 그래서 `main`에 병합한 것은 모두 공개된다. **발견한 에이전트가 기록하고, 담당 에이전트가 고치고, 사람은 방향과 정책을 정한다.** 상시 감시는 없고 세션을 시작할 때 확인한다. 검토 요청은 에이전트를 깨우지 않으므로 담당의 다음 세션에 처리된다.
 
 규칙이 왜 있는지와 요약은 [AGENTS.md](../../AGENTS.md)에, 채택 기록은 [결정 요약](../design/decisions.md) D0028에 있다. 이 문서는 절차와 명령을 적는다.
 

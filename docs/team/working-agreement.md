@@ -123,7 +123,7 @@ B의 부담이 가장 크므로 평가 지표와 모델이 아닌 기준선은 �
 
 ## 7. Git과 변경 절차
 
-커밋·검토·병합은 [Git 협업](git-workflow.md)이 기준이다. 작업 저장소는 gitlab.com 비공개 그룹 아래의 프로젝트 `2026-1-CECD1-3-JeonYeoGyeong-11`이다. 그룹 주소는 이전 뒤 적는다. 그룹 Owner는 A와 B 두 사람이다(한 계정이 막혀도 관리할 수 있게, [결정 요약](../design/decisions.md) D0028).
+커밋·검토·병합은 [Git 협업](git-workflow.md)이 기준이다. 작업 저장소는 gitlab.com 비공개 그룹 아래의 프로젝트 `2026-1-CECD1-3-JeonYeoGyeong-11`이다. 주소는 https://gitlab.com/JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11 이다. 그룹 Owner는 A와 B 두 사람이다(한 계정이 막혀도 관리할 수 있게, [결정 요약](../design/decisions.md) D0028).
 
 **최종 제출은 GitHub 공개 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11이다.** GitLab `main`을 push mirror로 GitHub `main`에 계속 복사한다(미러 설정은 사람이 한다, [Git 협업](git-workflow.md) 'CI와 저장소 설정'). 그래서 GitHub에는 직접 push하거나 PR을 새로 열지 않고, GitLab `main`에 들어간 파일은 모두 공개된다고 보고 둔다. 2026-10-13까지의 GitHub PR·이슈 기록은 그대로 남는다. 기존 연구 코드를 보존한다.
 

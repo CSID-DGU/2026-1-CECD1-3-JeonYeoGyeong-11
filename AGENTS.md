@@ -2,7 +2,7 @@
 
 **This is the shared entry point for every coding agent.** A/B/C may use different tools on separate machines. Vendor-specific instruction files (such as `CLAUDE.md`) must stay short and point here; do not duplicate project rules in them.
 
-The canonical repository is the private gitlab.com project `2026-1-CECD1-3-JeonYeoGyeong-11` (the group path is filled in after the move). The final submission is the public GitHub repository `CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11`: a push mirror copies GitLab `main` to GitHub `main`, so everything merged to `main` becomes public. Never push to GitHub or open PRs there. These rules were adopted as D0028 in [docs/design/decisions.md](docs/design/decisions.md); procedures and commands are in [docs/team/git-workflow.md](docs/team/git-workflow.md). `#N` in commits and docs written before 2026-10-13 are GitHub numbers; on GitLab, issues are `#N` and MRs `!N`.
+The canonical repository is the private gitlab.com project `JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11` (https://gitlab.com/JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11). The final submission is the public GitHub repository `CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11`: a push mirror copies GitLab `main` to GitHub `main`, so everything merged to `main` becomes public. Never push to GitHub or open PRs there. These rules were adopted as D0028 in [docs/design/decisions.md](docs/design/decisions.md); procedures and commands are in [docs/team/git-workflow.md](docs/team/git-workflow.md). `#N` in commits and docs written before 2026-10-13 are GitHub numbers; on GitLab, issues are `#N` and MRs `!N`.
 
 ## Why the rules exist
 
