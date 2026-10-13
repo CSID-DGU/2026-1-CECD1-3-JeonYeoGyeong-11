@@ -2,6 +2,8 @@
 
 판매자별 거래 데이터를 로컬에 보관하면서 공통 추천 모델을 학습하는 팀프로젝트입니다. 서로 다른 상품 목록을 가진 판매자와 구매 이력이 없는 신상품을 대상으로 추천·학습·서비스 연결을 검증합니다.
 
+정본 저장소는 gitlab.com의 비공개 그룹으로 옮깁니다(주소는 이전 뒤 적습니다). GitHub 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11은 2026-10-13까지의 기록을 담은 읽기 전용 보관본으로 남깁니다.
+
 ## 현재 상태
 
 현재 구현된 범위는 **JSON 계약 스키마·검증기, A/B/C 공통 Python 인터페이스와 서비스 기동 뼈대**입니다. 구매·판매 서비스, 추천 모델 학습, 연합학습과 보호 집계는 개발 예정이며 성능·보안 검증이 완료된 상태가 아닙니다.
@@ -38,12 +40,12 @@ Dunnhumby와 Instacart를 판매자 단위로 분할한 시뮬레이션을 사�
 
 전체 목록은 **[문서 목차](docs/README.md)**에 있습니다.
 
-- 처음 참여: [AGENTS.md](AGENTS.md) → [팀 시작 안내](docs/team/start.md) → 자기 역할 카드. 이 저장소의 `main`이 공동 기준이며 작업은 `commerce/a|b|c/<작업명>` 브랜치에서 하고 PR의 base는 `main`입니다.
+- 처음 참여: [AGENTS.md](AGENTS.md) → [팀 시작 안내](docs/team/start.md) → 자기 역할 카드. 이 저장소의 `main`이 공동 기준이며 작업은 `commerce/a|b|c/<작업명>` 브랜치에서 하고 MR의 target은 `main`입니다.
 - 설치·호출 규격: [개발 안내](docs/development.md).
 - 설계 그림: [아키텍처](docs/design/architecture.md).
 - 미확정 내용: [열린 구현 항목](docs/design/open-questions.md).
 
-팀원과 개발 도구는 같은 공개 문서를 사용합니다. 별도 내부 ZIP은 필요 없습니다.
+팀원과 개발 도구는 저장소의 같은 문서를 사용합니다. 별도 내부 ZIP은 필요 없습니다.
 
 ## 계약·뼈대 검사
 
@@ -101,10 +103,10 @@ CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 └── fedcommerce/                 이전 탐색 분석 · 참고용
 ```
 
-`A` `B` `C`는 그 경로를 **작성하는** 담당입니다. `*`는 세 역할이 모두 소비하는 것이라 작성자 외 **다른 한 명의 승인을 받고 병합**하는 경로입니다. GitHub이 이 승인을 강제합니다([Git 협업](docs/team/git-workflow.md) 'CI와 저장소 설정'). 예를 들어 계약은 C가 쓰지만 A·B가 그대로 쓰기 때문에 C 혼자 바꿀 수 없습니다.
+`A` `B` `C`는 그 경로를 **작성하는** 담당입니다. `*`는 세 역할이 모두 쓰는 경로라, 바꿀 때 영향받는 역할을 MR에 @로 알리고 검토하는 AI가 그 역할의 사용 코드까지 확인합니다([Git 협업](docs/team/git-workflow.md) '누가 검토하나'). 예를 들어 계약은 C가 쓰지만 A·B가 그대로 쓰기 때문에, C가 바꿀 때는 A·B에 알리고 A·B의 사용 코드까지 검토받습니다. 이것은 팀 약속이며 GitLab Free는 승인을 강제하지 않습니다. GitLab이 막는 것은 [Git 협업](docs/team/git-workflow.md) 'CI와 저장소 설정'에 있습니다.
 
-소유 경로의 기준은 [작업 규칙](docs/team/working-agreement.md) §1입니다. **공동 검토**로 표시한 곳과 requirements·CI·동작 명세는 바꿀 때 다른 담당자의 승인이 필요하고, 그 목록은 [.github/CODEOWNERS](.github/CODEOWNERS)에 있습니다.
+소유 경로의 기준은 [작업 규칙](docs/team/working-agreement.md) §1입니다. 다른 역할이 쓰는 계약·동작과 requirements·lock·CI·검사 도구를 바꿀 때 누구에게 알리고 무엇을 확인하는지는 [Git 협업](docs/team/git-workflow.md) '누가 검토하나'에 있습니다.
 
 기존 Graph-FL 연구는 Git 이력에 보존합니다. [fedcommerce/](fedcommerce/README.md)의 이전 탐색 분석 스크립트는 B의 출발점으로만 공개한 참고 자료이며 현행 계약을 따르지 않고 게이트 대상도 아닙니다.
 
-원자료·개인별 파생 데이터·DB·모델 파일·인증 정보는 저장소에 포함하지 않습니다. 구현이 진행되면 재현 방법과 측정 결과를 해당 변경과 함께 갱신합니다.
+원자료·개인별 파생 데이터·DB·인증 정보는 저장소에 포함하지 않습니다. 모델 파일은 `commerce/models/releases/` 아래의 학습된 release 묶음만 출처 기록과 함께 둘 수 있습니다(저장소가 비공개라서 허용합니다). 구현이 진행되면 재현 방법과 측정 결과를 해당 변경과 함께 갱신합니다.

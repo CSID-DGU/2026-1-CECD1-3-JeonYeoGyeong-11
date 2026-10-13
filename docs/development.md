@@ -17,7 +17,7 @@ python -m venv .venv
 .venv\Scripts\python -m commerce.deploy.run_local --smoke --merchants 2
 ```
 
-Linux/macOS에서는 `.venv/bin/python`을 사용한다. PATH의 `python`은 다른 프로젝트의 가상환경일 수 있으므로 쓰지 않는다. Git Bash처럼 UTF-8로 읽는 콘솔에서 게이트의 한국어 요약 줄이 깨지면 `PYTHONUTF8=1`을 준다. 판정은 영어 마지막 줄로 하므로 결과는 같다. Python 3.11 기준이며 프로젝트 루트에서 실행한다. lock은 검증한 초기 개발 환경이다. 의존성을 바꿀 때 C가 전체 환경 호환성을 확인한다. lock에는 PyTorch(CPU 빌드)와 transformers가 들어 있다(OQ18). 모델 가중치와 frozen 인코더 파일은 lock으로 설치되지 않으며 Git에도 없다.
+Linux/macOS에서는 `.venv/bin/python`을 사용한다. PATH의 `python`은 다른 프로젝트의 가상환경일 수 있으므로 쓰지 않는다. Git Bash처럼 UTF-8로 읽는 콘솔에서 게이트의 한국어 요약 줄이 깨지면 `PYTHONUTF8=1`을 준다. 판정은 영어 마지막 줄로 하므로 결과는 같다. Python 3.11 기준이며 프로젝트 루트에서 실행한다. lock은 검증한 초기 개발 환경이다. 의존성을 바꾸면 작성자가 아닌 팀원 한 명이 자기 PC에서 다시 설치해 게이트가 통과하는지 확인한다. Linux는 CI가 확인한다. lock에는 PyTorch(CPU 빌드)와 transformers가 들어 있다(OQ18). 모델 가중치와 frozen 인코더 파일은 lock으로 설치되지 않는다. frozen 인코더 파일은 Git에 없고, 모델 파일은 `commerce/models/releases/` 아래의 학습된 release 묶음만 Git에 둘 수 있다.
 
 `scaffold` 성공은 기능 완성을 뜻하지 않는다. `a1/b1/b2/c1/g2/g3/g4`는 담당이 selfcheck를 추가하기 전까지 종료 코드 3의 `NOT_IMPLEMENTED`이고, `business`는 이들 중 실패가 없다는 뜻일 뿐이다. health의 200은 프로세스 기동이며 `ready=false`가 업무 미준비를 뜻한다. 런처는 FL를 비활성으로 고정하며 데이터·모델을 만들지 않는다.
 
@@ -55,12 +55,12 @@ context = build_context(settings, runtime_factory=lambda sid, db, md: MyFakeRunt
 
 ### scaffold 검사가 고정하는 것
 
-`gate scaffold`(필수 CI job `scaffold`가 도는 게이트 중 하나)는 [test_scaffold.py](../commerce/tests/e2e/test_scaffold.py)의 두 종류 검사를 실행한다.
+`gate scaffold`(MR 파이프라인의 필수 job `scaffold`가 도는 게이트 중 하나)는 [test_scaffold.py](../commerce/tests/e2e/test_scaffold.py)의 두 종류 검사를 실행한다.
 
 - **항상 지킬 경계** (`ScaffoldInvariants`): 판매자별 runtime·실행기 분리, 기준 stub의 미구현 예외, 중앙·coordinator에 판매자 상태와 주문 경로가 없음, 오류 응답 schema. 기준 stub을 직접 주입하므로 A·B의 실제 구현이 결과를 바꾸지 않는다.
-- **아직 없는 C 기능** (`NotYetImplemented`): FL 활성화 거부, coordinator 제출 경로 없음. 그 기능을 구현하는 C PR이 같은 PR에서 실제 동작 검사로 바꾼다.
+- **아직 없는 C 기능** (`NotYetImplemented`): FL 활성화 거부, coordinator 제출 경로 없음. 그 기능을 구현하는 C MR이 같은 MR에서 실제 동작 검사로 바꾼다.
 
-다른 역할의 현재 구현 상태는 여기서 고정하지 않는다. 자기 구현 때문에 scaffold가 깨지면 게이트를 느슨하게 하지 말고 C에게 PR로 알린다. 경계를 어긴 것인지, 테스트가 임시 상태를 고정한 것인지 함께 본다. `MerchantSettings`에 필드를 추가할 때는 기본값을 둔다. scaffold가 기존 세 필드만으로 만든다.
+다른 역할의 현재 구현 상태는 여기서 고정하지 않는다. 자기 구현 때문에 scaffold가 깨지면 게이트를 느슨하게 하지 말고 C에게 MR로 알린다. 경계를 어긴 것인지, 테스트가 임시 상태를 고정한 것인지 함께 본다. `MerchantSettings`에 필드를 추가할 때는 기본값을 둔다. scaffold가 기존 세 필드만으로 만든다.
 
 ## 고정한 import와 타입
 

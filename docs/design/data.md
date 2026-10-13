@@ -1,5 +1,5 @@
 # 데이터와 전처리
-갱신: 2026-09-24 · D0017 · 소유: B
+갱신: 2026-10-13 · D0017, D0028 · 소유: B
 
 ## 1. 데이터가 대표하는 상황
 
@@ -110,9 +110,18 @@ A/C는 합성 상품·계정·주문으로 시작한다. B는 소형 두 출처 
 
 ## 6. 파일 반출과 완료 조건
 
-원자료, 고객별 배정표, 전처리 구매 이벤트, 관계·캐시·개별 업데이트·실데이터 모델은 기본 Git 제외다. 공개할 수 있는 schema·직접 만든 합성 fixture·집계 보고서만 별도 검토한다. 라이선스 확인과 공개 범위 기록은 B가 맡는다. 검토는 생성기를 새로 만들거나 생성 규칙을 바꿀 때 한 번 받는다([Git 협업](../team/git-workflow.md) 첫 표).
+Git에 두지 않는 것: 원자료(Instacart·Dunnhumby), 고객별 배정표, 전처리 구매 이벤트, 관계·캐시·개별 업데이트, 판매자 DB(`*.sqlite`, `*.db`), 실행 기록·캐시, 비밀값(`.env`, 토큰, 키). 실행 산출물은 commerce/evaluation/data/, cache/, runs/, outputs/ 또는 commerce/deploy/var/ 아래에 두며 이들은 Git 제외다. 기존 fedcommerce/out/도 공개 안전성을 확인하기 전에는 기본 제외한다. 구입 이력이 담긴 파일을 새 폴더로 옮겼다고 반출 허용이 되지 않는다.
 
-직접 만든 합성 fixture는 커밋 대상이므로 자기 소유 경로의 `tests/fixtures/` 아래 두고, 생성기와 seed·개수 설정을 함께 커밋해 같은 결과를 다시 만들 수 있게 한다. 합성 fixture와 테스트 입력의 숫자 ID(상품·고객·주문·점포)는 원자료 ID와 겹치지 않게 원자료 범위 밖(예: 990000 이상)으로 만든다. 계약 fixture가 이미 이렇게 한다. 실행 산출물은 commerce/evaluation/data/, cache/, runs/, outputs/ 또는 commerce/deploy/var/ 아래에 두며 이들은 Git 제외다. 기존 fedcommerce/out/도 공개 안전성을 확인하기 전에는 기본 제외한다. 구입 이력이 담긴 파일을 새 폴더로 옮겼다고 반출 허용이 되지 않는다.
+학습된 모델(release 묶음)은 Git에 둘 수 있다. 통합에 필요하기 때문이다(D0028). 위치는 `commerce/models/releases/<model_version>/`이고 release.json·manifest.json·weights.npz·provenance.json을 함께 둔다. provenance.json에는 출처(데이터·실행·코드 커밋)와 "비보호 FL 시뮬레이션" 표시가 있어야 한다. 파일 하나는 5 MB 이하다. 저장소가 비공개라서 허용한다. 공개로 바꾸면 다시 정한다. 실험 중간의 체크포인트(`*.pt`)는 계속 두지 않는다. 지금 있는 묶음과 설치 방법은 [모델 release](../../commerce/models/releases/README.md)에 있다.
+
+그 밖에 Git에 두는 것은 schema, 직접 만든 합성 fixture, 집계 보고서다. 라이선스 확인과 공개 범위 기록은 B가 맡는다. 원자료에서 나온 결과표는 집계값만 쓴다(개별 행·실제 ID 없음). 작성자가 MR 체크리스트로 확인하고, 다른 AI의 검토가 다시 본다([Git 협업](../team/git-workflow.md)). C가 따로 볼 필요는 없다.
+
+직접 만든 합성 fixture는 커밋 대상이므로 자기 소유 경로의 `tests/fixtures/` 아래 두고, 생성기와 seed·개수 설정을 함께 커밋해 같은 결과를 다시 만들 수 있게 한다. 합성 fixture와 테스트 입력의 ID(상품·고객·주문·점포)는 원자료 ID 범위 밖으로 만든다(예: `ic-p-990001`, `dh-p-990000001`). 원자료 값을 옮겨 적지 않는다. 예외는 이미 공개한 roster의 점포 번호뿐이다.
+
+사람과 AI가 놓쳐도 기계가 막도록 CI의 policy 게이트(`python -m commerce.tools.gate policy`)가 Git이 추적하는 파일을 검사한다. `.gitignore`는 force-add나 새 경로를 막지 못하기 때문이다.
+- 데이터·모델·비밀 파일(`.csv`, `.tsv`, `.json`, `.jsonl`, `.parquet`, `.pkl`, `.feather`, `.npy`, `.npz`, `.pt`, `.pth`, `.safetensors`, `.sqlite`, `.sqlite3`, `.db`, `.rds`, `.rda`, `.zip`, `.pem`, `.key`)은 허용 위치에만 둘 수 있다. 허용 위치는 계약 `schemas/`·`fixtures/`, 경로 중간의 `tests/fixtures/`, `commerce/packages/data_adapters/rosters/`, `fedcommerce/data/synthetic/`, `commerce/models/releases/`다.
+- 이름이 `.env`로 시작하는 파일은 어디에도 둘 수 없다.
+- 5 MB를 넘는 파일은 위치와 상관없이 실패한다.
 
 b1 완료: 소형 입력으로 정제 순서·ID·수량 null·시간 종류·중복·한국어 보존 검사. 별도로 로컬 원자료 재현 보고(행 수/제외 사유/roster/해시)를 만든다. 합성 fixture 통과와 원자료 재현 완료를 따로 보고한다.
 

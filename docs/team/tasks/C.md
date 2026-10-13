@@ -1,16 +1,16 @@
 # C 작업 카드 — 계약·FL·통합
-담당 계정: jiwoo0120 (2026-10-10 교체, 이전 zzziwoo0120) ([작업 규칙](../working-agreement.md) §1) · 실행 기준 [D0017~D0021](../../design/decisions.md) · 약어는 [팀 시작 안내](../start.md) §5
+GitLab 사용자명: 이전 뒤 적는다 (GitHub: ziwoo0120) ([작업 규칙](../working-agreement.md) §1) · 실행 기준 [D0017~D0021](../../design/decisions.md) · 약어는 [팀 시작 안내](../start.md) §5
 
 ## 목표와 소유
 A/B가 독립 구현해도 연결되는 계약과 실행 환경을 제공하고 최종 개별 업데이트 보호 집계를 완성한다.
 소유: commerce/packages/contracts/, commerce/packages/fl_client/, commerce/services/fl_coordinator/, commerce/deploy/, commerce/tools/, commerce/tests/e2e/.
-첫 읽기는 [팀 시작 안내](../start.md) §0에 따라 `docs/` 전체다. 아래는 기능별로 다시 볼 곳이다: 환경·게이트는 [작업 규칙](../working-agreement.md), 집계·배포는 [인터페이스 계약](../../design/interfaces.md), 실제 모델 연결은 [모델 경계](../../design/model.md) §4~8, 보호 전제는 [아키텍처](../../design/architecture.md).
-지속 작업: [Git 협업](../git-workflow.md)에 따라 작업별 브랜치와 Draft PR을 사용한다. 시작 때 B의 manifest/학습 API와 A의 실행 훅 변경을 확인한다. 브랜치 보호나 CI를 바꾸면 같은 PR에서 [Git 협업](../git-workflow.md) 'CI와 저장소 설정' 절을 갱신한다. 설정값을 읽는 것만으로 강제된다고 적지 않고 실제로 막히는지 확인한다.
+첫 읽기는 [팀 시작 안내](../start.md) §0에 따라 AGENTS.md, 이 카드, 이번 변경이 닿는 문서다. 아래는 기능별로 볼 곳이다: 환경·게이트는 [작업 규칙](../working-agreement.md), 집계·배포는 [인터페이스 계약](../../design/interfaces.md), 실제 모델 연결은 [모델 경계](../../design/model.md) §4~8, 보호 전제는 [아키텍처](../../design/architecture.md).
+지속 작업: [Git 협업](../git-workflow.md)에 따라 작업별 브랜치와 Draft MR을 사용한다. 시작 때 B의 manifest/학습 API와 A의 실행 훅 변경을 확인한다. CI(`.gitlab-ci.yml`)를 바꾸거나 사람이 GitLab 보호 설정을 바꾸면 같은 MR에서 [Git 협업](../git-workflow.md) 'CI와 저장소 설정' 절을 갱신한다. 보호 설정은 사람이 웹에서 바꾸고 에이전트는 설정 API를 부르지 않는다. 설정값을 읽는 것만으로 강제된다고 적지 않고 실제로 막히는지 확인한다.
 
 ## 첫 작업 두 갈래
 아래는 피드백을 거쳐 나눠 수행할 초기 순서다. 먼저 [팀 시작 안내](../start.md)의 C 첫 작업을 확인하고, 전체 coordinator와 보호 집계를 한 번에 구현하지 않는다.
 
-1. contracts 게이트와 fixture를 확인하고 합성 stub trainer로 round → 제출 → 균등 평균 → release를 연결한다. stub trainer(가짜 B runtime)는 `commerce/tests/e2e/`에 두고 자기 `create_client`에 직접 넘긴다. A의 `build_context`는 거치지 않는다([개발 안내 §상대 모듈을 대체하는 방법](../../development.md#상대-모듈을-대체하는-방법)). c1에만 쓰는 검증 코드(npz 길이·해시, 라운드 상태)도 `fl_coordinator/`·`fl_client/` 아래 둔다. `contracts/`는 세 역할이 함께 쓰는 보호 경로라 바꿀 때마다 다른 소유자의 승인이 필요하므로, A·B도 쓰는 것만 둔다. 더미 tensor는 `shared_model_manifest.v1/valid/dummy_tensors_for_round_bringup.json` fixture의 이름·shape를 기준으로 만든다. 그 fixture의 `manifest_hash`는 형태 예시이므로 `ids.manifest_hash`로 다시 계산한다.
+1. contracts 게이트와 fixture를 확인하고 합성 stub trainer로 round → 제출 → 균등 평균 → release를 연결한다. stub trainer(가짜 B runtime)는 `commerce/tests/e2e/`에 두고 자기 `create_client`에 직접 넘긴다. A의 `build_context`는 거치지 않는다([개발 안내 §상대 모듈을 대체하는 방법](../../development.md#상대-모듈을-대체하는-방법)). c1에만 쓰는 검증 코드(npz 길이·해시, 라운드 상태)도 `fl_coordinator/`·`fl_client/` 아래 둔다. `contracts/`는 세 역할이 함께 쓰는 계약이라 바꿀 때마다 A·B를 MR에 @로 알리고 검토하는 AI가 A·B의 사용 코드까지 확인해야 하므로, A·B도 쓰는 것만 둔다. 더미 tensor는 `shared_model_manifest.v1/valid/dummy_tensors_for_round_bringup.json` fixture의 이름·shape를 기준으로 만든다. 그 fixture의 `manifest_hash`는 형태 예시이므로 `ids.manifest_hash`로 다시 계산한다.
 2. 동시에 최종 보호 집계 구현의 타당성을 먼저 확인한다. 허용하는 구현 범위와 이탈 허용 0은 [결정](../../design/decisions.md) D0021이다. 기존 검증된 구현·정확한 버전·환경 호환·위협 가정·참여 하한(이탈 허용 0)·메시지·양자화·실패 조건을 작은 예제로 검토한다.
 
 보호 방식 선정 기록은 C 첫 산출물이다. 조사 내용은 `docs/design/` 아래 새 문서에 두고, 채택 결론은 사람이 결정한 뒤 [결정 요약](../../design/decisions.md)에 D 번호로 올린다. G3까지 다 만든 뒤 처음 검토하지 않는다. 선정 전에도 합성 평문 c1과 A/B 계약 작업은 진행 가능하다.
@@ -42,6 +42,7 @@ B train_round는 round_config의 공통 base에서 시작해야 한다. C는 B�
 중앙이 개별 평문 delta/loss를 읽지 않음, min 참여와 이탈 조건, round/model 일관성, replay/중복 거부, 비밀 폐기, 같은 cohort 결과의 반복 부분 공개 방지, 양자화 오차를 확인한다.
 고객 거래가 중앙 HTTP/log/temp/DB에 없는지도 A/B와 함께 확인한다.
 프로토콜이 보장하지 않는 악성 서버/공모/최종 모델 추론은 결과에 한계를 명시한다.
+보호 집계·암호 코드(protected 경로, cryptography를 쓰는 코드, FL 보호 설정 기본값, g4 selfcheck)를 바꾸는 MR은 AI 검토에 더해 A 또는 B 사람 한 명이 MR에 확인 댓글을 남겨야 병합한다([Git 협업](../git-workflow.md) '누가 검토하나').
 
 
 공통 시작점: [팀 시작 안내](../start.md). 최초에 담당 카드와 해당 계약을 읽고, 이어갈 때는 관련 diff·검사·남은 작업만 확인한다.

@@ -1,0 +1,67 @@
+# Commerce checks — GitHub의 .github/workflows/commerce-checks.yml(main 4c78c42)을 옮긴 것.
+#
+# job 이름은 그대로 `scaffold`. Python 3.11, lock 파일 기준 pip 캐시, 그다음 GitHub
+# workflow와 같은 7개 명령을 같은 순서로 실행한다. 한 명령이 실패하면 멈춘다.
+# 병합 조건(Pipelines must succeed)은 이 job 하나의 통과다(D0028).
+#
+# 실행 조건(GitHub의 `on:`과 같다):
+#   - target이 main인 MR 파이프라인
+#   - main으로의 push
+# MR이 열린 브랜치에 push하면 MR 파이프라인 하나만 돈다(브랜치 파이프라인 중복 없음).
+# MR이 없는 브랜치는 파이프라인이 없다(GitHub과 같다). main이 아닌 브랜치를 target으로
+# 하는 MR은 파이프라인이 없어 "Pipelines must succeed"가 켜져 있으면 병합되지 않는다.
+# 팀 규칙상 MR target은 항상 main이다.
+#
+# GitLab Free의 MR 파이프라인은 병합 결과가 아니라 source 브랜치 HEAD를 검사한다
+# (merged results는 Premium). 브랜치를 늘 최신 main에 맞추지는 않는다. 충돌이 날 때,
+# 이 MR이나 그 사이 main이 계약·lock·CI·검사 도구를 바꿨을 때만 `git merge origin/main`
+# 하고 push해 다시 통과시킨다. 나머지는 main push 파이프라인이 잡고, 실패하면 원인
+# MR의 담당이 바로 고치거나 되돌린다(docs/team/git-workflow.md).
+#
+# 문서만 바꾼 MR도 건너뛰지 않는다(`rules: changes:`를 쓰지 않는다). docs 게이트가
+# 문서 링크를 검사하고, 건너뛴 파이프라인은 병합 조건을 채우지 못한다.
+
+workflow:
+  name: "Commerce checks"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+
+stages:
+  - test
+
+scaffold:
+  stage: test
+  # Debian 기반이라 lock의 torch·cryptography wheel이 요구하는 glibc를 만족하고,
+  # policy 게이트가 쓰는 git도 들어 있다.
+  # alpine은 쓰지 않는다(musl용 torch wheel이 없다).
+  image: python:3.11
+  # 같은 MR이나 main에 새 push가 오면 아직 도는 옛 파이프라인을 취소한다
+  # ("Auto-cancel redundant pipelines"가 켜져 있을 때). CI 분을 아낀다.
+  interruptible: true
+  # GitHub에서 약 2분 걸렸다. 멈춘 job이 월 CI 분을 다 쓰지 않게 한다.
+  timeout: 20 minutes
+  variables:
+    # GitLab은 프로젝트 폴더 안의 경로만 캐시한다.
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    PIP_ROOT_USER_ACTION: "ignore"
+  cache:
+    key:
+      # lock 파일 내용이 바뀌면 새 캐시를 쓴다.
+      files:
+        - commerce/requirements-lock.txt
+      prefix: pip-py311
+    paths:
+      - .cache/pip
+  # 팀 runner를 쓸 때만 주석을 풀고 runner에 붙인 tag를 적는다.
+  # tags:
+  #   - commerce-docker
+  script:
+    - python -m pip install -r commerce/requirements-lock.txt
+    - python -m commerce.tools.gate contracts
+    - python -m commerce.tools.gate scaffold
+    - python -m commerce.tools.gate docs
+    - python -m commerce.tools.gate policy
+    - python -m commerce.tools.gate business
+    - python -m commerce.deploy.run_local --smoke --merchants 2
