@@ -42,6 +42,11 @@ def keyed(record):
     return record
 
 
+def continued(record, start_round=500):
+    """The record as fl_lab --init-from writes it."""
+    return {**record, "resumed": {"from": "fl-T_lm-s%d" % record["settings"]["seed"], "start_round": start_round}}
+
+
 def report(records):
     with tempfile.TemporaryDirectory() as root:
         for i, record in enumerate(records):
@@ -89,13 +94,24 @@ class Report(unittest.TestCase):
     def test_continued_runs_sit_beside_their_seeds_instead_of_replacing_them(self):
         records = [fl_record(v, s, x) for v, x in (("T_lm", 0.10), ("R_lm", 0.15)) for s in (0, 1, 2)]
         # The continued runs were scored with A's module; the 500-round ones with B's temporary scoring.
-        records += [keyed(fl_record(v, s, x, rounds=1000)) for v, x in (("T_lm", 0.13), ("R_lm", 0.17)) for s in (0, 1)]
+        records += [continued(keyed(fl_record(v, s, x, rounds=1000)))
+                    for v, x in (("T_lm", 0.13), ("R_lm", 0.17)) for s in (0, 1)]
         text = report(records)
         self.assertIn("| T_lm | FL | 3 | 0.1250 |", text)  # the 500-round seed mean
         self.assertIn("### 더 긴 학습 — basket, 판매자 100곳", text)
         self.assertIn("| T_lm | 2 | 0.1250 → 0.1550 | +0.0300 | [+0.0300, +0.0300] |", text)
         self.assertIn("| R_lm − T_lm | 500 | 2 | +0.0500 |", text)
         self.assertIn("| R_lm − T_lm | 1000 | 2 | +0.0400 |", text)
+        self.assertNotIn("표에 넣지 않았다", text)
+
+    def test_a_fresh_run_at_another_round_count_is_not_a_continued_run(self):
+        # fl_lab's --rounds default is 300: such a run must not show up as "500 → 300 이어 학습".
+        records = [fl_record(v, s, x) for v, x in (("T_lm", 0.10), ("R_lm", 0.15)) for s in (0, 1)]
+        records += [fl_record("T_lm", 0, 0.12, rounds=300)]
+        text = report(records)
+        self.assertNotIn("### 더 긴 학습", text)
+        self.assertIn("| T_lm | FL | 2 | 0.1250 |", text)  # the 300-round run stays out of the seed mean
+        self.assertIn("FL 실행 1개는 500라운드 실행도, 500라운드에서 이어 학습한 실행도 아니어서", text)
 
 
 if __name__ == "__main__":

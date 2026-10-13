@@ -10,9 +10,11 @@ interval. An interval that holds 0 is written "차이를 확인하지 못했다"
 under GCI's conditions (--protocol gci) get their own table next to the paper's
 HR@10 and never enter the main ones. Runs under different data or loss settings
 (seller count, seller size, menu, negatives) get separate tables, so a small-seller
-run never joins a 1,040-order seed mean. Runs continued past the fixed ROUNDS
-(fl_lab --init-from) share their seeds with the runs they continue, so they get
-their own table next to those runs instead of replacing them in a seed mean.
+run never joins a 1,040-order seed mean. Runs continued from the fixed ROUNDS
+(fl_lab --init-from, marked "resumed" in the record) share their seeds with the
+runs they continue, so they get their own table next to those runs instead of
+replacing them in a seed mean. Fresh runs at another round count are left out
+and only counted.
 Tables hold aggregates only, so they can go into a PR once C has checked them.
 """
 import argparse
@@ -102,8 +104,12 @@ def main(argv=None):
     dh_local = [r for r in local if r["settings"].get("protocol") == "dunnhumby"]
     fl = [r for r in fl if r["settings"].get("protocol", "next_visit") == "next_visit"]
     local = [r for r in local if r["settings"].get("protocol", "next_visit") == "next_visit"]
-    longer = [r for r in fl if r["settings"].get("rounds", ROUNDS) != ROUNDS]
-    fl = [r for r in fl if r["settings"].get("rounds", ROUNDS) == ROUNDS]
+    # fl_lab --init-from marks a continued run with "resumed"; one continued from ROUNDS goes beside
+    # the ROUNDS runs of its seeds. A fresh run at another round count fits neither table.
+    longer = [r for r in fl if r.get("resumed", {}).get("start_round") == ROUNDS]
+    main_runs = [r for r in fl if "resumed" not in r and r["settings"].get("rounds", ROUNDS) == ROUNDS]
+    left_out = len(fl) - len(longer) - len(main_runs)
+    fl = main_runs
     out = []
 
     # FL runs by (condition, target, holdout, variant) -> {seed: record}
@@ -218,6 +224,9 @@ def main(argv=None):
         out.append("")
     if longer:
         out += longer_table(longer, runs)
+    if left_out:
+        out += ["FL 실행 %d개는 %d라운드 실행도, %d라운드에서 이어 학습한 실행도 아니어서 표에 넣지 않았다.\n"
+                % (left_out, ROUNDS, ROUNDS)]
     for cond in sorted({condition(r["settings"]) for r in gci_fl + gci_local}):
         out += gci_table([r for r in gci_fl if condition(r["settings"]) == cond],
                          [r for r in gci_local if condition(r["settings"]) == cond], cond)
