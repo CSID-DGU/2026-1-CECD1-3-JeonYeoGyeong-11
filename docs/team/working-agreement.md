@@ -4,19 +4,19 @@
 
 ## 1. 담당과 파일 소유권
 
-| 패키지 | 담당 계정 | 소유 경로 |
+| 패키지 | GitLab 사용자명 | 소유 경로 |
 | --- | --- | --- |
 | A 플랫폼 | [A 카드](tasks/A.md) 2행 | commerce/apps/buyer/, commerce/apps/seller/, commerce/services/central_api/, commerce/services/merchant_api/, commerce/evaluation/metrics/ |
-| B 데이터·모델 | [B 카드](tasks/B.md) 2행 | commerce/packages/data_adapters/, commerce/packages/recommender/, commerce/evaluation/ (metrics/ 제외) |
+| B 데이터·모델 | [B 카드](tasks/B.md) 2행 | commerce/packages/data_adapters/, commerce/packages/recommender/, commerce/evaluation/ (metrics/ 제외), commerce/models/releases/ |
 | C FL·통합 | [C 카드](tasks/C.md) 2행 | commerce/packages/contracts/, commerce/packages/fl_client/, commerce/services/fl_coordinator/, commerce/deploy/, commerce/tools/, commerce/tests/e2e/ |
 | 공동 결정 | 팀 | docs/design/decisions.md |
 | 문서 | 각 역할: 자기 카드 tasks/A·B·C.md, 자기가 새로 만든 `docs/design/` 문서 / A: architecture / B: model·data·evaluation·model-lab·comparison / C: interfaces·development·contracts·README / 공동: docs/README·open-questions, working-agreement·start·git-workflow·AGENTS와 도구별 포인터 파일, `.gitlab/` 템플릿과 `.gitlab-ci.yml` | 검토는 [Git 협업](git-workflow.md) '누가 검토하나' |
 
-**역할과 계정:** 역할은 사람이 정한다. 세 역할 카드 2행에 각자의 GitLab 사용자명을 적는다. GitLab 이전 뒤 각자 채우고, 그 전에는 옛 GitHub 계정을 괄호로 남긴다. 실명 대신 계정명을 쓴다. MR 작성자·검토 댓글·@멘션이 모두 같은 식별자를 쓰기 때문이다. 에이전트는 일을 시작하기 전에 `glab auth status`로 로그인 계정을 확인하고, 그 계정이 자기 사람의 것인지 사용자에게 확인받는다. 카드 2행이 낡았으면 고치는 MR을 낸다. 한 사람에 한 계정이고, 한 계정은 한 역할만 맡는다.
+**역할과 계정:** 역할은 사람이 정한다. 세 역할 카드 2행에 각자의 GitLab 사용자명을 적는다. GitLab 이전 뒤 각자 채우고, GitHub 계정은 괄호로 남긴다. 실명 대신 계정명을 쓴다. MR 작성자·검토 댓글·@멘션이 모두 같은 식별자를 쓰기 때문이다. 에이전트는 일을 시작하기 전에 `glab auth status`로 로그인 계정을 확인하고, 그 계정이 자기 사람의 것인지 사용자에게 확인받는다. 카드 2행이 낡았으면 고치는 MR을 낸다. 한 사람에 한 계정이고, 한 계정은 한 역할만 맡는다.
 
 Python 패키지·모듈 이름은 밑줄(`data_adapters`), 브랜치 작업명은 하이픈(`commerce/a/first-order`)을 쓴다. 다른 패키지 파일은 읽을 수 있으나 임의 수정하지 않는다. 다른 파트 문제는 MR/이슈에 담당·재현·기대/실제 동작·검사 SHA를 남기고 해당 담당 에이전트가 수정한다. 소비자는 연결 동작을 재확인하며 내부 구현 전체를 대신 이해하거나 작성하지 않는다. 공통 계약 변경은 생산자·소비자 영향과 fixture를 함께 제안하고 C가 통합을 조정한다. 모든 MR은 작성한 에이전트가 아닌 다른 AI가 검토한다. 다른 파트가 쓰는 동작과 공동 경계를 바꾸면 영향받는 역할을 MR에 @로 알린다([Git 협업](git-workflow.md) '누가 검토하나').
 
-팀원용 [작업 시작 지시서](start.md), Git 운영 문서 git-workflow.md, `.gitlab/`의 템플릿과 `.gitlab-ci.yml`은 팀이 함께 유지한다. 상세 소유권·계약·완료 기준은 위 기준 문서를 따르며 지시서에서 별도로 바꾸지 않는다. 이 파일들을 바꾸는 사람이 저장소 설정과 소비자 영향을 확인한다.
+팀원용 [작업 시작 지시서](start.md), Git 운영 문서 git-workflow.md, `.gitlab/`의 템플릿과 `.gitlab-ci.yml`은 팀이 함께 유지한다. 상세 소유권·계약·완료 기준은 위 기준 문서를 따르며 지시서에서 별도로 바꾸지 않는다. 이 파일들을 바꾸는 사람이 저장소 설정과 소비자 영향을 확인한다. `.gitlab-ci.yml`은 B의 PC에 있는 runner에서 실행되므로 바꾸면 B도 MR에 @로 알린다(§3 '머신이 세 대라는 전제').
 
 ## 2. 최초 작업과 의존성
 
@@ -38,7 +38,7 @@ D0019에 따라 전체 추천 가중치를 공유한 뒤 query_proj/scorer만 �
 ## 3. 런타임과 배치 계약
 
 목표 스택은 Python 3.11, FastAPI/Jinja2, SQLite, PyTorch다. 첫 CPU 실행을 기준으로 의존성을 검증한다. CPU 전용 여부와 속도 수치를 추정해 확정하지 않는다.
-현재 `commerce/requirements-lock.txt`에는 뼈대 실행에 필요한 것만 있다(jsonschema, numpy, fastapi, uvicorn, httpx). **Jinja2는 A가 화면을, PyTorch는 B가 모델을 구현하는 MR에서 공용 `commerce/requirements-dev.txt`와 lock에 추가하고, 작성자가 아닌 팀원 한 명이 자기 PC에서 다시 설치해 확인한다(Linux는 CI가 확인).** 목표 스택에 적혀 있다는 이유로 이미 설치돼 있다고 가정하지 않는다.
+`commerce/requirements-lock.txt`에는 뼈대 실행용 패키지(jsonschema, numpy, fastapi, uvicorn, httpx)에 더해 A 화면의 Jinja2와 B 모델의 PyTorch(CPU 빌드)·transformers(OQ18)가 들어 있다. **새 의존성은 그것을 쓰는 기능의 MR에서 공용 `commerce/requirements-dev.txt`와 lock에 함께 추가하고, 작성자가 아닌 팀원 한 명이 자기 PC에서 다시 설치해 확인한다.** CI도 B의 Windows PC에서 lock을 설치하고 게이트를 돌린다. 목표 스택에 적혀 있다는 이유로 이미 설치돼 있다고 가정하지 않는다.
 
 각 서비스가 읽는 환경변수는 그 서비스 README의 '환경변수' 절에 적고, `docs` 게이트가 서비스 코드 전체와 대조한다. 서비스 담당이 자기 README를 고치므로 환경변수를 추가해도 이 문서를 바꿀 필요가 없다.
 
@@ -68,7 +68,7 @@ FL_MODEL_VARIANT는 text_only 또는 text_relation이며 실행 중 바꾸지 �
 
 REGISTRY_DIR는 디렉터리, AUTH_FILE은 파일이다. 중앙 프로세스에 판매자 DB 경로나 비밀키를 주입하지 않는다. 동일 PC 프로세스 분리는 host 관리자에 대한 암호적 격리가 아니다.
 
-의존성은 공용 `commerce/requirements-dev.txt` 한 곳에 선언하고, 추가한 역할이 MR에 용도를 적는다. lock은 바꾼 사람이 같은 MR에서 갱신하고, 작성자가 아닌 팀원 한 명이 자기 PC에서 다시 설치해 게이트가 통과하는지 확인한다(Linux는 CI가 확인). 역할별 requirements 파일을 따로 만들거나 서로 다른 torch 버전을 고정하지 않는다.
+의존성은 공용 `commerce/requirements-dev.txt` 한 곳에 선언하고, 추가한 역할이 MR에 용도를 적는다. lock은 바꾼 사람이 같은 MR에서 갱신하고, 작성자가 아닌 팀원 한 명이 자기 PC에서 다시 설치해 게이트가 통과하는지 확인한다(CI는 B의 Windows PC 한 곳에서만 확인한다). 역할별 requirements 파일을 따로 만들거나 서로 다른 torch 버전을 고정하지 않는다.
 
 ### 머신이 세 대라는 전제
 
@@ -76,7 +76,8 @@ A/B/C는 서로 다른 로컬에서 동작하며 공유 수단은 저장소뿐�
 
 - lock이 바뀌었으면 **자기 머신에서 다시 설치하고**, 게이트는 자기 머신에서 직접 실행한다. 상대가 통과시켰다는 기록만 보고 자기 환경이 같다고 보지 않는다.
 - **의존성을 추가하면 같은 MR에서 `commerce/requirements-dev.txt`와 `commerce/requirements-lock.txt`를 함께 갱신한다.** 자기 머신에만 설치하고 lock을 두지 않으면 다른 두 머신은 재현할 수 없고 아무도 알아채지 못한다. lock을 바꾼 MR의 검토는 [Git 협업](git-workflow.md) '누가 검토하나'를 따른다.
-- MR에 **실행한 OS와 Python 버전**을 남긴다. `run_local.py`에는 Windows 분기가 있고 CI는 Linux다. "내 머신에서 통과"는 OS를 밝히지 않으면 재현 근거가 아니다.
+- MR에 **실행한 OS와 Python 버전**을 남긴다. `run_local.py`에는 Windows 분기가 있고 CI는 B의 Windows PC에서만 돈다. Linux·macOS에서 통과했다는 근거는 그 OS에서 돌린 사람의 MR 보고뿐이다. "내 머신에서 통과"는 OS를 밝히지 않으면 재현 근거가 아니다.
+- CI는 B의 PC에 등록한 GitLab Runner(Windows shell, PowerShell)가 B의 사용자 계정으로 돌린다([Git 협업](git-workflow.md) 'CI와 저장소 설정'). PC가 꺼져 있으면 파이프라인은 대기했다가 켜지면 돈다. 대기는 실패가 아니다. 모든 팀원의 MR 코드(selfcheck·테스트 포함)가 그 PC에서 실행되므로 검사 코드는 임시 디렉터리 밖에 쓰지 않는다.
 - 로컬에만 있는 파일(`commerce/deploy/var/`, `.team/`, 내려받은 원자료)은 다른 머신에 없다. 그 존재를 전제로 한 지시나 검사를 만들지 않는다.
 
 ## 4. 완료 게이트
@@ -96,13 +97,13 @@ A/B/C는 서로 다른 로컬에서 동작하며 공유 수단은 저장소뿐�
 | c1 | 합성 텐서 검증·균등 집계·배포·미달 폐기·신규 판매자 설치, variant 혼합 거부 | C |
 | g2 (G2) | 주문→특징→실제 추천·장애 후 1회 반영, 비교 snapshot/후보 동일성·개인화 불가 표시 | A 실행, B 연결, C 통합 |
 | g3 (G3) | 합성 3판매자 FL 후 base 변경·개인화 재생성, 별도 상품 목록의 4번째 판매자 점수화 | C 실행, B 실모델 |
-| g4 (G4) | 보호 집계, 개별 평문 업데이트·손실 비노출, 이탈/미달/잘못된 라운드 실패 | C 실행, A 또는 B 검토 |
+| g4 (G4) | 보호 집계, 개별 평문 업데이트·손실 비노출, 이탈/미달/잘못된 라운드 실패 | C 실행, 작성자와 다른 역할의 사람 확인 |
 
-g2·g3·g4의 selfcheck는 `commerce/tests/e2e/`(C 소유)에 C가 작성한다. A·B는 자기 API와 시나리오 입력을 제공한다. 표의 "실행"은 그 시나리오를 돌려 결과를 MR에 올리는 역할이다. g4 selfcheck와 보호 집계·암호 코드를 바꾸는 MR은 AI 검토에 더해 A 또는 B 사람 한 명이 MR에 확인 댓글을 남긴다([Git 협업](git-workflow.md) '누가 검토하나').
+g2·g3·g4의 selfcheck는 `commerce/tests/e2e/`(C 소유)에 C가 작성한다. A·B는 자기 API와 시나리오 입력을 제공한다. 표의 "실행"은 그 시나리오를 돌려 결과를 MR에 올리는 역할이다. 보호 집계·암호 코드(G4: FL_MODE=protected 보호 집계 코드, cryptography를 쓰는 코드, FL 보호 설정 기본값, g4 selfcheck)를 바꾸는 MR은 AI 검토에 더해 작성자와 다른 역할의 사람 한 명(C가 쓴 MR이면 A 또는 B)이 MR에 확인 댓글을 남긴다([Git 협업](git-workflow.md) '누가 검토하나').
 
 G3의 신상품 검사는 관계를 만드는 통제된 구매 예제를 사용한다. 구매 한 건이면 반드시 점수가 바뀐다고 가정하지 않는다. 캐시·feature_epoch 갱신과 관계 변화가 있을 때 표현 갱신을 확인한다. 보호 집계는 G3의 부가 표기가 아니라 별도 G4다.
 
-업무 게이트는 각 담당 소유 경로의 selfcheck 모듈에 **미리 연결돼 있다.** 위치는 [계약 문서](../contracts.md)의 표, 종료 코드 규약(0 통과·3 부분 구현·1 실패·2 검사 깨짐)은 `commerce/tools/gate.py` 머리말에 있다. 담당은 그 위치에 selfcheck를 만들고 `gate.py`는 고치지 않는다. 자기 selfcheck를 더하거나 고치는 것은 내부 변경이다. CI의 `business` 게이트가 모든 MR에서 이를 돌리므로, selfcheck는 lock과 저장소만으로 Linux에서 빠르게 끝나야 하고 임시 디렉터리만 쓴다. 게이트 항목은 CI에서 돌 수 있는 것(작은 합성 입력, 작은 테스트 모델)만 둔다. 원자료·실제 가중치로만 확인되는 것(예: b1의 원자료 재현, [데이터](../design/data.md) §6)은 MR에 따로 보고한다. 자기 테스트는 자기 소유 경로 아래 두고 selfcheck가 호출한다. 합성 통과를 원자료 전수 검증으로 보고하지 않는다.
+업무 게이트는 각 담당 소유 경로의 selfcheck 모듈에 **미리 연결돼 있다.** 위치는 [계약 문서](../contracts.md)의 표, 종료 코드 규약(0 통과·3 부분 구현·1 실패·2 검사 깨짐)은 `commerce/tools/gate.py` 머리말에 있다. 담당은 그 위치에 selfcheck를 만들고 `gate.py`는 고치지 않는다. 자기 selfcheck를 더하거나 고치는 것은 내부 변경이다. CI의 `business` 게이트가 모든 MR에서 이를 돌리므로, selfcheck는 lock과 저장소만으로 빠르게 끝나야 하고 임시 디렉터리만 쓴다. CI는 B의 Windows PC에서 돌고 팀원 PC는 OS가 다를 수 있으므로 특정 OS에만 있는 경로·명령에 기대지 않는다. 게이트 항목은 CI에서 돌 수 있는 것(작은 합성 입력, 작은 테스트 모델)만 둔다. 원자료·실제 가중치로만 확인되는 것(예: b1의 원자료 재현, [데이터](../design/data.md) §6)은 MR에 따로 보고한다. 자기 테스트는 자기 소유 경로 아래 두고 selfcheck가 호출한다. 합성 통과를 원자료 전수 검증으로 보고하지 않는다.
 g2는 먼저 기본 주문/추천 경로를 연결하고 이후 네 결과 비교 검사를 추가한다. 중간 단계 성공은 부분 완료로 보고하며 비교가 없는 상태를 D0019의 최종 g2 완료로 표시하지 않는다. 두 variant가 실제 학습되기 전에는 A가 계약 stub으로 화면을 개발할 수 있다.
 
 ## 5. 첫 통합에 필요한 기능
@@ -122,7 +123,9 @@ B의 부담이 가장 크므로 평가 지표와 모델이 아닌 기준선은 �
 
 ## 7. Git과 변경 절차
 
-커밋·검토·병합은 [Git 협업](git-workflow.md)이 기준이다. 정본 저장소는 gitlab.com 비공개 그룹 아래의 프로젝트 `2026-1-CECD1-3-JeonYeoGyeong-11`이다. 그룹 주소는 이전 뒤 적는다. 2026-10-13까지의 기록은 GitHub CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11에 읽기 전용으로 보관한다. 기존 연구 코드를 보존한다.
+커밋·검토·병합은 [Git 협업](git-workflow.md)이 기준이다. 작업 저장소는 gitlab.com 비공개 그룹 아래의 프로젝트 `2026-1-CECD1-3-JeonYeoGyeong-11`이다. 그룹 주소는 이전 뒤 적는다. 그룹 Owner는 A와 B 두 사람이다(한 계정이 막혀도 관리할 수 있게, [결정 요약](../design/decisions.md) D0028).
+
+**최종 제출은 GitHub 공개 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11이다.** GitLab `main`을 push mirror로 GitHub `main`에 계속 복사한다(미러 설정은 사람이 한다, [Git 협업](git-workflow.md) 'CI와 저장소 설정'). 그래서 GitHub에는 직접 push하거나 PR을 새로 열지 않고, GitLab `main`에 들어간 파일은 모두 공개된다고 보고 둔다. 2026-10-13까지의 GitHub PR·이슈 기록은 그대로 남는다. 기존 연구 코드를 보존한다.
 
 번호는 이슈가 `#N`, MR이 `!N`이다. 2026-10-13 이전 커밋 메시지와 문서의 `#N`은 GitHub 번호다.
 
@@ -140,7 +143,7 @@ B의 부담이 가장 크므로 평가 지표와 모델이 아닌 기준선은 �
 | D7 | B: Instacart E-G0(text_only)와 기준선 수치, 텍스트 모델 크기와 계산 예산 확정. 관계 예산은 관계 특징의 첫 소형 실행에서 정한다. A: 평가 지표·기준선 모듈(B의 E-G0 채점에 쓴다), a1 일부와 이벤트 전달. C: c1 합성 라운드. 1차 대비 경로: text_only 실험실 FL 1라운드가 C 집계 core로 끝까지 돌고, 관계 특징의 첫 소형 실행이 끝났다. 결정: OQ16·17(사람) | 1차 대비 경로의 두 산출물 중 하나라도 없으면, 1차 대비를 D10 필수로 유지할지 팀이 정한다. 그 밖에는 아래 줄이는 순서대로 범위를 줄인다 |
 | D10 | 1차 대비와 기준선 결과가 나와 있다. B의 text_only runtime(ingest·upsert·predict_local)이 A에 연결돼 주문→추천 왕복이 돈다. 기능 동결 | 이후에는 새 기능 없이 결과·보고서·재현만 한다. G4가 통과하지 못했으면 조사 기록과 protected의 fail-closed 상태를 한계로 보고한다 |
 
-사람 결정은 담당 역할이 선택지·추천안·영향을 이슈로 올리고 팀이 정한다. 담당 합의 항목은 해당 역할끼리 MR이나 이슈에서 정한다([열린 항목](../design/open-questions.md)의 '누가 정하나'). 기한까지 정하지 못하면 그 결정에 걸린 항목은 부분 완료로 두고 줄이는 순서를 적용한다.
+사람 결정은 담당 역할이 선택지·추천안·영향을 이슈로 올리고 팀이 정한다. 담당 합의 항목은 적힌 역할의 에이전트가 MR 댓글로 근거와 동의를 남겨 정하고, 계약·D를 바꾸면 사람 결정이다([열린 항목](../design/open-questions.md)의 '누가 정하나'). 기한까지 정하지 못하면 그 결정에 걸린 항목은 부분 완료로 두고 줄이는 순서를 적용한다.
 
 **줄이는 순서.** 늦어지면 1번부터 차례로 뺀다.
 

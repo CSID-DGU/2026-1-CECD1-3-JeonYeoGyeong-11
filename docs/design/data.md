@@ -110,18 +110,30 @@ A/C는 합성 상품·계정·주문으로 시작한다. B는 소형 두 출처 
 
 ## 6. 파일 반출과 완료 조건
 
-Git에 두지 않는 것: 원자료(Instacart·Dunnhumby), 고객별 배정표, 전처리 구매 이벤트, 관계·캐시·개별 업데이트, 판매자 DB(`*.sqlite`, `*.db`), 실행 기록·캐시, 비밀값(`.env`, 토큰, 키). 실행 산출물은 commerce/evaluation/data/, cache/, runs/, outputs/ 또는 commerce/deploy/var/ 아래에 두며 이들은 Git 제외다. 기존 fedcommerce/out/도 공개 안전성을 확인하기 전에는 기본 제외한다. 구입 이력이 담긴 파일을 새 폴더로 옮겼다고 반출 허용이 되지 않는다.
+작업 저장소는 GitLab 비공개 프로젝트지만 `main`은 최종 제출용 GitHub 공개 저장소로 복사된다([작업 규칙](../team/working-agreement.md) §7). 그래서 Git에 넣는 파일은 공개된다고 보고 정한다. 나중 커밋에서 지운 파일도 이력에 남아 함께 복사된다.
 
-학습된 모델(release 묶음)은 Git에 둘 수 있다. 통합에 필요하기 때문이다(D0028). 위치는 `commerce/models/releases/<model_version>/`이고 release.json·manifest.json·weights.npz·provenance.json을 함께 둔다. provenance.json에는 출처(데이터·실행·코드 커밋)와 "비보호 FL 시뮬레이션" 표시가 있어야 한다. 파일 하나는 5 MB 이하다. 저장소가 비공개라서 허용한다. 공개로 바꾸면 다시 정한다. 실험 중간의 체크포인트(`*.pt`)는 계속 두지 않는다. 지금 있는 묶음과 설치 방법은 [모델 release](../../commerce/models/releases/README.md)에 있다.
+Git에 두지 않는 것: 원자료(Instacart·Dunnhumby), 고객별 배정표, 전처리 구매 이벤트, 로컬 특징·관계·캐시, 개별 업데이트(FL delta), 판매자별 개인화 사본, 판매자 DB(`*.sqlite`, `*.db`), 실행 기록·캐시, 비밀값(`.env`, 토큰, 키). 실행 산출물은 commerce/evaluation/data/, cache/, runs/, outputs/ 또는 commerce/deploy/var/ 아래에 두며 이들은 Git 제외다. 기존 fedcommerce/out/도 공개 안전성을 확인하기 전에는 기본 제외한다. 구입 이력이 담긴 파일을 새 폴더로 옮겼다고 반출 허용이 되지 않는다.
 
-그 밖에 Git에 두는 것은 schema, 직접 만든 합성 fixture, 집계 보고서다. 라이선스 확인과 공개 범위 기록은 B가 맡는다. 원자료에서 나온 결과표는 집계값만 쓴다(개별 행·실제 ID 없음). 작성자가 MR 체크리스트로 확인하고, 다른 AI의 검토가 다시 본다([Git 협업](../team/git-workflow.md)). C가 따로 볼 필요는 없다.
+**학습된 모델.** release 묶음은 Git에 둔다. 통합에 필요하기 때문이다(D0028). 위치는 `commerce/models/releases/<model_version>/`이고 release.json·manifest.json·weights.npz·provenance.json 네 파일만 둔다. 둘 수 있는 것은 FL로 만든 **공통 base**뿐이다. 판매자별 개인화 사본과 개별 업데이트는 두지 않는다. provenance.json에는 출처(데이터·실행·코드 커밋)와 "비보호 FL 시뮬레이션" 표시가 있어야 한다. 파일 하나는 5 MB 이하다. 실험 중간의 체크포인트(`*.pt`)는 계속 두지 않는다. 지금 있는 묶음과 설치 방법은 [모델 release](../../commerce/models/releases/README.md)에 있다.
+
+이 묶음도 GitHub 공개 저장소로 복사돼 공개된다. 그래도 두는 근거는 다음과 같다.
+- 공개되는 것은 Instacart 2017로 학습한 공통 base 가중치뿐이다. Instacart의 원 이용 조건은 "as-is, 비상업적 사용"이고(§1 '출처와 로컬 준비'), 이 프로젝트는 비상업 학교 과제다.
+- 가중치에는 원자료 행(고객·주문·상품 행)이 들어 있지 않다.
+- Dunnhumby로 학습한 모델은 두지 않는다.
+
+이 근거에 맞지 않는 모델(다른 데이터로 학습한 것, 개인화 사본)을 두려면 사람이 다시 정한다.
+
+그 밖에 Git에 두는 것은 schema, 직접 만든 합성 fixture, 집계 보고서다. 집계 보고서는 Markdown 표로 둔다. CSV·JSON으로 된 집계는 허용 위치가 없어 policy 게이트가 막는다. 라이선스 확인과 공개 범위 기록은 B가 맡는다. 원자료에서 나온 결과표는 집계값만 쓴다(개별 행·실제 ID 없음). 작성자가 MR 체크리스트로 확인하고, 다른 AI의 검토가 다시 본다([Git 협업](../team/git-workflow.md) '누가 검토하나'). C가 따로 볼 필요는 없다.
 
 직접 만든 합성 fixture는 커밋 대상이므로 자기 소유 경로의 `tests/fixtures/` 아래 두고, 생성기와 seed·개수 설정을 함께 커밋해 같은 결과를 다시 만들 수 있게 한다. 합성 fixture와 테스트 입력의 ID(상품·고객·주문·점포)는 원자료 ID 범위 밖으로 만든다(예: `ic-p-990001`, `dh-p-990000001`). 원자료 값을 옮겨 적지 않는다. 예외는 이미 공개한 roster의 점포 번호뿐이다.
+지금 fixture는 숫자 ID를 990000 이상으로 쓴다. 그런데 Dunnhumby 상품 ID는 수백만까지 있어서, B의 Dunnhumby 테스트([rds_writer.py](../../commerce/packages/data_adapters/tests/rds_writer.py), [test_dunnhumby.py](../../commerce/packages/data_adapters/tests/test_dunnhumby.py))가 쓰는 상품 ID 990101~990199는 원자료 범위 안일 수 있다. B가 따로 범위 밖 값으로 옮긴다.
 
-사람과 AI가 놓쳐도 기계가 막도록 CI의 policy 게이트(`python -m commerce.tools.gate policy`)가 Git이 추적하는 파일을 검사한다. `.gitignore`는 force-add나 새 경로를 막지 못하기 때문이다.
-- 데이터·모델·비밀 파일(`.csv`, `.tsv`, `.json`, `.jsonl`, `.parquet`, `.pkl`, `.feather`, `.npy`, `.npz`, `.pt`, `.pth`, `.safetensors`, `.sqlite`, `.sqlite3`, `.db`, `.rds`, `.rda`, `.zip`, `.pem`, `.key`)은 허용 위치에만 둘 수 있다. 허용 위치는 계약 `schemas/`·`fixtures/`, 경로 중간의 `tests/fixtures/`, `commerce/packages/data_adapters/rosters/`, `fedcommerce/data/synthetic/`, `commerce/models/releases/`다.
-- 이름이 `.env`로 시작하는 파일은 어디에도 둘 수 없다.
+사람과 AI가 놓쳐도 기계가 막도록 CI의 policy 게이트(`python -m commerce.tools.gate policy`)가 Git이 추적하는 파일을 검사한다. `.gitignore`는 force-add나 새 경로를 막지 못하기 때문이다. 정확한 목록은 [policycheck.py](../../commerce/tools/policycheck.py)가 기준이다.
+- 데이터·모델·압축·키 파일은 허용 위치에만 둘 수 있다. 확장자: 표·직렬화(`.csv`, `.tsv`, `.json`, `.jsonl`, `.parquet`, `.feather`, `.arrow`, `.pkl`, `.joblib`, `.npy`, `.npz`, `.h5`, `.hdf5`, `.xlsx`, `.xls`), 모델(`.pt`, `.pth`, `.ckpt`, `.bin`, `.onnx`, `.safetensors`), DB·R(`.sqlite`, `.sqlite3`, `.db`, `.rds`, `.rda`, `.rdata`), 압축(`.zip`, `.gz`, `.bz2`, `.xz`, `.7z`, `.tar`, `.tgz`), 키(`.pem`, `.key`, `.p12`, `.pfx`).
+- 허용 위치는 계약 `schemas/`·`fixtures/`, 경로 중간의 `tests/fixtures/`, `commerce/packages/data_adapters/rosters/`, `fedcommerce/data/synthetic/`, 그리고 `commerce/models/releases/<model_version>/` 바로 아래의 네 파일(release.json·manifest.json·provenance.json·weights.npz)이다. releases 폴더 안이라도 `.pt`·`.csv` 같은 다른 파일은 실패한다.
+- 비밀 파일 이름(`.env`와 `.env.*`, `id_rsa`, `id_ed25519`, `.netrc`, `.pypirc`, `.npmrc`, `credentials`)은 어디에도 둘 수 없다. 값 없는 예시 `.env.example`만 허용한다.
 - 5 MB를 넘는 파일은 위치와 상관없이 실패한다.
+- 이력도 본다. MR 파이프라인에서는 그 MR 범위(`CI_MERGE_REQUEST_DIFF_BASE_SHA`부터 HEAD까지)에서 추가된 모든 경로를, `main` push에서는 직전 `main`(`CI_COMMIT_BEFORE_SHA`)부터 추가된 경로를 같은 규칙으로 검사한다. 나중 커밋에서 지운 파일도 이력에 남아 GitHub로 복사되기 때문이다. 이 환경변수가 없는 로컬 실행에서는 이력 검사를 건너뛰고 한 줄로 알린다. 원자료나 비밀을 이미 push했다면 [Git 협업](../team/git-workflow.md)의 절차를 따른다.
 
 b1 완료: 소형 입력으로 정제 순서·ID·수량 null·시간 종류·중복·한국어 보존 검사. 별도로 로컬 원자료 재현 보고(행 수/제외 사유/roster/해시)를 만든다. 합성 fixture 통과와 원자료 재현 완료를 따로 보고한다.
 

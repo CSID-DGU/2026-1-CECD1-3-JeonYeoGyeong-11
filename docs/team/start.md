@@ -26,7 +26,7 @@ cd 2026-1-CECD1-3-JeonYeoGyeong-11
 git switch -c commerce/a/first-order origin/main
 ```
 
-`<그룹>`은 GitLab 비공개 그룹의 경로이며 이전 뒤 적는다. 비공개 프로젝트라서 clone 전에 사람이 직접 `glab auth login`과 git push 인증을 마친다. 에이전트는 로그인이나 토큰 발급을 하지 않고 `glab auth status`로 확인만 한다. 옛 GitHub 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11은 읽기 전용 보관본이라 clone 대상이 아니다.
+`<그룹>`은 GitLab 비공개 그룹의 경로이며 이전 뒤 적는다. 비공개 프로젝트라서 clone 전에 사람이 직접 `glab auth login`과 git push 인증을 마친다. 에이전트는 로그인이나 토큰 발급을 하지 않고 `glab auth status`로 확인만 한다. GitHub 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11은 최종 제출용 공개 저장소이며 GitLab `main`을 그대로 복사한 미러다([작업 규칙](working-agreement.md) §7). 작업용 clone·push·PR 대상이 아니다.
 
 마지막 브랜치는 자신의 역할/작업명으로 바꾼다. 분기 기준은 현재 HEAD가 아니라 `origin/main`이다(아직 병합되지 않은 MR 위에서 일할 때는 [Git 협업](git-workflow.md)의 의존 MR 규칙). 다른 브랜치가 체크아웃된 폴더에서 HEAD로 분기하면 남의 커밋이 MR에 딸려 간다. MR의 target은 항상 `main`이다. 기존 작업 폴더를 쓰는 경우 미커밋 변경을 먼저 확인하고 `git fetch origin` 뒤에 분기한다.
 
@@ -56,7 +56,7 @@ git switch -c commerce/a/first-order origin/main
 
 ## 4. 다음 사람이 이어받을 때
 
-인계는 [MR 템플릿](../../.gitlab/merge_request_templates/Default.md)을 짧게 채우면 된다. 특히 검사 결과와 미구현·stub을 적는다. SHA·파이프라인·병합 상태는 GitLab MR 화면이 보여 준다. 팀원이 결과를 읽고 필요한 검사를 재현한다. 코드 생성과 검증 완료는 구분한다.
+인계는 [MR 템플릿](../../.gitlab/merge_request_templates/Default.md)을 짧게 채우면 된다. 특히 검사 결과와 미구현·stub을 적는다. SHA·파이프라인·병합 상태는 GitLab MR 화면이 보여 준다. 파이프라인은 B의 PC에 있는 runner에서 돌아서 그 PC가 꺼져 있으면 대기한다. 대기는 실패가 아니다([작업 규칙](working-agreement.md) §3 '머신이 세 대라는 전제'). 팀원이 결과를 읽고 필요한 검사를 재현한다. 코드 생성과 검증 완료는 구분한다.
 
 새 에이전트에 전달할 정보도 역할·작업 범위·기준 MR/SHA와 그 MR의 인계면 충분하다. 공통 규칙은 루트 AGENTS.md를 사용한다. Git 업로드와 병합은 [Git 규약](git-workflow.md)을 따른다.
 

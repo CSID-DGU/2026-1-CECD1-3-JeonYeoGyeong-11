@@ -1,6 +1,8 @@
 # 모델 release · B
 
-학습된 모델(release 묶음)을 두는 곳이다. 통합에 필요해서 Git에 둔다. 저장소가 비공개라서 허용한다(D0028, [데이터](../../../docs/design/data.md) §6). 공개로 바꾸면 다시 정한다.
+학습된 모델(release 묶음)을 두는 곳이다. 통합에 필요해서 Git에 둔다(D0028, [데이터](../../../docs/design/data.md) §6). 여기 두는 것은 FL로 만든 **공통 base**뿐이다. 판매자별 개인화 사본과 개별 업데이트(FL delta)는 두지 않는다.
+
+**이용 조건.** 이 폴더의 파일은 GitLab `main`과 함께 GitHub 공개 저장소로 복사돼 공개된다. 모두 Instacart 2017(원 이용 조건 "as-is, 비상업적 사용")로 학습한 공통 base 가중치이고, 비상업·연구용 학교 과제의 결과다. 보호 FL이 아니라 비보호 FL 시뮬레이션이다. 가중치에는 원자료 행(고객·주문·상품 행)이 없다. Dunnhumby로 학습한 모델은 없다.
 
 네 묶음 모두 Instacart 가상 판매자 100곳으로 돌린 **비보호 FL 시뮬레이션**(다음 장바구니, seed 0)의 마지막 라운드 공유 가중치다. 보호 FL 결과가 아니다(D0020). seed가 1개라서 탐색 결과다.
 
@@ -44,7 +46,7 @@ python -m commerce.packages.recommender.install --model-dir <MODEL_DIR> --releas
 
 ## 새 묶음을 더할 때
 
-- 폴더 이름은 model_version과 같게 하고, 네 파일을 함께 넣는다. provenance.json에는 출처(데이터, 실행, 코드 커밋)와 비보호 FL 시뮬레이션 표시가 있어야 한다.
-- 파일 하나는 5 MB 이하다. 넘거나 이 폴더 밖에 모델 파일을 두면 `python -m commerce.tools.gate policy`가 실패한다.
+- 위 이용 조건에 맞는 것만 더한다. Instacart 2017로 FL 학습한 공통 base여야 한다. 다른 데이터(Dunnhumby 등)로 학습한 모델이나 개인화 사본을 두려면 사람이 다시 정한다.
+- 폴더 이름은 model_version과 같게 하고, 네 파일(release.json, manifest.json, weights.npz, provenance.json)을 함께 넣는다. provenance.json에는 출처(데이터, 실행, 코드 커밋)와 비보호 FL 시뮬레이션 표시가 있어야 한다.
+- `python -m commerce.tools.gate policy`는 `<model_version>/` 바로 아래의 이 네 이름만 허용한다. 체크포인트(`*.pt`), 평가 표(`*.csv`), 하위 폴더에 둔 모델·데이터 파일, 5 MB를 넘는 파일은 실패한다. MR 파이프라인은 MR 범위에서 더했다가 지운 파일도 잡는다(이력에 남기 때문이다).
 - [SHA256SUMS.txt](SHA256SUMS.txt)와 이 README의 표를 같은 MR에서 고친다.
-- 실험 중간의 체크포인트(`*.pt`)는 두지 않는다.

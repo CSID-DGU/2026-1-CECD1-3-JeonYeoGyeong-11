@@ -2,7 +2,7 @@
 
 판매자별 거래 데이터를 로컬에 보관하면서 공통 추천 모델을 학습하는 팀프로젝트입니다. 서로 다른 상품 목록을 가진 판매자와 구매 이력이 없는 신상품을 대상으로 추천·학습·서비스 연결을 검증합니다.
 
-정본 저장소는 gitlab.com의 비공개 그룹으로 옮깁니다(주소는 이전 뒤 적습니다). GitHub 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11은 2026-10-13까지의 기록을 담은 읽기 전용 보관본으로 남깁니다.
+작업은 gitlab.com의 비공개 그룹 저장소에서 합니다(주소는 이전 뒤 적습니다). **최종 제출은 GitHub 공개 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11입니다.** GitLab `main`을 push mirror로 GitHub `main`에 계속 복사하므로, GitHub에서는 PR을 열거나 직접 push하지 않습니다. 2026-10-13까지의 PR·이슈 기록은 GitHub에 그대로 남아 있습니다([작업 규칙](docs/team/working-agreement.md) §7).
 
 ## 현재 상태
 
@@ -72,6 +72,8 @@ CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 ## 구성
 
 ```text
+├── .gitlab/                     MR · 이슈 템플릿
+├── .gitlab-ci.yml               CI 파이프라인 (job scaffold)
 ├── AGENTS.md                    에이전트 공통 규칙 · 기준 문서
 ├── CLAUDE.md                    AGENTS.md 포인터
 ├── README.md                    프로젝트 소개 · 시작 안내
@@ -96,6 +98,7 @@ CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 │   │   ├── contracts/       C*  스키마 · 픽스처 · 검증기 · 공용 ID
 │   │   └── fl_client/       C   판매자 FL client
 │   ├── evaluation/          B   화면 없는 학습 · 평가 실행기
+│   ├── models/releases/     B   학습된 공통 base release 묶음
 │   ├── deploy/              C   로컬 실행 런처
 │   ├── tools/               C*  게이트 진입점
 │   └── tests/e2e/           C   통합 검사
@@ -103,10 +106,10 @@ CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 └── fedcommerce/                 이전 탐색 분석 · 참고용
 ```
 
-`A` `B` `C`는 그 경로를 **작성하는** 담당입니다. `*`는 세 역할이 모두 쓰는 경로라, 바꿀 때 영향받는 역할을 MR에 @로 알리고 검토하는 AI가 그 역할의 사용 코드까지 확인합니다([Git 협업](docs/team/git-workflow.md) '누가 검토하나'). 예를 들어 계약은 C가 쓰지만 A·B가 그대로 쓰기 때문에, C가 바꿀 때는 A·B에 알리고 A·B의 사용 코드까지 검토받습니다. 이것은 팀 약속이며 GitLab Free는 승인을 강제하지 않습니다. GitLab이 막는 것은 [Git 협업](docs/team/git-workflow.md) 'CI와 저장소 설정'에 있습니다.
+`A` `B` `C`는 그 경로를 **작성하는** 담당입니다. 루트의 `.gitlab/`·`.gitlab-ci.yml`·AGENTS.md와 `docs/team/`의 프로세스 문서는 팀이 함께 유지합니다. `*`는 세 역할이 모두 쓰는 경로라, 바꿀 때 영향받는 역할을 MR에 @로 알리고 검토하는 AI가 그 역할의 사용 코드까지 확인합니다([Git 협업](docs/team/git-workflow.md) '누가 검토하나'). 예를 들어 계약은 C가 쓰지만 A·B가 그대로 쓰기 때문에, C가 바꿀 때는 A·B에 알리고 A·B의 사용 코드까지 검토받습니다. 이것은 팀 약속이며 GitLab Free는 승인을 강제하지 않습니다. GitLab이 막는 것은 [Git 협업](docs/team/git-workflow.md) 'CI와 저장소 설정'에 있습니다.
 
 소유 경로의 기준은 [작업 규칙](docs/team/working-agreement.md) §1입니다. 다른 역할이 쓰는 계약·동작과 requirements·lock·CI·검사 도구를 바꿀 때 누구에게 알리고 무엇을 확인하는지는 [Git 협업](docs/team/git-workflow.md) '누가 검토하나'에 있습니다.
 
 기존 Graph-FL 연구는 Git 이력에 보존합니다. [fedcommerce/](fedcommerce/README.md)의 이전 탐색 분석 스크립트는 B의 출발점으로만 공개한 참고 자료이며 현행 계약을 따르지 않고 게이트 대상도 아닙니다.
 
-원자료·개인별 파생 데이터·DB·인증 정보는 저장소에 포함하지 않습니다. 모델 파일은 `commerce/models/releases/` 아래의 학습된 release 묶음만 출처 기록과 함께 둘 수 있습니다(저장소가 비공개라서 허용합니다). 구현이 진행되면 재현 방법과 측정 결과를 해당 변경과 함께 갱신합니다.
+원자료·개인별 파생 데이터·DB·인증 정보는 저장소에 포함하지 않습니다. 모델 파일은 `commerce/models/releases/` 아래에 Instacart 2017로 학습한 공통 base release 묶음만 출처 기록과 함께 둡니다. 이 묶음도 GitHub 공개 저장소로 복사됩니다. 가중치에는 원자료 행이 없고, Instacart의 원 이용 조건("as-is, 비상업적 사용")에 맞는 비상업 학교 과제라서 허용합니다. Dunnhumby로 학습한 모델은 두지 않습니다([데이터](docs/design/data.md) §6). 구현이 진행되면 재현 방법과 측정 결과를 해당 변경과 함께 갱신합니다.

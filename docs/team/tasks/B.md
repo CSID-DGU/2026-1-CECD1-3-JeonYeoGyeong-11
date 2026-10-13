@@ -3,7 +3,7 @@ GitLab 사용자명: 이전 뒤 적는다 (GitHub: 2-mean) ([작업 규칙](../w
 
 ## 목표와 소유
 두 과거 데이터와 live 구매를 로컬 추천에 연결하고 신규 판매자/신상품을 점수화한다.
-소유: commerce/packages/data_adapters/, commerce/packages/recommender/, commerce/evaluation/ (metrics/ 제외). 평가 지표와 모델이 아닌 기준선은 A가 구현하고, B는 평가 정의와 실행기를 맡는다.
+소유: commerce/packages/data_adapters/, commerce/packages/recommender/, commerce/evaluation/ (metrics/ 제외), commerce/models/releases/. 평가 지표와 모델이 아닌 기준선은 A가 구현하고, B는 평가 정의와 실행기를 맡는다.
 첫 읽기는 [팀 시작 안내](../start.md) §0에 따라 AGENTS.md, 이 카드, 이번 변경이 닿는 문서다. 아래는 기능별로 볼 곳이다: 입력은 [데이터](../../design/data.md), NLP·학습·개인화는 [모델 경계](../../design/model.md), 연결은 [인터페이스 계약](../../design/interfaces.md) §2~5, 학습/평가 데이터 분할과 측정은 [평가](../../design/evaluation.md).
 지속 작업: [Git 협업](../git-workflow.md)에 따라 작업별 브랜치와 Draft MR을 사용한다. 시작 때 A의 입력 이벤트와 C의 모델 제출/설치 계약 변경을 확인한다.
 

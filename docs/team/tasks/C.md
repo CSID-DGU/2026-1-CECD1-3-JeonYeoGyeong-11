@@ -1,5 +1,5 @@
 # C 작업 카드 — 계약·FL·통합
-GitLab 사용자명: 이전 뒤 적는다 (GitHub: ziwoo0120) ([작업 규칙](../working-agreement.md) §1) · 실행 기준 [D0017~D0021](../../design/decisions.md) · 약어는 [팀 시작 안내](../start.md) §5
+GitLab 사용자명: 이전 뒤 적는다 (GitHub: ziwoo0120, 이전 jiwoo0120·zzziwoo0120) ([작업 규칙](../working-agreement.md) §1) · 실행 기준 [D0017~D0021](../../design/decisions.md) · 약어는 [팀 시작 안내](../start.md) §5
 
 ## 목표와 소유
 A/B가 독립 구현해도 연결되는 계약과 실행 환경을 제공하고 최종 개별 업데이트 보호 집계를 완성한다.
@@ -42,7 +42,7 @@ B train_round는 round_config의 공통 base에서 시작해야 한다. C는 B�
 중앙이 개별 평문 delta/loss를 읽지 않음, min 참여와 이탈 조건, round/model 일관성, replay/중복 거부, 비밀 폐기, 같은 cohort 결과의 반복 부분 공개 방지, 양자화 오차를 확인한다.
 고객 거래가 중앙 HTTP/log/temp/DB에 없는지도 A/B와 함께 확인한다.
 프로토콜이 보장하지 않는 악성 서버/공모/최종 모델 추론은 결과에 한계를 명시한다.
-보호 집계·암호 코드(protected 경로, cryptography를 쓰는 코드, FL 보호 설정 기본값, g4 selfcheck)를 바꾸는 MR은 AI 검토에 더해 A 또는 B 사람 한 명이 MR에 확인 댓글을 남겨야 병합한다([Git 협업](../git-workflow.md) '누가 검토하나').
+보호 집계·암호 코드(G4: FL_MODE=protected 보호 집계 코드, cryptography를 쓰는 코드, FL 보호 설정 기본값, g4 selfcheck)를 바꾸는 MR은 AI 검토에 더해 작성자와 다른 역할의 사람 한 명(C가 쓴 MR이면 A 또는 B)이 MR에 확인 댓글을 남겨야 병합한다([Git 협업](../git-workflow.md) '누가 검토하나').
 
 
 공통 시작점: [팀 시작 안내](../start.md). 최초에 담당 카드와 해당 계약을 읽고, 이어갈 때는 관련 diff·검사·남은 작업만 확인한다.
