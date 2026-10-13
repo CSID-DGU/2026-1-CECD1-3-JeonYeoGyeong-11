@@ -56,6 +56,15 @@
 # 문서만 바꾼 MR도 건너뛰지 않는다(`rules: changes:`를 쓰지 않는다). docs 게이트가
 # 문서 링크를 검사하고, 건너뛴 파이프라인은 병합 조건을 채우지 못한다.
 
+# 한글과 PowerShell 5.1
+#   runner는 job 스크립트에 CI 변수(MR 제목·본문 등 한글)를 넣는다. 기본값처럼 스크립트를
+#   stdin으로 넘기면 PowerShell 5.1이 콘솔 코드 페이지(이 PC는 949)로 읽어 한글이 깨지고,
+#   따옴표가 먹혀 저장소를 받기도 전에 문법 오류로 job이 실패했다(2026-10-14 첫 실행).
+#   FF_DISABLE_POWERSHELL_STDIN을 켜면 runner가 스크립트를 파일로 넘긴다.
+
+variables:
+  FF_DISABLE_POWERSHELL_STDIN: "true"
+
 workflow:
   name: "Commerce checks"
   rules:
