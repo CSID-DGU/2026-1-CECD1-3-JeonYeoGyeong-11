@@ -9,11 +9,11 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 
 합성 FL 시연은 `python -m commerce.deploy.fl_demo`만 켠다([결정](../../docs/design/decisions.md) D0025).
 - 새 시연 폴더(`commerce/deploy/var/fl_demo/<시각>/`)에 B의 g3 시나리오로 판매자 4곳을 만들고, 판매자마다 생성한 입력의 내용 해시를 확인 파일로 남긴다.
-- coordinator(8250)는 이 프로세스에서, 판매자 앱(8151~)은 별도 프로세스에서 띄우고 `--rounds`만큼 라운드를 연다. 네 번째 판매자는 cohort 밖이라 새 base만 설치한다.
+- coordinator(8250)는 이 프로세스에서, A의 중앙 앱(8249)과 판매자 앱(8151~)은 별도 프로세스에서 띄우고 `--rounds`만큼 라운드를 연다. 네 번째 판매자는 cohort 밖이라 새 base만 설치한다.
 - 기본은 CI 크기 모델이라 인코더가 필요 없다. 실제 모델은 `--encoder-dir`·`--release-dir`을 준다. `--keep`이면 끝난 뒤에도 판매자 앱을 유지한다.
 - `--tamper <판매자>`는 확인 파일을 쓴 뒤 생성기 밖 구매를 한 건 넣는다. 그 판매자는 제출하지 않고 라운드는 폐기된다(OQ17 보호의 시연).
 - B runtime의 `snapshot_digest`가 있어야 돈다. 없으면 준비 단계에서 멈춘다.
-- 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에 남는다.
+- 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에, 중앙 앱의 출력은 `<시연 폴더>/central/central.log`에 남는다.
 - `--mode protected`는 같은 흐름을 D0026 보호 라운드로 돈다. 보호 cohort는 5명 이상이라 같은 생성기로 판매자 2곳(`g3-seller-d`·`g3-seller-e`)을 더 만들어 cohort 5곳 + cohort 밖 1곳이 된다. coordinator는 마스크 벡터의 합만 보고, release의 `provenance.json`에 `"mode":"protected"`가 남는다. 확인 파일은 그대로 필요하다(실데이터 보호 라운드는 G4의 마지막 단계). 이 모드를 fl_demo에 허용하는 policy 규칙 변경은 팀 결정 대기다.
 
 ### 전체 기능 리허설
@@ -36,7 +36,7 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
   | R6 | 판매자 비교 화면에 T-G·R-G·T-P·R-P가 나온다 |
   | R7 | cohort 판매자에 A 경로로 상품을 하나 등록하면 확인 파일과 내용이 달라져 그 판매자가 제출하지 않고, 다음 라운드는 폐기된다 |
   | R8 | 어느 판매자 앱의 `merchant.log`에도 처리되지 않은 예외(Traceback)가 없다. R5는 홈을 다시 불러오므로 중간의 500을 놓칠 수 있어 따로 본다 |
-  | R9 | coordinator가 쓴 파일(registry·라운드 원장·인증 파일·요청 로그 `fl/<variant>/coordinator.log`) 어디에도 판매자 원장의 고객·주문(basket)·purchase_event ID와 토큰 비밀이 없다. 상품 ID는 공개 정보라 보지 않는다 |
+  | R9 | 중앙 쪽이 쓴 파일 어디에도 판매자 원장의 고객·주문(basket)·purchase_event ID와 토큰 비밀이 없다. 판매자 폴더를 뺀 시연 폴더 전체를 본다: coordinator의 registry·라운드 원장·인증 파일·요청 로그(`fl/<variant>/coordinator.log`), A의 중앙 앱 로그(`central/central.log`), 두 쪽의 임시 폴더(`fl/tmp`·`central/tmp`). 판매자 앱의 임시 파일은 각 판매자 폴더(`<seller>/tmp`)에 둔다. 상품 ID는 공개 정보라 보지 않는다 |
 
 - 사람이 직접 보려면 `--keep`을 붙이고 `http://127.0.0.1:8154/buyer/g3-seller-new/`(고객), `http://127.0.0.1:8154/seller/g3-seller-new/compare`(판매자)를 연다. 비밀번호는 A의 seed 출력에 있다.
 - **실제 모델:** 인코더를 B가 고정한 revision으로 받은 뒤 `--encoder-dir <…/paraphrase-multilingual-MiniLM-L12-v2/e8f8c21…>`를 준다. 받는 방법은 `python -m commerce.evaluation.encoder_probe --download --only minilm-l12`이다. 학습된 release가 있으면 `--release-dir`, 없으면 base-0은 random init이다.
