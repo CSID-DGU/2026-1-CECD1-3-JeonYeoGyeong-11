@@ -86,7 +86,7 @@ tmp/pdfs/
 *.db-shm
 
 # 학습된 모델 release 묶음은 Git에 둔다(D0028, docs/design/data.md §6).
-# 저장소가 비공개라서 허용한다. release 폴더의 weights.npz만 되살리고(json은 원래 제외 대상이 아니다),
+# GitHub 공개 미러로 복사된다. Instacart 2017 공통 base만 두고 가중치에 원자료 행이 없어서 허용한다(data.md §6). release 폴더의 weights.npz만 되살리고(json은 원래 제외 대상이 아니다),
 # 다른 곳의 *.npz와 모든 체크포인트(*.pt 등)는 계속 제외한다.
 !commerce/models/releases/*/weights.npz
 

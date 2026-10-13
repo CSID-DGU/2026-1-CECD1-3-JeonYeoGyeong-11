@@ -77,7 +77,7 @@ A/B/C는 서로 다른 로컬에서 동작하며 공유 수단은 저장소뿐�
 - lock이 바뀌었으면 **자기 머신에서 다시 설치하고**, 게이트는 자기 머신에서 직접 실행한다. 상대가 통과시켰다는 기록만 보고 자기 환경이 같다고 보지 않는다.
 - **의존성을 추가하면 같은 MR에서 `commerce/requirements-dev.txt`와 `commerce/requirements-lock.txt`를 함께 갱신한다.** 자기 머신에만 설치하고 lock을 두지 않으면 다른 두 머신은 재현할 수 없고 아무도 알아채지 못한다. lock을 바꾼 MR의 검토는 [Git 협업](git-workflow.md) '누가 검토하나'를 따른다.
 - MR에 **실행한 OS와 Python 버전**을 남긴다. `run_local.py`에는 Windows 분기가 있고 CI는 B의 Windows PC에서만 돈다. Linux·macOS에서 통과했다는 근거는 그 OS에서 돌린 사람의 MR 보고뿐이다. "내 머신에서 통과"는 OS를 밝히지 않으면 재현 근거가 아니다.
-- CI는 B의 PC에 등록한 GitLab Runner(Windows shell, PowerShell)가 B의 사용자 계정으로 돌린다([Git 협업](git-workflow.md) 'CI와 저장소 설정'). PC가 꺼져 있으면 파이프라인은 대기했다가 켜지면 돈다. 대기는 실패가 아니다. 모든 팀원의 MR 코드(selfcheck·테스트 포함)가 그 PC에서 실행되므로 검사 코드는 임시 디렉터리 밖에 쓰지 않는다.
+- CI는 B의 PC에 등록한 GitLab Runner(Windows shell, PowerShell)가 B의 사용자 계정으로 돌린다([Git 협업](git-workflow.md) 'CI와 저장소 설정'). PC가 꺼져 있으면 파이프라인은 대기했다가 켜지면 돈다. 대기는 실패가 아니다. 모든 팀원의 MR 코드(selfcheck·테스트 포함)가 그 PC에서 실행되므로 검사 코드는 checkout과 임시 디렉터리 밖에 쓰지 않는다.
 - 로컬에만 있는 파일(`commerce/deploy/var/`, `.team/`, 내려받은 원자료)은 다른 머신에 없다. 그 존재를 전제로 한 지시나 검사를 만들지 않는다.
 
 ## 4. 완료 게이트
@@ -129,7 +129,7 @@ B의 부담이 가장 크므로 평가 지표와 모델이 아닌 기준선은 �
 
 번호는 이슈가 `#N`, MR이 `!N`이다. 2026-10-13 이전 커밋 메시지와 문서의 `#N`은 GitHub 번호다.
 
-**프로세스 문서.** AGENTS.md, [팀 시작 안내](start.md), 이 문서, [Git 협업](git-workflow.md), `.gitlab/`의 템플릿, `.gitlab-ci.yml`은 팀이 함께 유지한다. 다른 문서처럼 MR과 AI 검토로 고친다. 검토·병합 조건, 소유권, 데이터 규칙처럼 규칙 자체를 바꾸면 사람이 정하고 [결정 요약](../design/decisions.md)에 D 번호로 남긴다. 사람 각자가 그 MR에 동의 댓글을 남기고, 에이전트가 남의 동의를 대신 적지 않는다. GitLab 저장소·그룹 설정(보호 브랜치, 병합 조건, 멤버, 공개 여부)은 사람이 웹에서 바꾼다. 에이전트는 설정 API를 부르지 않는다.
+**프로세스 문서.** AGENTS.md, [팀 시작 안내](start.md), 이 문서, [Git 협업](git-workflow.md), `.gitlab/`의 템플릿, `.gitlab-ci.yml`은 팀이 함께 유지한다. 다른 문서처럼 MR과 AI 검토로 고친다. 검토·병합 조건, 소유권, 데이터 규칙처럼 규칙 자체를 바꾸면 사람이 정하고 [결정 요약](../design/decisions.md)에 D 번호로 남긴다. 사람 각자가 그 MR에 동의 댓글을 남기고, 에이전트가 남의 동의를 대신 적지 않는다. GitLab 저장소·그룹 설정(보호 브랜치, 병합 조건, 멤버, 공개 여부, 미러, runner)은 사람이 웹에서 바꾼다. 에이전트는 설정 API를 부르지 않는다.
 
 ## 8. 과제와 일정
 
