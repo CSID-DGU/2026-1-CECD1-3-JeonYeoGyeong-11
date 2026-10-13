@@ -146,8 +146,10 @@ def _is_restricted(name: str) -> bool:
 
 
 def _in_allowed_place(path: str) -> bool:
-    return (path.startswith(ALLOWED_PREFIXES) or ALLOWED_PART in "/" + path
-            or RELEASE_FILE.match(path) is not None)
+    # Under releases only the four bundle files count, even in a tests/fixtures folder there.
+    if path.startswith("commerce/models/releases/"):
+        return RELEASE_FILE.match(path) is not None
+    return path.startswith(ALLOWED_PREFIXES) or ALLOWED_PART in "/" + path
 
 
 def _path_problem(path: str) -> Optional[str]:
@@ -166,25 +168,39 @@ def _check_tracked_files(fail: Fail, root: pathlib.Path = REPO_ROOT) -> int:
     except (OSError, subprocess.CalledProcessError) as exc:
         fail("git ls-files", "추적 파일 목록을 읽지 못했다. git 저장소에서 실행한다: %s" % exc)
         return 0
+    # 크기는 Git이 저장한 blob 크기다(작업 트리의 CRLF 변환과 상관없이 runner와 같은 값).
+    sizes = _index_sizes(root)
     checked = 0
     for path in paths:
         checked += 1
         problem = _path_problem(path)
         if problem:
             fail(path, problem)
-        try:
-            size = (root / path).lstat().st_size
-        except OSError:  # 작업 트리에서 지웠지만 아직 index에 있는 파일
-            continue
-        if size > MAX_FILE_BYTES:
+        size = sizes.get(path)
+        if size is not None and size > MAX_FILE_BYTES:
             fail(path, "파일이 5 MB를 넘는다: %d bytes" % size)
     return checked
 
 
+def _index_sizes(root: pathlib.Path) -> Dict[str, int]:
+    """index에 있는 경로마다 그 blob의 크기."""
+    blob_of = {}
+    for entry in _git(root, "ls-files", "-s", "-z").decode("utf-8").split("\0"):
+        if not entry:
+            continue
+        meta, path = entry.split("\t", 1)  # mode sha stage\tpath
+        fields = meta.split()
+        if len(fields) == 3 and fields[0] != "160000":  # 서브모듈은 파일이 아니다
+            blob_of[path] = fields[1]
+    sizes = _blob_sizes(root, set(blob_of.values()))
+    return {path: sizes[blob] for path, blob in blob_of.items() if blob in sizes}
+
+
 # --- 4. 검사 범위의 커밋이 더한 파일 -----------------------------------------
 # 3은 지금 남은 파일만 본다. 커밋했다가 지운 원자료·비밀도 이력에 남으므로 범위 안의
-# 커밋을 하나씩 본다. 병합 커밋은 보지 않는다(git log 기본값). main을 합친 커밋이
-# 가져온 파일은 이미 main의 검사를 거쳤다.
+# 커밋을 하나씩 본다. 병합 커밋은 첫 부모와 비교해 본다(--diff-merges=first-parent):
+# main을 합치면서 손으로 더한 파일도 잡는다. main에서 온 파일은 main의 검사를 이미
+# 거쳤으므로 다시 봐도 통과한다.
 
 ZERO_SHA = re.compile(r"^0+$")
 HISTORY_SKIPPED = "이력 검사: CI_MERGE_REQUEST_DIFF_BASE_SHA·CI_COMMIT_BEFORE_SHA가 없어 건너뛴다(로컬 실행 또는 첫 push)."
@@ -206,8 +222,8 @@ def _changes_in_range(root: pathlib.Path, base: str) -> List[Tuple[str, str, str
 
     --no-renames: 이름 바꾸기도 새 경로의 추가로 본다(notes.txt → rows.csv를 놓치지 않게).
     """
-    raw = _git(root, "log", "--no-renames", "--diff-filter=AM", "--raw", "--no-abbrev",
-               "--format=", "-z", "%s..HEAD" % base).decode("utf-8")
+    raw = _git(root, "log", "--no-renames", "--diff-merges=first-parent", "--diff-filter=AM", "--raw",
+               "--no-abbrev", "--format=", "-z", "%s..HEAD" % base).decode("utf-8")
     changes = []
     tokens = raw.split("\0")
     i = 0

@@ -15,11 +15,12 @@
 #   로컬 서버를 띄워 두면 job이 실패한다.
 #
 # venv를 다시 쓰는 이유
-#   lock의 torch(CPU판, 수백 MB)를 job마다 새로 받지 않게, 영구 venv
-#   C:\GitLab-Runner\venv-py311을 job 사이에 남겨 둔다. 없으면 첫 줄이
-#   `py -3.11 -m venv`로 만든다(이 폴더는 runner 계정이 쓸 수 있어야 한다).
-#   `pip install -r lock`은 이미 맞는 버전이 있으면 건너뛰어 보통 몇 초다.
-#   lock에서 뺀 패키지는 venv에 남는다. 이상하면 그 폴더를 지운다. 다음 job이 새로 만든다.
+#   lock의 torch(CPU판, 수백 MB)를 job마다 새로 받지 않게, venv를 job 사이에 남겨 둔다.
+#   venv는 lock 파일 내용마다 따로 둔다: C:\GitLab-Runner\venv-py311-<lock SHA-256 앞 12자>.
+#   없으면 `py -3.11 -m venv`로 만든다(이 폴더는 runner 계정이 쓸 수 있어야 한다).
+#   그래서 lock에 없는 패키지를 쓰는 MR은 CI에서 import가 실패한다(새 의존성은 같은
+#   MR에서 lock에 넣는다). `pip install -r lock`은 이미 맞으면 보통 몇 초다.
+#   오래된 venv 폴더는 사람이 가끔 지운다.
 #   경로는 짧게 둔다. Windows 긴 경로 지원이 꺼져 있으면 torch 설치 파일의 venv 안 경로
 #   (약 190자)가 260자 제한에 걸려 pip이 실패한다(venv 경로가 약 70자를 넘으면).
 #
@@ -31,12 +32,13 @@
 #   - CI 변수에 비밀값을 두지 않는다(이 job에는 필요 없다).
 #   - 이 파일·`commerce/tools/`·lock을 바꾸는 MR은 AI 검토가 그 내용까지 본다
 #     (docs/team/git-workflow.md '누가 검토하나').
-#   - venv는 job 사이에 남으므로 한 MR이 venv에 설치한 것이 뒤 job에도 남는다. 의심되면
-#     venv 폴더를 지운다.
+#   - venv는 job 사이에 남는다. 같은 lock의 MR이 venv에 직접 설치한 것이 뒤 job에도
+#     남을 수 있다. 의심되면 그 venv 폴더를 지운다.
 #
 # 실패 처리
 #   runner는 script의 줄마다 PowerShell `$?`를 확인해, 실패한(종료 코드가 0이 아닌)
-#   줄에서 job을 멈춘다. venv를 만드는 줄은 if 안에서 `$LASTEXITCODE`를 직접 확인한다.
+#   줄에서 job을 멈춘다. venv를 만드는 줄은 `py`를 못 찾아도 job이 통과로 끝나지 않게,
+#   만든 뒤 python.exe가 있는지 다시 보고 없으면 `exit 1`로 멈춘다.
 #
 # 실행 조건(GitHub의 `on:`과 같다)
 #   - target이 main인 MR 파이프라인
@@ -77,14 +79,13 @@ scaffold:
     # 전체 이력을 받는다. policy 게이트의 이력 검사가 MR 범위(main push는 push 범위)의
     # 커밋을 모두 읽는다. 얕게 받으면 기준 커밋이 없어 policy가 실패한다.
     GIT_DEPTH: "0"
-    VENV_DIR: 'C:\GitLab-Runner\venv-py311'
-    VENV_PY: 'C:\GitLab-Runner\venv-py311\Scripts\python.exe'
     PIP_DISABLE_PIP_VERSION_CHECK: "1"
     # 파일·출력의 기본 인코딩을 UTF-8로 한다(예전 Linux CI와 같게, 한국어 출력이
     # cp949로 깨지거나 인코딩 오류로 멈추지 않게).
     PYTHONUTF8: "1"
   script:
-    - 'if (-not (Test-Path "$env:VENV_PY")) { py -3.11 -m venv "$env:VENV_DIR"; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }'
+    - '$env:VENV_DIR = "C:\GitLab-Runner\venv-py311-" + (Get-FileHash commerce/requirements-lock.txt -Algorithm SHA256).Hash.Substring(0,12); $env:VENV_PY = "$env:VENV_DIR\Scripts\python.exe"'
+    - 'if (-not (Test-Path "$env:VENV_PY")) { py -3.11 -m venv "$env:VENV_DIR"; if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$env:VENV_PY")) { exit 1 } }'
     - '& "$env:VENV_PY" -m pip install -r commerce/requirements-lock.txt'
     - '& "$env:VENV_PY" -m commerce.tools.gate contracts'
     - '& "$env:VENV_PY" -m commerce.tools.gate scaffold'

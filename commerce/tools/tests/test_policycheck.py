@@ -92,6 +92,8 @@ class TrackedFiles(_Repo):
             "commerce/models/releases/ic-test-r1/weights.npz.zip",
             "commerce/models/releases/weights.npz",
             "commerce/models/releases/index.json",
+            "commerce/models/releases/ic-test-r1/tests/fixtures/ckpt.pt",  # no fixtures exception there
+            "commerce/models/releases/tests/fixtures/eval.csv",
         ]
         for path in stray:
             self._add(path)
@@ -219,6 +221,18 @@ class History(_Repo):
         self._add("commerce/packages/recommender/tests/fixtures/small.csv")
         self._commit("allowed")
         self.assertEqual(self._check({"CI_MERGE_REQUEST_DIFF_BASE_SHA": base}), (2, []))
+
+    def test_a_file_added_inside_a_merge_commit_fails(self):
+        self._git("checkout", "-q", "-b", "side")
+        self._add("side.txt", b"side\n")
+        self._commit("side")
+        self._git("checkout", "-q", "-")
+        self._git("merge", "-q", "--no-ff", "--no-commit", "side")
+        self._add("commerce/evaluation/rows.csv", b"order_id,product_id\n")
+        self._commit("merge side, with a hand-added file")
+        self._remove("commerce/evaluation/rows.csv")
+        self._commit("delete rows")
+        self.assertEqual(self._check({"CI_MERGE_REQUEST_DIFF_BASE_SHA": self.base})[1], ["commerce/evaluation/rows.csv"])
 
     def test_paths_the_tracked_check_already_failed_are_not_repeated(self):
         self._add("commerce/evaluation/rows.csv")
