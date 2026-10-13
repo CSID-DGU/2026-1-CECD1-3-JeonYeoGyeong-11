@@ -15,6 +15,16 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 - B runtime의 `snapshot_digest`가 있어야 돈다. 없으면 준비 단계에서 멈춘다.
 - 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에 남는다.
 
+### A 플랫폼 데이터셋으로 시연
+
+`python -m commerce.deploy.fl_demo --rounds 2 --rehearse --platform-stores 6`
+
+- A의 `platform_dataset`(#49)으로 판매자 `merchant-1`~`merchant-N`을 채운다. A 코드가 각 판매자의 `orders.sqlite`에 계정·상품·주문을 쓰고, A의 outbox 전달로 B 원장에 넣는다. 그래서 A 화면에 보이는 가게가 그대로 학습한다.
+- 앞의 N−1곳이 cohort이고, 마지막 가게(6곳이면 반찬가게)는 설치 전용이다. A가 신규 판매자 사례로 만든 가게다.
+- 확인 파일은 A export의 내용 해시로 만든다(generator `commerce.services.merchant_api.platform_dataset`). A 생성기는 끝 시각과 주문 ID를 고정하므로 어느 PC에서 만들어도 같다.
+- 리허설은 마지막 가게에서 A의 시연 계정(`master`)으로 로그인·주문하고, 판매자 화면은 `owner-1`로 본다. 확인 항목 R1~R9는 아래와 같다.
+- 측정(2026-10-13, Windows 11, B `snapshot_digest`·A sqlite 수정 임시 적용): CI 크기 모델 9/9, 약 3분. 실제 모델(MiniLM, `ic100-R_lm-r500` base) 9/9, 약 3분 30초. 판매자 로그 오류 0건.
+
 ### 전체 기능 리허설
 
 `python -m commerce.deploy.fl_demo --rounds 2 --rehearse`
