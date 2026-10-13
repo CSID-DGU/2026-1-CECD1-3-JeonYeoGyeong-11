@@ -124,7 +124,7 @@ glab mr merge <iid> --auto-merge=false --sha <확인한 HEAD SHA>
 - `--sha`는 확인한 HEAD를 고정한다. 그 뒤에 새 커밋이 올라오면 병합되지 않는다. 대화형 확인을 넘길 수 없으면 `--yes`를 더한다.
 - 병합 방식은 Merge commit이다(semi-linear·fast-forward가 아니다). GitLab이 브랜치를 최신 `main`에 맞추라고 요구하지 않으므로 rebase가 필요 없다. squash와 rebase는 쓰지 않는다. `glab mr rebase`와 웹의 Rebase 버튼도 쓰지 않는다.
 - 병합을 연달아 하지 않는다('GitLab 쓰기 간격').
-- `main`에 병합되면 파이프라인이 다시 돌고, 미러가 GitHub `main`에 복사한다. 파이프라인이 실패하면 원인 MR의 담당이 바로 고치거나 revert MR을 연다.
+- `main`에 병합되면 파이프라인이 다시 돌고, 미러가 GitHub `main`에 복사한다. 파이프라인이 실패하면 원인 MR의 담당이 바로 고치거나 revert MR을 연다. runner가 없어 stuck으로 끝난 실패는 예외다(아래 'CI runner'). runner가 켜진 뒤 Build > Pipelines에서 `main` 파이프라인을 한 번 다시 실행한다.
 - `main` 직접 push, force push, 공개 이력 rebase·amend, 보호 우회, 알 수 없는 변경을 지우는 `reset --hard`·`clean -fd`를 하지 않는다. 다른 담당의 브랜치에 push하지 않는다. MR 화면의 Apply suggestion·Rebase·Resolve conflicts 버튼도 남의 브랜치에 커밋을 만들므로 누르지 않는다.
 
 ## main을 합칠 때
@@ -172,7 +172,7 @@ GitLab Free가 강제하는 것은 세 가지다. 사람이 설정한다.
 
 **CI runner.** 파이프라인은 B의 PC(Windows 11, Docker 없음)에 등록한 GitLab Runner로 돈다. shell 실행기·PowerShell이고 태그는 `jyg-pc`다. runner는 B의 사용자 계정으로, 관리자 권한(UAC 승격) 없이 실행한다. GitLab이 제공하는 instance runner는 끈다. 그래서 무료 월 400분을 쓰지 않는다(GitHub 실측으로는 월 1,000분 이상 필요할 수 있었다, 추정).
 - PC가 꺼져 있으면 파이프라인은 대기했다가 PC가 켜지면 돈다. 그동안은 병합할 수 없다. 급하면 B에게 알린다.
-- 대기가 길면(약 1시간) GitLab이 job을 실패로 끝낸다(`stuck_or_timeout_failure`, `stuck_pending_no_matching_runners` 등). 도는 중에 runner가 꺼져도 실패로 끝난다. 이것은 코드 문제가 아니다. 되돌리거나 고치지 말고, runner가 켜진 뒤 작성자가 MR 화면에서 파이프라인을 한 번 다시 실행한다(쓰기 1번).
+- 대기가 길면(약 1시간) GitLab이 job을 실패로 끝낸다(`stuck_or_timeout_failure`, `stuck_pending_no_matching_runners` 등). 도는 중에 runner가 꺼져도 실패로 끝난다. 이것은 코드 문제가 아니다. 되돌리거나 고치지 말고, runner가 켜진 뒤 한 번 다시 실행한다(쓰기 1번). MR은 작성자가 MR 화면에서, `main`은 병합한 사람이 Build > Pipelines의 Run pipeline에서 한다.
 - 패키지는 runner의 영구 venv에 lock을 설치해 다시 쓴다(torch를 매번 새로 받지 않으려고). 그래서 CI 통과는 새 venv에 lock을 설치해 본 확인이 아니다('누가 검토하나'의 lock 행).
 - **보안.** 팀원 MR의 CI 코드(`.gitlab-ci.yml`과 그것이 실행하는 게이트·테스트·스크립트)가 검토 전에 B의 PC에서 B의 사용자 권한으로 실행된다. 그래서 멤버는 팀 세 사람만 두고, checkout 밖에 있는 B의 파일(원자료·토큰 등)을 읽거나 무언가를 밖으로 올려 보내는 코드를 CI에 넣지 않는다. runner 등록·토큰·설정은 B가 한다.
 
