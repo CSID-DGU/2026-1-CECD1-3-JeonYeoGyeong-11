@@ -168,7 +168,7 @@ GitLab Free가 강제하는 것은 세 가지다. 사람이 설정한다.
 
 병합 설정: Merge method = Merge commit(semi-linear·fast-forward가 아니다. 브랜치를 최신으로 맞추라고 요구하지 않아 rebase가 필요 없다), Squash commits when merging = Do not allow, Delete source branch 기본 켬, Auto-cancel redundant pipelines 켬.
 
-그룹과 멤버: 그룹은 비공개다. Owner는 A와 B 두 명이라 한 계정이 막혀도 관리할 수 있다. C는 Maintainer다(`main` 병합이 Maintainer 이상이라 Developer로는 병합할 수 없다). 아래 runner 때문에 멤버는 팀 세 사람만 둔다.
+그룹과 멤버: 그룹은 비공개다. A·B·C 세 사람 모두 Owner다. 한 계정이 막혀도 다른 두 사람이 관리할 수 있다. 아래 runner 때문에 멤버는 팀 세 사람만 둔다.
 
 **CI runner.** 파이프라인은 B의 PC(Windows 11, Docker 없음)에 등록한 GitLab Runner로 돈다. shell 실행기·PowerShell이고 태그는 `jyg-pc`다. runner는 관리자 권한이 아니라 B의 사용자 계정으로 실행한다. GitLab이 제공하는 instance runner는 끈다. 그래서 무료 월 400분을 쓰지 않는다(GitHub 실측으로는 월 1,000분 이상 필요할 수 있었다, 추정).
 - PC가 꺼져 있으면 파이프라인은 대기했다가 PC가 켜지면 돈다. 그동안은 병합할 수 없다. 급하면 B에게 알린다.
@@ -179,6 +179,6 @@ GitLab Free가 강제하는 것은 세 가지다. 사람이 설정한다.
 
 팀 약속(GitLab Free가 강제하지 않음): AI 검토 댓글, G4 사람 확인, lock 재설치 확인, D 동의 댓글, `--sha` 고정과 검토 전 자동 병합 금지, main을 합칠 때, 쓰기 간격. Free에는 필수 승인과 CODEOWNERS 강제가 없다. 파이프라인이 초록이어도 이것들이 지켜졌다는 증거가 아니므로 병합하는 에이전트가 확인한다.
 
-**설정은 사람만 바꾼다.** Maintainer와 Owner는 보호를 풀 수 있고(GitHub의 enforce_admins 같은 설정이 없다), 에이전트는 사람의 토큰으로 움직인다. 그래서 저장소·그룹 설정(보호 브랜치, 병합 조건, 멤버, 공개 여부, 미러, runner)은 사람이 웹에서 바꾼다. 에이전트는 설정 API를 부르지 않는다(`glab api`로 프로젝트·보호 브랜치·병합·미러 설정을 바꾸는 요청 포함). GitLab 본인 확인 화면이 나오면 에이전트는 멈추고 사람이 처리한다. 설정이나 CI를 바꾸면 이 절을 같은 MR에서 고친다. 설정값을 읽는 것만으로 강제된다고 적지 않고, 시험 MR로 실제로 막히는지 확인한다. 시험 결과는 이전 뒤 이 절에 적는다.
+**설정은 사람만 바꾼다.** Maintainer와 Owner는 보호를 풀 수 있고(GitHub의 enforce_admins 같은 설정이 없다), 에이전트는 사람의 토큰으로 움직인다. 그래서 저장소·그룹 설정(보호 브랜치, 병합 조건, 멤버, 공개 여부, 미러, runner)은 사람이 웹에서 바꾼다. 에이전트는 설정 API를 부르지 않는다(`glab api`로 프로젝트·보호 브랜치·병합·미러 설정을 바꾸는 요청 포함). GitLab 본인 확인 화면이 나오면 에이전트는 멈추고 사람이 처리한다. 설정이나 CI를 바꾸면 이 절을 같은 MR에서 고친다. 설정값을 읽는 것만으로 강제된다고 적지 않고, 시험 MR로 실제로 막히는지 확인한다. 확인한 것(2026-10-14): `.gitlab-ci.yml`이 없는 브랜치의 MR(!75·!76)은 파이프라인이 없어 GitLab이 병합 불가(`ci_must_pass`)로 막았다.
 
 검사가 실패하면 담당이 원인을 고친다. 게이트를 우회하거나 통과 조건을 느슨하게 만들지 않고, 정책을 바꿔야 할 때만 사람이 정한다. 원자료·고객별 배정표·전처리 이벤트·DB·실행 기록·인증 정보·로컬 보관 파일은 올리지 않는다. 학습된 모델은 `commerce/models/releases/<model_version>/`에만, Instacart 2017로 FL 학습한 공통 base만 둔다(AGENTS.md 규칙 C).
