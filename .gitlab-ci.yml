@@ -9,7 +9,8 @@
 #   프로젝트 설정에서 꺼서 GitLab 무료 CI 분(월 400분)을 쓰지 않는다.
 #   PC가 꺼져 있거나 runner가 멈춰 있으면 job은 pending으로 기다리다가 PC가 켜지면 돈다.
 #   너무 오래 꺼져 있으면 GitLab이 기다리던 job을 실패(stuck)로 끝낼 수 있다. 그때는
-#   PC를 켠 뒤 MR 화면에서 파이프라인을 다시 실행한다.
+#   PC를 켠 뒤 MR은 MR의 Pipelines 탭에서 Run pipeline, main은 실패한 파이프라인의 job을
+#   Retry한다(Build > Pipelines의 New pipeline은 아래 workflow 규칙에 막힌다).
 #   runner 설정(config.toml)은 `concurrent = 1`로 둔다. 아래 venv 하나를 같이 쓴다.
 #   smoke 실행은 이 PC의 127.0.0.1 포트 8000·8101·8102·8200을 잠깐 쓴다. 같은 포트로
 #   로컬 서버를 띄워 두면 job이 실패한다.
@@ -51,7 +52,7 @@
 # GitLab Free의 MR 파이프라인은 병합 결과가 아니라 source 브랜치 HEAD를 검사한다
 # (merged results는 Premium). 브랜치를 늘 최신 main에 맞추지는 않는다. 언제 main을
 # 합치는지는 docs/team/git-workflow.md에 있다. 나머지는 main push 파이프라인이 잡고,
-# 실패하면 원인 MR의 담당이 바로 고치거나 되돌린다.
+# 실패하면 원인 MR의 담당이 바로 고치거나 되돌린다(runner가 없어 stuck으로 끝난 실패는 예외).
 #
 # 문서만 바꾼 MR도 건너뛰지 않는다(`rules: changes:`를 쓰지 않는다). docs 게이트가
 # 문서 링크를 검사하고, 건너뛴 파이프라인은 병합 조건을 채우지 못한다.

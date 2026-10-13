@@ -17,7 +17,7 @@ glab ci status --branch main
 ```
 
 1. `glab auth status`로 로그인 계정이 자기 사람의 계정인지 확인한다. 역할 카드 2행과 다르면 사용자에게 묻는다.
-2. `main` 파이프라인이 실패했으면 원인 MR의 담당이 먼저 고친다. 그다음은 받은 검토 요청과 다른 역할을 막는 자기 수정이다. 모든 응답을 기다리느라 독립 작업을 멈추지 않는다.
+2. `main` 파이프라인이 실패했으면 원인 MR의 담당이 먼저 고친다(runner가 없어 stuck으로 끝났으면 고치지 않고 다시 실행한다, 'CI runner'). 그다음은 받은 검토 요청과 다른 역할을 막는 자기 수정이다. 모든 응답을 기다리느라 독립 작업을 멈추지 않는다.
 3. 할당된 이슈는 다른 역할이 넘긴 버그와 후속 작업이다. 새 활동이 있는 MR만 `glab mr view <iid> --comments`로 읽는다(열린 thread만 보려면 `--unresolved`). 이미 본 SHA 이후의 변경만 읽는다.
 4. 첫 읽기는 AGENTS.md, 자기 역할 카드, 이번 변경이 닿는 문서다. `docs/` 전체를 읽을 필요는 없다.
 5. 팀 진행 상황은 상태 이슈 하나에만 적는다. 번호는 이전 뒤 여기에 적는다(상태 이슈: `#__`). 역할마다 그 이슈에 댓글 하나를 두고, 자기 댓글만 하루 한 번 이하로 고친다(새 댓글을 달지 않는다). MR 상태는 MR 화면이 원본이라 따로 옮겨 적지 않는다.
@@ -124,7 +124,7 @@ glab mr merge <iid> --auto-merge=false --sha <확인한 HEAD SHA>
 - `--sha`는 확인한 HEAD를 고정한다. 그 뒤에 새 커밋이 올라오면 병합되지 않는다. 대화형 확인을 넘길 수 없으면 `--yes`를 더한다.
 - 병합 방식은 Merge commit이다(semi-linear·fast-forward가 아니다). GitLab이 브랜치를 최신 `main`에 맞추라고 요구하지 않으므로 rebase가 필요 없다. squash와 rebase는 쓰지 않는다. `glab mr rebase`와 웹의 Rebase 버튼도 쓰지 않는다.
 - 병합을 연달아 하지 않는다('GitLab 쓰기 간격').
-- `main`에 병합되면 파이프라인이 다시 돌고, 미러가 GitHub `main`에 복사한다. 파이프라인이 실패하면 원인 MR의 담당이 바로 고치거나 revert MR을 연다. runner가 없어 stuck으로 끝난 실패는 예외다(아래 'CI runner'). runner가 켜진 뒤 Build > Pipelines에서 `main` 파이프라인을 한 번 다시 실행한다.
+- `main`에 병합되면 파이프라인이 다시 돌고, 미러가 GitHub `main`에 복사한다. 파이프라인이 실패하면 원인 MR의 담당이 바로 고치거나 revert MR을 연다. runner가 없어 stuck으로 끝난 실패는 예외다(아래 'CI runner'). runner가 켜진 뒤 Build > Pipelines에서 실패한 그 `main` 파이프라인을 열어 job을 Retry한다(`glab ci retry <job-id>`). 같은 화면의 New pipeline은 workflow 규칙에 막힌다.
 - `main` 직접 push, force push, 공개 이력 rebase·amend, 보호 우회, 알 수 없는 변경을 지우는 `reset --hard`·`clean -fd`를 하지 않는다. 다른 담당의 브랜치에 push하지 않는다. MR 화면의 Apply suggestion·Rebase·Resolve conflicts 버튼도 남의 브랜치에 커밋을 만들므로 누르지 않는다.
 
 ## main을 합칠 때
@@ -172,7 +172,7 @@ GitLab Free가 강제하는 것은 세 가지다. 사람이 설정한다.
 
 **CI runner.** 파이프라인은 B의 PC(Windows 11, Docker 없음)에 등록한 GitLab Runner로 돈다. shell 실행기·PowerShell이고 태그는 `jyg-pc`다. runner는 B의 사용자 계정으로, 관리자 권한(UAC 승격) 없이 실행한다. GitLab이 제공하는 instance runner는 끈다. 그래서 무료 월 400분을 쓰지 않는다(GitHub 실측으로는 월 1,000분 이상 필요할 수 있었다, 추정).
 - PC가 꺼져 있으면 파이프라인은 대기했다가 PC가 켜지면 돈다. 그동안은 병합할 수 없다. 급하면 B에게 알린다.
-- 대기가 길면(약 1시간) GitLab이 job을 실패로 끝낸다(`stuck_or_timeout_failure`, `stuck_pending_no_matching_runners` 등). 도는 중에 runner가 꺼져도 실패로 끝난다. 이것은 코드 문제가 아니다. 되돌리거나 고치지 말고, runner가 켜진 뒤 한 번 다시 실행한다(쓰기 1번). MR은 작성자가 MR 화면에서, `main`은 병합한 사람이 Build > Pipelines의 Run pipeline에서 한다.
+- 대기가 길면(약 1시간) GitLab이 job을 실패로 끝낸다(`stuck_or_timeout_failure`, `stuck_pending_no_matching_runners` 등). 도는 중에 runner가 꺼져도 실패로 끝난다. 이것은 코드 문제가 아니다. 되돌리거나 고치지 말고, runner가 켜진 뒤 한 번 다시 실행한다(쓰기 1번). MR은 작성자가 MR의 Pipelines 탭에서 Run pipeline을, `main`은 병합한 사람이 Build > Pipelines에서 실패한 파이프라인의 job을 Retry한다(New pipeline은 workflow 규칙에 막힌다).
 - 패키지는 runner의 영구 venv에 lock을 설치해 다시 쓴다(torch를 매번 새로 받지 않으려고). 그래서 CI 통과는 새 venv에 lock을 설치해 본 확인이 아니다('누가 검토하나'의 lock 행).
 - **보안.** 팀원 MR의 CI 코드(`.gitlab-ci.yml`과 그것이 실행하는 게이트·테스트·스크립트)가 검토 전에 B의 PC에서 B의 사용자 권한으로 실행된다. 그래서 멤버는 팀 세 사람만 두고, checkout 밖에 있는 B의 파일(원자료·토큰 등)을 읽거나 무언가를 밖으로 올려 보내는 코드를 CI에 넣지 않는다. runner 등록·토큰·설정은 B가 한다.
 
