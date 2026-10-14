@@ -1,0 +1,106 @@
+# Commerce checks — GitLab CI. job `scaffold` 하나의 통과가 병합 조건이다(D0028).
+# GitHub의 .github/workflows/commerce-checks.yml(main 4c78c42)과 같은 7개 명령을 같은
+# 순서로 돌리고, 끝에 policy 검사 테스트를 더 돌린다.
+#
+# 어디서 도나
+#   B의 PC(Windows 11, Docker 없음)에 등록한 GitLab Runner다. shell 실행기, 태그
+#   `jyg-pc`, shell은 Windows PowerShell 5.1(`shell = "powershell"`, 이 PC에는 pwsh가
+#   없다). runner는 B의 사용자 계정으로, 관리자 권한(UAC 승격) 없이 실행한다. instance runner는
+#   프로젝트 설정에서 꺼서 GitLab 무료 CI 분(월 400분)을 쓰지 않는다.
+#   PC가 꺼져 있거나 runner가 멈춰 있으면 job은 pending으로 기다리다가 PC가 켜지면 돈다.
+#   너무 오래 꺼져 있으면 GitLab이 기다리던 job을 실패(stuck)로 끝낼 수 있다. 그때는
+#   PC를 켠 뒤 MR은 MR의 Pipelines 탭에서 Run pipeline, main은 실패한 파이프라인의 job을
+#   Retry한다(Build > Pipelines의 New pipeline은 아래 workflow 규칙에 막힌다).
+#   runner 설정(config.toml)은 `concurrent = 1`로 둔다. 아래 venv 하나를 같이 쓴다.
+#   smoke 실행은 이 PC의 127.0.0.1 포트 8000·8101·8102·8200을 잠깐 쓴다. 같은 포트로
+#   로컬 서버를 띄워 두면 job이 실패한다.
+#
+# venv를 다시 쓰는 이유
+#   lock의 torch(CPU판, 수백 MB)를 job마다 새로 받지 않게, venv를 job 사이에 남겨 둔다.
+#   venv는 lock 파일 내용마다 따로 둔다: C:\GitLab-Runner\venv-py311-<lock SHA-256 앞 12자>.
+#   없으면 `py -3.11 -m venv`로 만든다(이 폴더는 runner 계정이 쓸 수 있어야 한다).
+#   그래서 lock에 없는 패키지를 쓰는 MR은 CI에서 import가 실패한다(새 의존성은 같은
+#   MR에서 lock에 넣는다). `pip install -r lock`은 이미 맞으면 보통 몇 초다.
+#   오래된 venv 폴더는 사람이 가끔 지운다.
+#   경로는 짧게 둔다. Windows 긴 경로 지원이 꺼져 있으면 torch 설치 파일의 venv 안 경로
+#   (약 190자)가 260자 제한에 걸려 pip이 실패한다(venv 경로가 약 70자를 넘으면).
+#
+# 보안 메모
+#   팀원 MR의 CI 코드(이 파일, gate·테스트, lock의 패키지)가 B의 PC에서 B의 사용자
+#   권한으로 실행된다. B의 파일, 토큰, git 설정을 읽을 수 있다는 뜻이다.
+#   - 그룹·프로젝트는 비공개이고 멤버만 MR을 연다. runner는 이 프로젝트 전용(project
+#     runner)으로 등록하고 태그 없는 job은 받지 않게 한다.
+#   - CI 변수에 비밀값을 두지 않는다(이 job에는 필요 없다).
+#   - 이 파일·`commerce/tools/`·lock을 바꾸는 MR은 AI 검토가 그 내용까지 본다
+#     (docs/team/git-workflow.md '누가 검토하나').
+#   - venv는 job 사이에 남는다. 같은 lock의 MR이 venv에 직접 설치한 것이 뒤 job에도
+#     남을 수 있다. 의심되면 그 venv 폴더를 지운다.
+#
+# 실패 처리
+#   runner는 script의 줄마다 PowerShell `$?`를 확인해, 실패한(종료 코드가 0이 아닌)
+#   줄에서 job을 멈춘다. venv를 만드는 줄은 `py`를 못 찾아도 job이 통과로 끝나지 않게,
+#   만든 뒤 python.exe가 있는지 다시 보고 없으면 `exit 1`로 멈춘다.
+#
+# 실행 조건(GitHub의 `on:`과 같다)
+#   - target이 main인 MR 파이프라인
+#   - main으로의 push
+# MR이 열린 브랜치에 push하면 MR 파이프라인 하나만 돈다(브랜치 파이프라인 중복 없음).
+# MR이 없는 브랜치는 파이프라인이 없다. main이 아닌 브랜치를 target으로 하는 MR은
+# 파이프라인이 없어 "Pipelines must succeed"가 켜져 있으면 병합되지 않는다. 팀 규칙상
+# MR target은 항상 main이다.
+#
+# GitLab Free의 MR 파이프라인은 병합 결과가 아니라 source 브랜치 HEAD를 검사한다
+# (merged results는 Premium). 브랜치를 늘 최신 main에 맞추지는 않는다. 언제 main을
+# 합치는지는 docs/team/git-workflow.md에 있다. 나머지는 main push 파이프라인이 잡고,
+# 실패하면 원인 MR의 담당이 바로 고치거나 되돌린다(runner가 없어 stuck으로 끝난 실패는 예외).
+#
+# 문서만 바꾼 MR도 건너뛰지 않는다(`rules: changes:`를 쓰지 않는다). docs 게이트가
+# 문서 링크를 검사하고, 건너뛴 파이프라인은 병합 조건을 채우지 못한다.
+
+# 한글과 PowerShell 5.1
+#   runner는 job 스크립트에 CI 변수(MR 제목·본문 등 한글)를 넣는다. 기본값처럼 스크립트를
+#   stdin으로 넘기면 PowerShell 5.1이 콘솔 코드 페이지(이 PC는 949)로 읽어 한글이 깨지고,
+#   따옴표가 먹혀 저장소를 받기도 전에 문법 오류로 job이 실패했다(2026-10-14 첫 실행).
+#   FF_DISABLE_POWERSHELL_STDIN을 켜면 runner가 스크립트를 파일로 넘긴다.
+
+variables:
+  FF_DISABLE_POWERSHELL_STDIN: "true"
+
+workflow:
+  name: "Commerce checks"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+
+stages:
+  - test
+
+scaffold:
+  stage: test
+  tags:
+    - jyg-pc
+  # 같은 MR이나 main에 새 push가 오면 아직 도는 옛 파이프라인을 취소한다
+  # ("Auto-cancel redundant pipelines"가 켜져 있을 때).
+  interruptible: true
+  # 보통 몇 분이다. 첫 job은 venv를 만들고 torch를 받아 더 걸린다. 멈춘 job이 PC를
+  # 오래 잡지 않게 한다.
+  timeout: 30 minutes
+  variables:
+    # 전체 이력을 받는다. policy 게이트의 이력 검사가 MR 범위(main push는 push 범위)의
+    # 커밋을 모두 읽는다. 얕게 받으면 기준 커밋이 없어 policy가 실패한다.
+    GIT_DEPTH: "0"
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    # 파일·출력의 기본 인코딩을 UTF-8로 한다(예전 Linux CI와 같게, 한국어 출력이
+    # cp949로 깨지거나 인코딩 오류로 멈추지 않게).
+    PYTHONUTF8: "1"
+  script:
+    - '$env:VENV_DIR = "C:\GitLab-Runner\venv-py311-" + (Get-FileHash commerce/requirements-lock.txt -Algorithm SHA256).Hash.Substring(0,12); $env:VENV_PY = "$env:VENV_DIR\Scripts\python.exe"'
+    - 'if (-not (Test-Path "$env:VENV_PY")) { py -3.11 -m venv "$env:VENV_DIR"; if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$env:VENV_PY")) { exit 1 } }'
+    - '& "$env:VENV_PY" -m pip install -r commerce/requirements-lock.txt'
+    - '& "$env:VENV_PY" -m commerce.tools.gate contracts'
+    - '& "$env:VENV_PY" -m commerce.tools.gate scaffold'
+    - '& "$env:VENV_PY" -m commerce.tools.gate docs'
+    - '& "$env:VENV_PY" -m commerce.tools.gate policy'
+    - '& "$env:VENV_PY" -m commerce.tools.gate business'
+    - '& "$env:VENV_PY" -m commerce.deploy.run_local --smoke --merchants 2'
+    - '& "$env:VENV_PY" -m unittest discover -s commerce/tools/tests -t .'

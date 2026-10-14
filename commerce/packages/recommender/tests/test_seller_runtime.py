@@ -202,6 +202,18 @@ class ServingTest(Base):
         self.assertEqual(out["fallback_reason"], "no_seller_history")
         self.assertEqual([i["item_id_local"] for i in out["items"]], ["item-%02d" % i for i in range(1, 11)])
 
+    def test_text_only_after_text_relation_on_the_same_snapshot(self):
+        # The relation request leaves the snapshot's relations in the shared cache; the
+        # text-only model must not be handed them (a T variant takes no relations).
+        self.fill()
+        self.install(variant="text_relation", version="base-1")
+        self.install(variant="text_only", version="base-t1")
+        when = START + timedelta(days=60)
+        r = self.runtime.predict_local(request("cust-03", when), model_variant="text_relation")
+        t = self.runtime.predict_local(request("cust-03", when), model_variant="text_only")
+        self.assertEqual((r["model_version"], t["model_version"]), ("base-1", "base-t1"))
+        self.assertIsNone(t["fallback_reason"])
+
     def test_the_model_ranks_known_customers_and_falls_back_for_new_ones(self):
         self.fill()
         self.install(version="base-1")
