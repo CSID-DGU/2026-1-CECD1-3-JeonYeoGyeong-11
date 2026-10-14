@@ -1,0 +1,7 @@
+{
+ "schema_version": "model_release.v1",
+ "model_version": "ic100-R_lm-r1000",
+ "manifest_hash": "f5266bb0a91c77b4acbb90bec318f473e3db7e53551a109a16cb6d2563def714",
+ "weights_sha256": "41a5e1b4cce046249fa3ace95a95fc60a85ef8bb9b1221b07188283d5a770a3b",
+ "weights_size_bytes": 1148760
+}

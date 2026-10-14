@@ -1,8 +1,8 @@
 # NLP 인코더 선정 기록
 
-갱신: 2026-09-28 · 소유: B · [B 카드](../team/tasks/B.md) 첫 작업 3번, [모델 경계](model.md) §2의 2번 산출물
+갱신: 2026-10-13 · 소유: B · [B 카드](../team/tasks/B.md) 첫 작업 3번, [모델 경계](model.md) §2의 2번 산출물
 
-frozen 텍스트 인코더의 선택과 근거를 적는다. [모델 경계](model.md)에는 결론만 별도 PR로 옮긴다. 아래 수치는 한 PC의 측정값이며, Dunnhumby 텍스트는 어댑터가 없어 아직 재지 않았다.
+frozen 텍스트 인코더의 선택과 근거를 적는다. [모델 경계](model.md)에는 결론만 별도 MR로 옮긴다. 아래 수치는 한 PC의 측정값이며, Dunnhumby 텍스트는 어댑터가 없어 아직 재지 않았다.
 
 ## 1. 결론
 
@@ -75,7 +75,7 @@ text_artifact_hash는 위 파일들의 SHA-256 목록과 인코더 설정의 정
 
 ## 5. 모델 경계에 옮길 것
 
-[모델 경계](model.md) §2의 "384차원·32토큰·MiniLM급은 이전 후보값" 문장을 위 결론(모델 ID·revision, 64토큰, d_text=384)으로 바꾸는 PR을 따로 올린다. CODEOWNERS 경로라 다른 역할의 승인이 필요하다. manifest의 fusion·relation_mlp 입력 차원은 d_text=384를 쓴다.
+[모델 경계](model.md) §2의 "384차원·32토큰·MiniLM급은 이전 후보값" 문장을 위 결론(모델 ID·revision, 64토큰, d_text=384)으로 바꾸는 MR을 따로 올린다. model.md는 다른 역할이 쓰는 계약이라 바꾸면 영향받는 역할을 MR에 @로 알린다([Git 협업](../team/git-workflow.md) '누가 검토하나'). manifest의 fusion·relation_mlp 입력 차원은 d_text=384를 쓴다.
 
 ## 6. 재현
 
