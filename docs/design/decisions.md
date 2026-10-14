@@ -104,7 +104,7 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
   - 이중 마스킹은 서버가 비밀 분산으로 "이탈했다고 주장된" 판매자의 쌍별 비밀을 복구할 수 있을 때를 막는다. 이탈 허용 0(D0021)이라 비밀 분산이 없으므로 서버가 쌍별 비밀을 얻을 길이 없다. 이 논증은 외부 검토를 받지 않았다.
   - 라운드마다 X25519 임시 키 → HKDF-SHA256(salt=round_id, info=model_version과 두 판매자 ID) → ChaCha20 키스트림을 마스크로 쓴다. 키는 그 라운드에만 쓰고 버린다.
   - coordinator는 제출자가 cohort 전원인지 먼저 확인하고, 아니면 합을 계산하지 않고 라운드를 폐기한다. 폐기된 라운드는 새 round_id와 새 키로 처음부터 한다. 부분집합의 합은 만들지 않는다.
-- **라이브러리.** pyca/cryptography를 `commerce/requirements-dev.txt`와 lock에 추가한다(별도 PR, Windows와 Linux CI 설치 확인). Flower(flwr)는 fastapi·uvicorn 버전이 lock과 충돌해 의존성으로 쓰지 않는다.
+- **라이브러리.** pyca/cryptography를 `commerce/requirements-dev.txt`와 lock에 추가한다(별도 MR !73. D0028에 따라 작성자가 아닌 팀원이 새 venv에 다시 설치해 확인한다). Flower(flwr)는 fastapi·uvicorn 버전이 lock과 충돌해 의존성으로 쓰지 않는다.
 - **양자화.** Z_2^32에서 소수 20비트 고정소수점이다. 판매자는 `[-clip, clip]`으로 자른 뒤 양자화하며 `clip = 2 × local_steps × learning_rate`로 라운드 설정에서 정한다. coordinator는 라운드를 열 때 `N × clip × 2^20 < 2^31`을 확인한다. 평균의 원소별 양자화 오차는 최대 `0.5/2^20`이다. G4 전에 학습된 release와 큰 판매자로 delta 크기를 다시 재서 clip이 잘라내는 원소가 없는지 확인한다.
 - **같은 base에는 보호 합 하나.** 한 실행에서 같은 base 가중치로 합을 낸 보호 라운드가 있으면 그 base로 새 보호 라운드를 열지 않는다. 전원 제출 규칙은 한 라운드 안의 부분합만 막는다. 같은 base에서 cohort가 한 곳만 다른 두 합이 나오면 그 차이가 한 판매자의 업데이트다. base는 이름이 아니라 가중치로 비교한다. 폐기된 라운드는 아무것도 공개하지 않았으므로 같은 base로 다시 열 수 있다.
 - **"보호 FL"이라고 쓸 때의 조건.** 결과에는 "중앙이 프로토콜을 따른다는 가정(semi-honest) 아래 개별 업데이트를 숨기는 보호 집계"라고 쓰고 아래 한계를 함께 적는다.
