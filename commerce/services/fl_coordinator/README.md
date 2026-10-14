@@ -21,7 +21,8 @@
 - `service.Coordinator`: variant 하나의 상태다.
   - 운영자가 `open_round(cohort, RoundSettings(...))`로 라운드를 열며 cohort는 그때 고정된다. 열린 라운드는 한 번에 하나다.
   - 라운드는 운영자가 같은 프로세스 안에서 연다(`app.state.coordinator`). 합성 시연에서는 `commerce.deploy.fl_demo`가 고정 라운드 수만큼 연다(D0025). 판매자 쪽 참여는 C의 FL client가 시작하고 B는 스스로 학습하지 않는다([모델 경계](../../../docs/design/model.md) §5). 자동 스케줄러는 첫 범위 밖이다.
-  - `RoundLedger`는 `ROUND_STATE_DIR`에 라운드마다 상태·기준 모델·deadline·cohort 크기·seed·결과 모델만 쓴다. delta·지표·비밀·참여자 ID는 쓰지 않는다.
+  - `RoundLedger`는 `ROUND_STATE_DIR`에 라운드마다 상태·기준 모델(보호 라운드는 그 가중치의 SHA-256도)·deadline·cohort 크기·seed·결과 모델만 쓴다. delta·지표·비밀·참여자 ID는 쓰지 않는다.
+  - 보호 모드에서는 한 실행에서 같은 base로 합을 낸 보호 라운드가 이미 있으면 새 보호 라운드를 열지 않는다(`ILLEGAL_STATE_TRANSITION`, `/model_version`). 같은 base에서 cohort가 한 곳만 다른 두 합이 나오면 그 차이로 한 판매자의 delta가 드러나기 때문이다. base는 이름이 아니라 가중치 SHA-256으로 비교하므로 같은 가중치를 다른 이름으로 다시 들여와도 막힌다. 폐기된 라운드는 아무것도 공개하지 않았으므로 같은 base로 다시 열 수 있다.
   - 재시작하면 열려 있던 라운드를 `discarded`로 기록하고 그 round_id는 다시 쓰지 않는다.
   - `ROUND_STATE_DIR` 하나가 한 실행이다. 첫 라운드의 `seed`를 그 뒤 모든 라운드가 쓰며, 다른 seed로 열면 `ILLEGAL_STATE_TRANSITION`(`/seed`)이다. 재시작해도 같다. B는 판매자의 검증 고객을 이 seed로 고르므로([모델 경계](../../../docs/design/model.md) §6), seed가 바뀌면 검증 고객이 학습으로 넘어간다. seed를 바꾸려면 새 `ROUND_STATE_DIR`로 새 실행을 시작한다.
 - `auth.py`: 판매자 토큰 `<seller_id>.<secret>`. `AUTH_FILE`(파일)에는 scrypt 해시만 둔다.
