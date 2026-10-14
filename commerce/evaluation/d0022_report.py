@@ -11,7 +11,8 @@ under GCI's conditions (--protocol gci) get their own table next to the paper's
 HR@10 and never enter the main ones. Runs under different data or loss settings
 (seller count, seller size, menu, negatives) get separate tables, so a small-seller
 run never joins a 1,040-order seed mean. Tables hold aggregates only, so they can
-go into a PR once C has checked them.
+go into an MR; the author's MR checklist and the AI review confirm aggregates only
+(data.md §6).
 """
 import argparse
 import json
