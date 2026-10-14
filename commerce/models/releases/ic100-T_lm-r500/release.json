@@ -1,0 +1,7 @@
+{
+ "schema_version": "model_release.v1",
+ "model_version": "ic100-T_lm-r500",
+ "manifest_hash": "fe98d9d1882826feb15ac9b95663799a040c6fa2b63cedb8b13e839d18cfe3a7",
+ "weights_sha256": "2b32dfb73833b097eb075e9f1c1d86a71007502111fe83cefa706434c4e42d94",
+ "weights_size_bytes": 990162
+}
