@@ -41,7 +41,9 @@
       {% for r in releases %}<dt>{{ r.label }}</dt><dd class="mono">{{ r.version or '미설치' }}</dd>{% endfor %}
       <dt>라운드 참여</dt><dd>{{ '켜짐' if fl_enabled else '이 시연 PC에서는 꺼짐 (라운드 시연은 팀의 FL 데모로)' }}</dd>
     </dl>
-    <p class="muted-note">지금 모델은 장보기 매장 100곳 데이터로 500라운드 학습한 첫 공통 모델이에요(보호 집계 전 시뮬레이션).</p>
+    {%- set rv = (releases | selectattr('variant', 'equalto', 'text_relation') | map(attribute='version') | first) or '' %}
+    {%- set rounds = rv.split('-r')[-1] if '-r' in rv else '' %}
+    <p class="muted-note">지금 모델은 장보기 매장 100곳 데이터로 {{ "{:,}".format(rounds | int) ~ '라운드 ' if rounds.isdigit() }}학습한 공통 모델이에요(비보호 FL 시뮬레이션, seed 1개).</p>
   </div>
   <div class="card stack">
     <h2 class="section-title flush">우리 가게 맞춤 학습</h2>

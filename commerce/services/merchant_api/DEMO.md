@@ -3,6 +3,9 @@
 ## 0. 식당 POS 버전 시연 (지금 버전, 이 절만 보면 됨)
 
 ```powershell
+# 0) 모델(처음 한 번): Git에 있는 B의 release를 가게마다 설치 (torch 환경, N = 1..6)
+python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_N\models --release-dir commerce\models\releases\ic100-R_lm-r1000 --variant text_relation
+python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_N\models --release-dir commerce\models\releases\ic100-T_lm-r1000 --variant text_only
 # 1) 데이터: 식당 6곳, 지금 시각까지 (서버를 끈 상태, 가게 폴더의 orders.sqlite*·features.sqlite*를 지운 뒤. models/는 그대로)
 .venv\Scripts\python.exe -m commerce.services.merchant_api.restaurant_dataset --stores 6 --now today
 # 2) 서버: torch가 있는 환경에서 (가게당 약 10초)
