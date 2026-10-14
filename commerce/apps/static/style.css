@@ -9,22 +9,22 @@
 
 :root {
   /* cucumber greens */
-  --brand-50: #f1f7ea;
-  --brand-100: #e2f0d4;
-  --brand-200: #c8e3ad;
-  --brand-300: #a5d07f;
-  --brand-400: #7fb95a;
-  --brand-500: #5a9f41;
-  --brand-600: #3b7d2f;   /* buttons, links: 5.05:1 with white */
-  --brand-700: #2f6627;   /* text on brand-50: 6.3:1 */
-  --brand-800: #244e20;
+  --brand-50: #eef3e5;
+  --brand-100: #dbeac6;
+  --brand-200: #c2d8a4;
+  --brand-300: #a0bf78;
+  --brand-400: #7b9f52;
+  --brand-500: #5a7f36;
+  --brand-600: #3f6124;   /* buttons, links: 7.0:1 with white */
+  --brand-700: #34521d;   /* headings, text on brand-50: 8.6:1 */
+  --brand-800: #283f16;
 
   /* neutrals, slightly green-tinted */
-  --bg: #f6f8f3;
+  --bg: #f8f8f4;
   --surface: #ffffff;
-  --surface-2: #eff4ea;
-  --border: #e3e9de;
-  --border-strong: #d2dbcb;
+  --surface-2: #efefe9;
+  --border: #e2e4dc;
+  --border-strong: #c9cdc1;
   --ink: #18231b;         /* 15:1 on bg */
   --text-2: #4b5a4f;      /* 7.3:1 on white */
   --muted: #5f6d63;       /* >4.5:1 on white, bg and surface-2 */
@@ -1232,3 +1232,126 @@ a.mt-name:hover { color: var(--brand-700); text-decoration: underline; }
 .pos-check, .pos-ai .ai-card { box-shadow: none; }
 .mt-head .num, .mt-row .num { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) { .sidenav a.active { box-shadow: inset 0 -2px 0 var(--brand-600); background: transparent; } }
+
+/* ══ storefront calm (2026-10-14b) ═════════════════════════════════════════════════════════
+   Reference: a small natural-food shop site — warm off-white paper, deep olive for the
+   brand, a pale green strip on top, wide geometric display type, and areas divided by thin
+   rules instead of boxed cards. Adapted for a tool used at the counter: the rules carry the
+   structure, panels that hold controls (POS check, editor) keep a frame, numbers stay in
+   tabular figures. Syne has no Hangul, so Korean falls through to Pretendard while digits
+   and Latin (prices, counts, the "OO" in the name) get the display face. */
+:root {
+  --font-display: "Syne", "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --rule: #34521d;          /* the dark olive line under the header and above the footer */
+  --hair: #e2e4dc;          /* row and section dividers */
+  --tile: #ecece7;          /* product-image tile grey */
+  --topbar-h: 72px;
+}
+body { background: var(--bg); }
+
+/* top strip and header */
+.demo-bar { background: var(--brand-100); color: var(--brand-800); font-weight: 600; letter-spacing: .02em; border-bottom: 1px solid var(--rule); }
+.demo-bar a { color: var(--brand-800); border-radius: 3px; }
+.demo-bar a.active { background: var(--brand-800); color: var(--brand-50); }
+.topbar { background: var(--bg); border-bottom: 1px solid var(--rule); }
+.brand { font-family: var(--font-display); font-weight: 700; font-size: 23px; color: var(--brand-700); letter-spacing: -0.01em; }
+.brand-chip { border: 0; padding: 0; background: none; font-weight: 500; font-size: 14px; color: var(--muted); }
+.session { font-size: 14.5px; }
+.avatar { background: var(--brand-700); color: var(--brand-50); }
+
+/* type: olive display headings, quiet section labels */
+h1.page-title { font-family: var(--font-display); font-size: 30px; font-weight: 700; color: var(--brand-700); letter-spacing: -0.02em; }
+h2.section-title { font-size: 15px; font-weight: 700; color: var(--ink); }
+.page-head p { color: var(--text-2); font-size: 14.5px; }
+.kpi-value, .mt-price, .tt-amount, .check-sum .total, .facts strong { font-family: var(--font-display); }
+
+/* surfaces: no boxed cards — a hairline on top marks where a block starts */
+.card { background: transparent; border: 0; border-top: 1px solid var(--hair); border-radius: 0; padding: 18px 0 6px; }
+.card.flush { padding: 0; }
+.grid { gap: 28px; }
+.grid.kpis { background: transparent; border: 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--hair); border-radius: 0; }
+.grid.kpis > .card.kpi { padding: 16px 20px 18px; border-top: 0; }
+.grid.kpis > .card.kpi:first-child { padding-left: 0; }
+.kpi-label { color: var(--muted); font-weight: 500; }
+.kpi-value { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
+.table-wrap { background: transparent; border: 0; border-top: 1px solid var(--rule); border-radius: 0; }
+table thead th { background: transparent; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--hair); }
+table tbody td { border-bottom: 1px solid var(--hair); }
+table tbody tr:hover td { background: rgba(63, 97, 36, .045); }
+.notice { border-radius: 0; background: var(--brand-50); color: var(--brand-800); }
+.notice.warn { background: var(--warn-bg); color: var(--warn-fg); }
+.empty { color: var(--muted); }
+
+/* controls: square-ish fields like a shop's quantity box, one pill for the main call to action */
+.btn { border-radius: 3px; font-weight: 600; }
+.btn.primary { background: var(--brand-700); }
+.btn.primary:hover { background: var(--brand-800); }
+.btn.secondary { border-color: var(--brand-700); color: var(--brand-700); background: transparent; }
+.btn.secondary:hover { background: var(--brand-50); border-color: var(--brand-700); }
+.btn.ghost { color: var(--brand-700); }
+.btn.ghost:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+input[type=text], input[type=tel], input[type=search], input[type=number], input[type=email], input[type=password],
+input[type=datetime-local], input[type=date], select, textarea { border-radius: 2px; border-color: var(--border-strong); background: #fff; }
+input:focus, select:focus, textarea:focus { border-color: var(--brand-700); box-shadow: 0 0 0 1px var(--brand-700); }
+.badge { border-radius: 2px; }
+
+/* sidebar: plain text links, the active one in olive with a short rule; POS is the pill */
+.sidenav { padding-top: 28px; }
+.sidenav a { border-radius: 0; color: var(--text-2); font-size: 15px; }
+.sidenav a:hover { background: transparent; color: var(--brand-700); }
+.sidenav a.active { background: transparent; color: var(--brand-700); font-weight: 700; box-shadow: inset 2px 0 0 var(--brand-700); }
+.sidenav a svg { color: var(--muted); }
+.sidenav a.active svg { color: var(--brand-700); }
+.sidenav a.sidenav-pos { border-radius: 999px; background: var(--brand-700); padding: 11px 18px; margin-bottom: 18px; }
+.sidenav a.sidenav-pos:hover { background: var(--brand-800); }
+.sidenav-label { font-size: 12px; letter-spacing: .06em; color: var(--muted); }
+@media (max-width: 860px) { .sidenav a.active { box-shadow: inset 0 -2px 0 var(--brand-700); } .sidenav a.sidenav-pos { padding: 8px 14px; margin: 0 6px 0 0; } }
+
+/* menu list: a grey square tile, the name in olive, price under the eye */
+.menu-summary { color: var(--muted); }
+.menu-table { background: transparent; border: 0; border-top: 1px solid var(--rule); border-radius: 0; }
+.mt-head { border-bottom: 1px solid var(--hair); font-weight: 500; }
+.mt-section { background: transparent; border-bottom: 1px solid var(--hair); color: var(--brand-700); font-size: 14px; padding: 24px 0 8px; }
+.mt-head, .mt-row { padding: 0; }
+.mt-row { border-bottom: 1px solid var(--hair); min-height: 72px; }
+.mt-row:hover { background: rgba(63, 97, 36, .035); }
+.mt-thumb { width: 54px; height: 54px; border-radius: 0; background: var(--tile); color: var(--brand-700); font-family: var(--font-display); font-size: 22px; }
+.mt-name { font-size: 15.5px; font-weight: 500; color: var(--brand-800); }
+.mt-price { font-size: 15px; font-weight: 600; }
+details.menu-add { border-top: 1px solid var(--hair); }
+details.menu-add summary { cursor: pointer; color: var(--brand-700); font-weight: 700; }
+
+/* footer, as on a store site */
+.site-foot { border-top: 1px solid var(--rule); margin-top: 48px; }
+.site-foot-inner { max-width: var(--page-max); margin: 0 auto; padding: 28px 20px 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; font-size: 13.5px; }
+.site-foot-inner > div { display: grid; gap: 6px; align-content: start; color: var(--text-2); }
+.site-foot-inner b { color: var(--ink); font-weight: 600; }
+.site-foot-inner a { color: var(--text-2); }
+.site-foot-inner a:hover { color: var(--brand-700); text-decoration: underline; }
+.site-foot-legal { margin: 0; padding: 10px 20px; text-align: center; font-size: 12.5px; color: var(--muted); background: var(--brand-50); border-top: 1px solid var(--hair); }
+@media (max-width: 760px) { .site-foot-inner { grid-template-columns: minmax(0, 1fr); } }
+
+/* POS: same paper and olive; the check and AI panels keep a thin frame because they hold controls */
+.pos-body { background: var(--bg); }
+.pos-top { background: var(--brand-800); }
+.pos-brand { font-family: var(--font-display); }
+.pos-brand em { background: var(--brand-100); color: var(--brand-800); border-radius: 3px; }
+.pos-nav a { border-radius: 3px; }
+.pos-strip { gap: 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--hair); }
+.pos-strip > * { background: transparent; border: 0; border-radius: 0; border-left: 1px solid var(--hair); padding: 12px 18px; }
+.pos-strip > *:first-child { border-left: 0; padding-left: 0; }
+.pos-strip strong { font-family: var(--font-display); font-weight: 700; }
+.pos-strip a.hot { background: var(--warn-bg); }
+.pos-check, .ai-card, .takeout-item, .pos-tip { border-radius: 4px; }
+.pos-check { border-color: var(--border-strong); }
+.check-back { border-radius: 3px; }
+.menu-tabs button, .zone-tabs button, .fe-zones button, .steps button { border-radius: 3px; }
+.menu-tabs button.active, .zone-tabs button.active, .fe-zones button.active { background: var(--brand-700); border-color: var(--brand-700); }
+.menu-btn { border-radius: 3px; background: #fff; }
+.floorplan { border-radius: 4px; background-color: #fff; }
+.fp-table::before { border-radius: 4px; background: var(--bg); }
+.fp-table.shape-round::before, .fp-table.shape-bar::before { border-radius: 50%; }
+.fp-table.busy::before { background: var(--brand-50); border-color: var(--brand-600); }
+.pos-big { border-radius: 4px; }
+.receipt { border-radius: 2px; }
+@media (max-width: 760px) { .grid.kpis > .card.kpi { padding: 14px 12px 16px; } .grid.kpis > .card.kpi:nth-child(odd) { padding-left: 0; } .kpi-value { font-size: 21px; } h1.page-title { font-size: 26px; } }

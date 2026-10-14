@@ -33,6 +33,9 @@
   <title>{{ title or (store_name ~ " · " ~ brand_name) }}</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@500;600;700&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -75,6 +78,14 @@
     {{ self.content() }}
   </main>
   {% endif %}
+  <footer class="site-foot">
+    <div class="site-foot-inner">
+      <div><b>{{ store_name or brand_name }}</b><span>{{ brand_name }} 사장님 화면</span></div>
+      <div><b>데이터</b><span>손님 기록은 이 가게 PC에만 저장돼요.</span><span>밖으로 나가는 것은 학습 결과(가중치)뿐이에요.</span></div>
+      {% if staff %}<div><b>바로 가기</b><a href="/pos/{{ seller_id }}/">POS 열기</a><a href="/seller/{{ seller_id }}/fl">연합학습</a><a href="/seller/{{ seller_id }}/settings">설정</a></div>{% endif %}
+    </div>
+    <p class="site-foot-legal">© 2026 {{ brand_name }} · 동국대학교 캡스톤 디자인 전여경 11조 · 시연용 합성 데이터</p>
+  </footer>
   {% block scripts %}{% endblock %}
 </body>
 </html>
