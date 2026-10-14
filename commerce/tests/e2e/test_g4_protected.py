@@ -3,18 +3,26 @@
 Five sellers mask their deltas pairwise; the coordinator sums only a complete cohort
 and never holds a plaintext delta. Failure cases: a missing seller, duplicate or
 changed submissions, a round or key list that does not match, a cohort below five,
-a clip that would wrap the sum, and reuse of a spent key.
+a clip that would wrap the sum or does not follow the round config, a low-order or
+padded key, a payload that does not match its hash, a late first submission, and reuse
+of a spent key.
 """
+import hashlib
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from commerce.packages.contracts import ids
 from commerce.packages.contracts.errors import ContractError
 from commerce.packages.fl_client.secure_mask import (
-    FRAC_BITS, MaskingSession, check_contract, clip_for, decode_sum, encode, flatten,
+    FRAC_BITS, MaskingSession, check_contract, check_no_wrap, clip_for, decode_sum, encode, flatten,
 )
 from commerce.services.fl_coordinator.protected_round import ProtectedRound
 from commerce.services.fl_coordinator.round_core import ModelRegistry
@@ -47,9 +55,11 @@ class _Case(unittest.TestCase):
         self.registry.register("model-0", self.manifest, dummy.base_tensors(self.manifest))
         self.clock = _Clock()
 
-    def open(self, cohort=SELLERS, *, round_id="round-p1", clip=CLIP, min_clients=5):
+    def open(self, cohort=SELLERS, *, round_id="round-p1", clip=CLIP, min_clients=5, local_steps=None):
         config = dummy.round_config(self.manifest, "model-0", round_id=round_id, min_clients=min_clients,
                                     deadline=self.clock.now + timedelta(minutes=5))
+        # D0026: a round's clip is 2 x local_steps x learning_rate of its config.
+        config["local_steps"] = round(clip / (2 * config["learning_rate"])) if local_steps is None else local_steps
         return ProtectedRound(self.registry, config, cohort, clip, now=self.clock)
 
     def keys(self, rnd, cohort=SELLERS):
@@ -124,6 +134,42 @@ class NothingIndividualIsVisible(_Case):
         self.assertTrue(all(slot.masked is None for slot in rnd._slots.values()))
         self.assertEqual(rnd._keys, {})
 
+    def test_every_mask_is_the_documented_pair_stream_and_hides_every_seller(self):
+        # D0026: per pair, X25519 -> HKDF-SHA256(salt=round_id, info=model and pair) -> one ChaCha20
+        # stream over the delta and the metric slots. Recomputed here from the private keys, so a mask
+        # that skipped the pair secret or restarted the stream for the metric slots would not match.
+        rnd = self.open()
+        sessions, peers = self.keys(rnd)
+        given = deltas(self.manifest)
+        private = {s: sessions[s]._private for s in SELLERS}
+        public = {k["seller_id"]: k["public_key"] for k in peers["keys"]}
+        for seller in SELLERS:
+            plain = encode(flatten(self.manifest, given[seller]), {"loss_mean": 1.0}, CLIP)
+            masked = np.frombuffer(sessions[seller].submit(peers, self.manifest, given[seller],
+                                                           {"loss_mean": 1.0})[1], "<u4").astype(np.uint32)
+            expected = plain.copy()
+            for peer in SELLERS:
+                if peer == seller:
+                    continue
+                a, b = sorted((seller, peer))
+                secret = private[seller].exchange(X25519PublicKey.from_public_bytes(bytes.fromhex(public[peer])))
+                key = HKDF(algorithm=hashes.SHA256(), length=32, salt=rnd.round_id.encode("utf-8"),
+                           info=ids.canonical_json(["protected_mask.v1", "model-0", a, b])).derive(secret)
+                stream = np.frombuffer(Cipher(algorithms.ChaCha20(key, bytes(16)), mode=None).encryptor()
+                                       .update(bytes(4 * plain.size)), "<u4").astype(np.uint32)
+                expected = expected + stream if seller == a else expected - stream
+            self.assertTrue(np.array_equal(masked, expected), seller)
+            self.assertEqual(int(np.sum(plain == masked)), 0, seller)
+
+    def test_a_new_key_masks_the_same_delta_differently_in_the_same_round(self):
+        given = deltas(self.manifest)[SELLERS[0]]
+        payloads = []
+        for _ in range(2):
+            rnd = self.open()  # the same round_id, new keys
+            sessions, peers = self.keys(rnd)
+            payloads.append(np.frombuffer(sessions[SELLERS[0]].submit(peers, self.manifest, given, {})[1], "<u4"))
+        self.assertEqual(int(np.sum(payloads[0] == payloads[1])), 0)
+
     def test_a_metric_mean_needs_five_sellers_behind_it(self):
         # One seller's loss alone would be its own value; up to four stay hidden, five give the mean.
         vector = flatten(self.manifest, deltas(self.manifest)[SELLERS[0]])
@@ -165,6 +211,37 @@ class Failures(_Case):
         self.assertTrue(all(slot.masked is None for slot in rnd._slots.values()))
         late = sessions[SELLERS[4]].submit(peers, self.manifest, given[SELLERS[4]], {})
         self.assertEqual(self.code(rnd.submit, SELLERS[4], *late), "ROUND_DISCARDED")
+
+    def test_a_payload_that_does_not_match_its_hash_is_refused(self):
+        rnd = self.open()
+        sessions, peers = self.keys(rnd)
+        envelope, payload = sessions[SELLERS[0]].submit(peers, self.manifest, deltas(self.manifest)[SELLERS[0]], {})
+        changed = bytearray(payload)
+        changed[0] ^= 1  # same length, so only the hash can tell
+        self.assertNotEqual(hashlib.sha256(bytes(changed)).hexdigest(), envelope["payload_sha256"])
+        self.assertEqual(self.code(rnd.submit, SELLERS[0], envelope, bytes(changed)), "SCHEMA_INVALID")
+
+    def test_a_first_submission_after_the_deadline_finds_the_round_discarded(self):
+        rnd = self.open()
+        sessions, peers = self.keys(rnd)
+        late = sessions[SELLERS[0]].submit(peers, self.manifest, deltas(self.manifest)[SELLERS[0]], {})
+        self.clock.now += timedelta(minutes=6)
+        self.assertEqual(self.code(rnd.submit, SELLERS[0], *late), "ROUND_DISCARDED")
+
+    def test_a_release_that_cannot_be_registered_leaves_no_metrics(self):
+        rnd = self.open()
+        sessions, peers = self.keys(rnd)
+        given = deltas(self.manifest)
+
+        def refuse(*args, **kwargs):
+            raise OSError("registry is read-only")
+        self.registry.register = refuse
+        for seller in SELLERS[:-1]:
+            rnd.submit(seller, *sessions[seller].submit(peers, self.manifest, given[seller], {"loss_mean": 1.0}))
+        last = sessions[SELLERS[-1]].submit(peers, self.manifest, given[SELLERS[-1]], {"loss_mean": 1.0})
+        with self.assertRaises(OSError):
+            rnd.submit(SELLERS[-1], *last)
+        self.assertEqual((rnd.metrics, rnd.release), (None, None))
 
     def test_keys_sent_again_after_the_sum_do_not_reopen_the_round(self):
         # Sellers restarting after the sum send their keys again: the same key gets the same
@@ -241,9 +318,30 @@ class Failures(_Case):
         self.assertEqual(self.code(rnd.register_key, SELLERS[2],
                                    dict(copied, seller_id=SELLERS[2], round_id="round-other")), "NOT_FOUND")
 
+    def test_a_low_order_or_padded_key_is_refused_when_it_arrives(self):
+        rnd = self.open()
+        zero = dict(MaskingSession(SELLERS[0], rnd.round_id).key_message(), public_key="0" * 64)
+        self.assertEqual(self.code(rnd.register_key, SELLERS[0], zero), "SCHEMA_INVALID")
+        padded = MaskingSession(SELLERS[0], rnd.round_id).key_message()
+        padded["public_key"] += "\n"  # would pass the pattern alone and dodge the duplicate check
+        self.assertEqual(self.code(rnd.register_key, SELLERS[0], padded), "SCHEMA_INVALID")
+        self.assertEqual(rnd.state, "keys")
+
     def test_a_cohort_below_five_or_a_wrapping_clip_is_refused(self):
         self.assertEqual(self.code(self.open, SELLERS[:4]), "SCHEMA_INVALID")
+        self.assertEqual(self.code(self.open, SELLERS[:4], min_clients=2), "SCHEMA_INVALID")  # five, not min_clients
         self.assertEqual(self.code(self.open, SELLERS, round_id="round-p9", clip=500.0), "SCHEMA_INVALID")
+        # The bound is on the quantized value: rint(c x 2^20) rounds up past 2^31 / 5 here.
+        edge = 429496729.55 / 2 ** FRAC_BITS
+        self.assertLess(5 * edge * 2 ** FRAC_BITS, 2 ** 31)
+        with self.assertRaises(ContractError):
+            check_no_wrap(5, edge)
+
+    def test_the_clip_follows_the_round_config(self):
+        # D0026: clip = 2 x local_steps x learning_rate; local_steps 0 (no cap) has no bound.
+        self.assertEqual(self.code(self.open, local_steps=20), "SCHEMA_INVALID")
+        self.assertEqual(self.code(self.open, local_steps=0), "SCHEMA_INVALID")
+        self.assertEqual(self.open(local_steps=40).clip, CLIP)
 
     def test_a_spent_key_masks_once_and_a_replaced_own_key_is_noticed(self):
         rnd = self.open()

@@ -204,8 +204,9 @@ def _semantic_errors(contract: str, payload: Any) -> List[Tuple[str, str, str]]:
         elif sellers != sorted(sellers):
             out.append(("SCHEMA_INVALID", "/keys", "keys가 seller_id 오름차순이 아니다"))
         clip = payload.get("clip")
-        if isinstance(clip, (int, float)) and len(keys) * clip * 2 ** 20 >= 2 ** 31:
-            out.append(("SCHEMA_INVALID", "/clip", "N x clip x 2^20이 2^31 이상이라 합이 감긴다"))
+        # The quantized value rint(clip x 2^20) is the bound; it can round up past clip x 2^20.
+        if isinstance(clip, (int, float)) and len(keys) * round(clip * 2 ** 20) > 2 ** 31 - 1:
+            out.append(("SCHEMA_INVALID", "/clip", "N x rint(clip x 2^20)이 2^31 - 1보다 커서 합이 감긴다"))
 
     if contract in ("shared_model_manifest.v1", "delta_manifest.v1"):
         tensors = payload.get("tensors") or []

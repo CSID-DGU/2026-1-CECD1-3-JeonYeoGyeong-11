@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import math
 import time
 from datetime import datetime, timezone
 from typing import Callable, Sequence
@@ -26,7 +27,7 @@ from commerce.packages.contracts.errors import ContractError
 from commerce.packages.contracts.types import Payload
 from commerce.packages.fl_client.secure_mask import (
     FRAC_BITS, METRIC_CLIP, METRIC_FRAC_BITS, METRIC_SLOTS, MIN_COHORT, check_contract, check_no_wrap,
-    decode_sum, element_count, peers_hash,
+    check_public_key, clip_for, decode_sum, element_count, peers_hash,
 )
 from commerce.services.fl_coordinator.npz_payload import MAX_PAYLOAD_BYTES, PayloadTooLarge, encode_npz
 from commerce.services.fl_coordinator.round_core import SAFE_ID, ModelRegistry, _parse_deadline
@@ -55,7 +56,10 @@ class ProtectedRound:
         if (len(set(cohort)) != len(cohort) or not all(SAFE_ID.fullmatch(seller) for seller in cohort)
                 or len(cohort) < max(config["min_clients"], MIN_COHORT)):
             raise ContractError("SCHEMA_INVALID", "/min_clients")
-        if not clip > 0:
+        # D0026: clip = 2 x local_steps x learning_rate of this round's config. local_steps 0
+        # (no cap) has no bound, so no protected round runs on it.
+        if not (clip > 0 and math.isclose(clip, clip_for(config["local_steps"], config["learning_rate"]),
+                                          rel_tol=1e-9)):
             raise ContractError("SCHEMA_INVALID", "/clip")
         check_no_wrap(len(cohort), clip)
         self._registry, self.config, self.cohort, self.clip = registry, dict(config), cohort, float(clip)
@@ -87,6 +91,7 @@ class ProtectedRound:
         if seller_id not in self.cohort:
             raise ContractError("FORBIDDEN")
         check_contract("protected_key.v1", message)
+        check_public_key(message["public_key"])
         if message["seller_id"] != seller_id:
             raise ContractError("FORBIDDEN", "/seller_id")
         if message["round_id"] != self.round_id:
@@ -206,7 +211,7 @@ class ProtectedRound:
         total = np.zeros(self.element_count + METRIC_SLOTS, dtype=np.uint32)
         for seller in self.cohort:
             total = total + self._slots[seller].masked  # uint32 wraps: the sum is taken mod 2^32
-        mean, self.metrics = decode_sum(total, len(self.cohort), self.element_count)
+        mean, metrics = decode_sum(total, len(self.cohort), self.element_count)
         base = self._registry.tensors(self.config["model_version"])
         new, offset = {}, 0
         for spec in self._manifest["tensors"]:
@@ -223,6 +228,7 @@ class ProtectedRound:
         self.release = self._registry.register(version, self._manifest, new, provenance={
             "source": "fl_round", "mode": "protected", "round_id": self.round_id,
             "base_model_version": self.config["model_version"], "cohort_size": len(self.cohort)})
+        self.metrics = metrics  # only once the release is in: a failed register leaves no metrics
         self.state = "aggregated"
         self._keys = {}
         for slot in self._slots.values():

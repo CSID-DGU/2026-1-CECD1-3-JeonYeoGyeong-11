@@ -56,9 +56,25 @@ def clip_for(local_steps: int, learning_rate: float) -> float:
 
 
 def check_no_wrap(sellers: int, clip: float) -> None:
-    """The signed sum of every seller's values must stay inside int32."""
-    if sellers * clip * 2 ** FRAC_BITS >= _HALF or sellers * METRIC_CLIP * 2 ** METRIC_FRAC_BITS >= _HALF:
+    """The signed sum of every seller's values must stay inside int32.
+
+    The bound is on the quantized value, rint(clip x 2^bits), which can round up past clip x 2^bits.
+    """
+    if (sellers * int(np.rint(clip * 2 ** FRAC_BITS)) > _HALF - 1
+            or sellers * int(np.rint(METRIC_CLIP * 2 ** METRIC_FRAC_BITS)) > _HALF - 1):
         raise ContractError("SCHEMA_INVALID", "/clip")
+
+
+def check_public_key(public_key: str) -> None:
+    """Refuse a key no pair secret can come from (a low-order point such as all zeros).
+
+    Without this an honest seller's submit would fail on the exchange instead of the round
+    refusing the key when it arrives.
+    """
+    try:
+        X25519PrivateKey.generate().exchange(X25519PublicKey.from_public_bytes(bytes.fromhex(public_key)))
+    except ValueError:
+        raise ContractError("SCHEMA_INVALID", "/public_key") from None
 
 
 def element_count(manifest: Payload) -> int:
@@ -179,7 +195,10 @@ class MaskingSession:
             if peer == self.seller_id:
                 continue
             a, b = sorted((self.seller_id, peer))
-            stream = _pair_stream(self._private, key, self.round_id, peers["model_version"], a, b, masked.size)
+            try:
+                stream = _pair_stream(self._private, key, self.round_id, peers["model_version"], a, b, masked.size)
+            except ValueError:
+                raise ContractError("SCHEMA_INVALID", "/keys") from None  # a low-order peer key
             masked = masked + stream if self.seller_id == a else masked - stream  # uint32 wraps mod 2^32
         self._private = None  # the secret is gone once the mask is made (G4)
         payload = masked.astype("<u4").tobytes()
