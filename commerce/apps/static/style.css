@@ -1375,4 +1375,4 @@ details.menu-add summary { cursor: pointer; color: var(--brand-700); font-weight
 }
 .fp-table.tiny::after { position: absolute; left: 50%; bottom: 8px; margin: 0; transform: translateX(-50%); width: 5px; height: 5px; }
 .fp-table.tiny.shape-bar::before { inset: 3px; }
-.rec-list li { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--hair); } .rec-list li .muted-note { font-variant-numeric: tabular-nums; }
+.rec-list li { padding: 7px 0; border-bottom: 1px solid var(--hair); } .rec-list li .muted-note { float: right; font-variant-numeric: tabular-nums; }
