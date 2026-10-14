@@ -9,10 +9,10 @@
 - `aggregate_uniform(deltas)`: B의 실험실 실행기가 직접 부르는 같은 규칙이다. 입력은 고정 cohort 순서의 delta 목록이며 미완료 참여자는 `None`으로 넣는다. 반환값은 float32 균등 평균이고, 하나라도 `None`이거나 목록이 비면 `None`(라운드 폐기)이다. 결과는 비보호 FL 시뮬레이션이다(D0020).
 - `npz_payload.py`: npz 길이·항목·shape·dtype·유한값 검증.
 - `protected_round.py`: `ProtectedRound`, D0026의 보호 라운드(HTTP와 분리). `FL_MODE=protected`의 `Coordinator`가 이것으로 라운드를 열며, clip은 `2 × local_steps × learning_rate`(`secure_mask.clip_for`)다. 검사는 `gate g4`.
-  - 고정 cohort(5명 이상)의 `protected_key.v1`을 모아 `protected_peers.v1`을 한 번 공개한다. 같은 키 재전송은 멱등, 다른 키·다른 판매자와 같은 키는 `DUPLICATE_ROUND_SUBMIT`이다.
+  - 고정 cohort(5명 이상)의 `protected_key.v1`을 모아 `protected_peers.v1`을 한 번 공개한다. 같은 키 재전송은 멱등, 다른 키·다른 판매자와 같은 키는 `DUPLICATE_ROUND_SUBMIT`이다. peers를 공개한 뒤에는 합을 낸 뒤라도 공개한 키와 같은 키에만 같은 peers를 돌려주고, 다른 키는 `DUPLICATE_ROUND_SUBMIT`이다. 라운드는 키를 다시 모으는 상태로 돌아가지 않는다.
   - `protected_submission.v1`은 peers_hash(`MANIFEST_MISMATCH`)·round(`NOT_FOUND`)·길이와 SHA-256(`SCHEMA_INVALID`)을 확인한다. peers 공개 전 제출은 `ILLEGAL_STATE_TRANSITION`이다.
-  - 전원이 제출했을 때만 Z_2^32에서 합해 평균 delta와 지표 합계를 낸다. 일부의 합은 만들지 않는다. deadline이 지나면 폐기하고 마지막 모델을 유지한다. 합이나 폐기 뒤에는 마스크 벡터와 키를 버린다.
-  - cohort 크기와 clip이 `N × clip × 2^20 ≥ 2^31`이면 라운드를 열지 않는다(`SCHEMA_INVALID`, `/clip`).
+  - 전원이 제출했을 때만 Z_2^32에서 합해 평균 delta와 지표 합계를 낸다. 지표 평균은 그 지표를 낸 판매자가 5곳 이상일 때만 내고, 아니면 null로 두고 유효 수만 남긴다(한 곳이면 그 판매자의 값이 그대로 드러나므로). 일부의 합은 만들지 않는다. deadline이 지나면 폐기하고 마지막 모델을 유지한다. 합이나 폐기 뒤에는 마스크 벡터와 키를 버린다.
+  - cohort 크기와 clip이 `N × rint(clip × 2^20) > 2^31 − 1`이거나, clip이 round_config의 `2 × local_steps × learning_rate`와 다르면 라운드를 열지 않는다(`SCHEMA_INVALID`, `/clip`).
 - `ModelRegistry(root)`: variant 하나의 `REGISTRY_DIR`에 release를 둔다.
   - `<root>/<model_version>/`에 `weights.npz`·`manifest.json`·`release.json`·`provenance.json`을 쓴다.
   - 임시 디렉터리에서 이름을 바꿔 넣은 뒤 `<root>/latest`를 마지막에 바꾼다.

@@ -11,6 +11,6 @@
     "round_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
     "seller_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
     "key_agreement": {"const": "x25519"},
-    "public_key": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "X25519 공개키 32바이트의 소문자 hex"}
+    "public_key": {"type": "string", "maxLength": 64, "pattern": "^[0-9a-f]{64}$", "description": "X25519 공개키 32바이트의 소문자 hex"}
   }
 }
