@@ -13,6 +13,7 @@ this round is wired in (architecture.md §3).
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import time
 from datetime import datetime, timezone
@@ -90,13 +91,21 @@ class ProtectedRound:
             raise ContractError("FORBIDDEN", "/seller_id")
         if message["round_id"] != self.round_id:
             raise ContractError("NOT_FOUND", "/round_id")
+        if self.state == "discarded":
+            raise ContractError("ROUND_DISCARDED")
+        if self.state != "keys":
+            # The key list is published once (interfaces.md §7). After that, even after the sum,
+            # a retry of the same key gets the same peers back and any other key is refused, so
+            # a round never goes back to collecting keys.
+            published = {k["seller_id"]: k["public_key"] for k in self._peers["keys"]}
+            if published[seller_id] != message["public_key"]:
+                raise ContractError("DUPLICATE_ROUND_SUBMIT", "/public_key")
+            return self.peers()
         known = self._keys.get(seller_id)
         if known is not None:
             if known != message["public_key"]:
                 raise ContractError("DUPLICATE_ROUND_SUBMIT", "/public_key")
             return self.peers()
-        if self.state == "discarded":
-            raise ContractError("ROUND_DISCARDED")
         if message["public_key"] in self._keys.values():
             raise ContractError("DUPLICATE_ROUND_SUBMIT", "/public_key")
         self._keys[seller_id] = message["public_key"]
@@ -119,7 +128,7 @@ class ProtectedRound:
         self.expire()
         if self._peers is None or self.state == "discarded":
             return None
-        return dict(self._peers)
+        return copy.deepcopy(self._peers)
 
     # --- masked vectors ------------------------------------------------------
 

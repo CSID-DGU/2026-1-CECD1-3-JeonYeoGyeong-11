@@ -14,7 +14,7 @@ import numpy as np
 
 from commerce.packages.contracts.errors import ContractError
 from commerce.packages.fl_client.secure_mask import (
-    FRAC_BITS, MaskingSession, check_contract, clip_for, encode, flatten,
+    FRAC_BITS, MaskingSession, check_contract, clip_for, decode_sum, encode, flatten,
 )
 from commerce.services.fl_coordinator.protected_round import ProtectedRound
 from commerce.services.fl_coordinator.round_core import ModelRegistry
@@ -84,7 +84,7 @@ class Aggregation(_Case):
             plain = np.mean([given[s][name].astype(np.float64) for s in SELLERS], axis=0)
             self.assertLessEqual(float(np.abs(published[name] - plain).max()), 0.5 / 2 ** FRAC_BITS + 1e-7)
         self.assertEqual((rnd.metrics["loss_count"], rnd.metrics["grad_norm_count"]), (4, 5))
-        self.assertAlmostEqual(rnd.metrics["loss_mean"], (2.0 + 3.0 + 4.0 + 5.0) / 4, places=2)
+        self.assertIsNone(rnd.metrics["loss_mean"])  # four sellers: below the five a mean needs
         self.assertAlmostEqual(rnd.metrics["grad_norm_mean"], 0.5, places=2)
 
     def test_values_beyond_the_clip_are_clipped(self):
@@ -124,6 +124,22 @@ class NothingIndividualIsVisible(_Case):
         self.assertTrue(all(slot.masked is None for slot in rnd._slots.values()))
         self.assertEqual(rnd._keys, {})
 
+    def test_a_metric_mean_needs_five_sellers_behind_it(self):
+        # One seller's loss alone would be its own value; up to four stay hidden, five give the mean.
+        vector = flatten(self.manifest, deltas(self.manifest)[SELLERS[0]])
+        for with_loss in (1, 2, 4, 5):
+            total = np.zeros(vector.size + 4, dtype=np.uint32)
+            for i in range(5):
+                loss = 2.0 + i if i < with_loss else None
+                total = total + encode(vector, {"loss_mean": loss, "grad_norm_mean": None}, CLIP)
+            _mean, metrics = decode_sum(total, 5, vector.size)
+            self.assertEqual(metrics["loss_count"], with_loss)
+            self.assertIsNone(metrics["grad_norm_mean"])
+            if with_loss < 5:
+                self.assertIsNone(metrics["loss_mean"], with_loss)
+            else:
+                self.assertAlmostEqual(metrics["loss_mean"], 4.0, places=2)
+
     def test_the_same_delta_masks_differently_in_another_round(self):
         given = deltas(self.manifest)[SELLERS[0]]
         payloads = []
@@ -149,6 +165,24 @@ class Failures(_Case):
         self.assertTrue(all(slot.masked is None for slot in rnd._slots.values()))
         late = sessions[SELLERS[4]].submit(peers, self.manifest, given[SELLERS[4]], {})
         self.assertEqual(self.code(rnd.submit, SELLERS[4], *late), "ROUND_DISCARDED")
+
+    def test_keys_sent_again_after_the_sum_do_not_reopen_the_round(self):
+        # Sellers restarting after the sum send their keys again: the same key gets the same
+        # peers, another key is refused, and the aggregated round and its release stay put.
+        rnd = self.open()
+        sessions, peers = self.keys(rnd)
+        given = deltas(self.manifest)
+        for seller in SELLERS:
+            rnd.submit(seller, *sessions[seller].submit(peers, self.manifest, given[seller], {}))
+        release = rnd.release["model_version"]
+        for seller in SELLERS:
+            self.assertEqual(rnd.register_key(seller, sessions[seller].key_message()), peers)
+        other = MaskingSession(SELLERS[0], rnd.round_id).key_message()
+        self.assertEqual(self.code(rnd.register_key, SELLERS[0], other), "DUPLICATE_ROUND_SUBMIT")
+        self.clock.now += timedelta(minutes=6)
+        self.assertEqual(rnd.state, "aggregated")
+        self.assertEqual(rnd.result(SELLERS[0])["disposition"], "aggregated_on_time")
+        self.assertEqual(self.registry.latest()["model_version"], release)
 
     def test_a_missing_key_discards_the_round_before_any_mask(self):
         rnd = self.open()
