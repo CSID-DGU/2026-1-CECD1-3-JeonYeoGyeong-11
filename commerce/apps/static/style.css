@@ -1238,10 +1238,9 @@ a.mt-name:hover { color: var(--brand-700); text-decoration: underline; }
    brand, a pale green strip on top, wide geometric display type, and areas divided by thin
    rules instead of boxed cards. Adapted for a tool used at the counter: the rules carry the
    structure, panels that hold controls (POS check, editor) keep a frame, numbers stay in
-   tabular figures. Syne has no Hangul, so Korean falls through to Pretendard while digits
-   and Latin (prices, counts, the "OO" in the name) get the display face. */
+   tabular figures. One family throughout (Pretendard); hierarchy comes from size and weight. */
 :root {
-  --font-display: "Syne", "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-display: var(--font);
   --rule: #34521d;          /* the dark olive line under the header and above the footer */
   --hair: #e2e4dc;          /* row and section dividers */
   --tile: #ecece7;          /* product-image tile grey */
@@ -1254,16 +1253,16 @@ body { background: var(--bg); }
 .demo-bar a { color: var(--brand-800); border-radius: 3px; }
 .demo-bar a.active { background: var(--brand-800); color: var(--brand-50); }
 .topbar { background: var(--bg); border-bottom: 1px solid var(--rule); }
-.brand { font-family: var(--font-display); font-weight: 700; font-size: 23px; color: var(--brand-700); letter-spacing: -0.01em; }
+.brand { font-weight: 800; font-size: 21px; color: var(--brand-700); letter-spacing: -0.04em; }
 .brand-chip { border: 0; padding: 0; background: none; font-weight: 500; font-size: 14px; color: var(--muted); }
 .session { font-size: 14.5px; }
 .avatar { background: var(--brand-700); color: var(--brand-50); }
 
 /* type: olive display headings, quiet section labels */
-h1.page-title { font-family: var(--font-display); font-size: 30px; font-weight: 700; color: var(--brand-700); letter-spacing: -0.02em; }
+h1.page-title { font-size: 28px; font-weight: 800; color: var(--brand-700); letter-spacing: -0.035em; line-height: 1.25; }
 h2.section-title { font-size: 15px; font-weight: 700; color: var(--ink); }
 .page-head p { color: var(--text-2); font-size: 14.5px; }
-.kpi-value, .mt-price, .tt-amount, .check-sum .total, .facts strong { font-family: var(--font-display); }
+.kpi-value, .mt-price, .tt-amount, .check-sum .total { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 
 /* surfaces: no boxed cards — a hairline on top marks where a block starts */
 .card { background: transparent; border: 0; border-top: 1px solid var(--hair); border-radius: 0; padding: 18px 0 6px; }
@@ -1273,7 +1272,7 @@ h2.section-title { font-size: 15px; font-weight: 700; color: var(--ink); }
 .grid.kpis > .card.kpi { padding: 16px 20px 18px; border-top: 0; }
 .grid.kpis > .card.kpi:first-child { padding-left: 0; }
 .kpi-label { color: var(--muted); font-weight: 500; }
-.kpi-value { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
+.kpi-value { font-size: 25px; font-weight: 700; letter-spacing: -0.03em; }
 .table-wrap { background: transparent; border: 0; border-top: 1px solid var(--rule); border-radius: 0; }
 table thead th { background: transparent; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--hair); }
 table tbody td { border-bottom: 1px solid var(--hair); }
@@ -1315,9 +1314,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand-700); box-
 .mt-head, .mt-row { padding: 0; }
 .mt-row { border-bottom: 1px solid var(--hair); min-height: 72px; }
 .mt-row:hover { background: rgba(63, 97, 36, .035); }
-.mt-thumb { width: 54px; height: 54px; border-radius: 0; background: var(--tile); color: var(--brand-700); font-family: var(--font-display); font-size: 22px; }
-.mt-name { font-size: 15.5px; font-weight: 500; color: var(--brand-800); }
-.mt-price { font-size: 15px; font-weight: 600; }
+.mt-thumb { width: 54px; height: 54px; border-radius: 0; background: var(--tile); color: var(--brand-700); font-size: 20px; font-weight: 700; }
+.mt-name { font-size: 15.5px; font-weight: 600; color: var(--brand-800); letter-spacing: -0.02em; }
+.mt-price { font-size: 15.5px; font-weight: 700; }
 details.menu-add { border-top: 1px solid var(--hair); }
 details.menu-add summary { cursor: pointer; color: var(--brand-700); font-weight: 700; }
 
@@ -1334,13 +1333,13 @@ details.menu-add summary { cursor: pointer; color: var(--brand-700); font-weight
 /* POS: same paper and olive; the check and AI panels keep a thin frame because they hold controls */
 .pos-body { background: var(--bg); }
 .pos-top { background: var(--brand-800); }
-.pos-brand { font-family: var(--font-display); }
+.pos-brand { font-weight: 800; letter-spacing: -0.03em; }
 .pos-brand em { background: var(--brand-100); color: var(--brand-800); border-radius: 3px; }
 .pos-nav a { border-radius: 3px; }
 .pos-strip { gap: 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--hair); }
 .pos-strip > * { background: transparent; border: 0; border-radius: 0; border-left: 1px solid var(--hair); padding: 12px 18px; }
 .pos-strip > *:first-child { border-left: 0; padding-left: 0; }
-.pos-strip strong { font-family: var(--font-display); font-weight: 700; }
+.pos-strip strong { font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .pos-strip a.hot { background: var(--warn-bg); }
 .pos-check, .ai-card, .takeout-item, .pos-tip { border-radius: 4px; }
 .pos-check { border-color: var(--border-strong); }
