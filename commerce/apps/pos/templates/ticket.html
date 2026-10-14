@@ -280,6 +280,17 @@
   document.querySelectorAll('[data-dcw]').forEach(function (b) { b.onclick = function () { call('/details', {discount: Number(b.dataset.dcw)}); }; });
   $('move-table').onchange = function (e) { if (e.target.value) call('/details', {table_no: Number(e.target.value)}).then(function (j) { if (j) { posToast('테이블을 옮겼어요'); closeModals(); } e.target.value = ''; }); };
   $('void').onclick = function () { if (confirm('이 주문을 전부 취소할까요? 결제 기록이 남지 않아요.')) call('/void', {reason: '주문 취소'}); };
+  // Backing out of a table before ordering anything leaves it free, as on a real POS
+  // (otherwise a tap by mistake would keep the table shown as taken).
+  document.querySelector('.check-back').addEventListener('click', function (e) {
+    var t = S.ticket;
+    if (t.lines.length || t.member || t.paid) return;
+    e.preventDefault();
+    var go = this.href;
+    fetch(base + '/void', {method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF}, body: JSON.stringify({reason: '빈 주문'})})
+      .catch(function () {}).then(function () { location.href = go; });
+  });
 
   // pay
   var method = 'card';

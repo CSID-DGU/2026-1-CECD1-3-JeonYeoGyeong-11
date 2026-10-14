@@ -27,11 +27,14 @@
       {%- set pos_style = "--x: %d; --y: %d; --w: %d; --h: %d" % (i.x, i.y, i.w, i.h) -%}
       {% if i.kind == 'table' %}
       {% set v = i.ticket %}
-      <a class="fp-item fp-table shape-{{ i.shape }}{{ ' busy' if v }}{{ ' wait' if v and v.waiting }}{{ ' over' if v and v.overtime }}{{ ' tiny' if i.w * i.h <= 2 }}"
+      {%- set ordered = v and v.lines | rejectattr('voided_at') | list | length > 0 %}
+      <a class="fp-item fp-table shape-{{ i.shape }}{{ ' busy' if ordered }}{{ ' opened' if v and not ordered }}{{ ' wait' if v and v.waiting }}{{ ' over' if v and v.overtime }}{{ ' tiny' if i.w * i.h <= 2 }}"
          style="{{ pos_style }}" href="/pos/{{ seller_id }}/tables/{{ i.no }}"
-         title="{{ i.label }} · {{ i.seats }}석{% if v %} · {% for l in v.lines if not l.voided_at %}{{ l.title }}{{ '×' ~ l.quantity if l.quantity > 1 }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}">
+         title="{{ i.label }} · {{ i.seats }}석{% if ordered %} · {{ '{:,}'.format(v.total) }}원 · {{ v.minutes }}분 · {% for l in v.lines if not l.voided_at %}{{ l.title }}{{ '×' ~ l.quantity if l.quantity > 1 }}{{ ', ' if not loop.last }}{% endfor %}{% elif v %} · 주문 전{% endif %}">
         <span class="tt-no">{{ i.name }}</span>
-        {% if v %}
+        {% if v and not ordered %}
+        <span class="tt-free">주문 전</span>
+        {% elif v %}
         <span class="tt-amount">{{ "{:,}".format(v.total) }}</span>
         <span class="tt-meta">{{ v.guests }}/{{ i.seats }}명 · {{ v.minutes }}분{% if v.member %} ⭐{% endif %}</span>
         {% if v.waiting %}<span class="tt-badge">조리 {{ v.waiting }}</span>{% elif v.unsent %}<span class="tt-badge new">미전송 {{ v.unsent }}</span>{% endif %}
