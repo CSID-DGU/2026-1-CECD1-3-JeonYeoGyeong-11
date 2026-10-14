@@ -14,8 +14,8 @@ run never joins a 1,040-order seed mean. Runs continued from the fixed ROUNDS
 (fl_lab --init-from, marked "resumed" in the record) share their seeds with the
 runs they continue, so they get their own table next to those runs instead of
 replacing them in a seed mean. Fresh runs at another round count are left out
-and only counted.
-Tables hold aggregates only, so they can go into a PR once C has checked them.
+and only counted. Tables hold aggregates only, so they can go into an MR; the
+author's MR checklist and the AI review confirm aggregates only (data.md §6).
 """
 import argparse
 import json
