@@ -31,10 +31,8 @@ Instacart 판매자 100곳, 비보호 FL 시뮬레이션(D0020), 다음 장바�
 
 ## 3. 서비스에 넘기는 것
 
-- 첫 release 두 개: `ic100-T_lm-r500`, `ic100-R_lm-r500`(판매자 100곳, 500라운드). 가중치는 Git에 없고 팀 공유 드라이브의 `models.zip`에 있다. 드라이브 주소는 팀 채팅에만 둔다(공개 저장소라 여기 적지 않는다). 출처 라벨은 "비보호 FL 시뮬레이션"이다.
-  - 받은 파일은 드라이브에서 `models.zip` 옆에 있는 `SHA256SUMS.txt`(`sha256sum -c SHA256SUMS.txt`)나 아래 SHA-256으로 확인한다.
-  - `ic100-T_lm-r500/weights.npz`: `2b32dfb73833b097eb075e9f1c1d86a71007502111fe83cefa706434c4e42d94`
-  - `ic100-R_lm-r500/weights.npz`: `9ceb2d16660070e17b1d6c984b379dbb1354b7f7782956b8c8de55a42d99f087`
+- 첫 release 두 개: `ic100-T_lm-r500`, `ic100-R_lm-r500`(판매자 100곳, 500라운드). 가중치는 저장소의 `commerce/models/releases/<model_version>/`에 있다(D0028). 같은 곳에 이어 학습한 `ic100-T_lm-r1000`, `ic100-R_lm-r1000`도 있다(결과는 !72). 출처 라벨은 "비보호 FL 시뮬레이션"이다.
+  - 파일은 `commerce/models/releases/`의 `SHA256SUMS.txt`로, 그 폴더에서 `sha256sum -c SHA256SUMS.txt`를 실행해 확인한다.
 - 인코더: `encoder_probe --download --only minilm-l12`로 고정 revision을 받는다. 설치할 때 해시가 다르면 거부한다.
 - 설치: `python -m commerce.packages.recommender.install --model-dir … --encoder-dir … / --release-dir … --variant …`(FL 없이 서빙만 하는 판매자). FL에 참여하는 판매자는 C의 registry로 받는다.
 
