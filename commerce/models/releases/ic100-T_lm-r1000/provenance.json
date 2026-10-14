@@ -1,0 +1,27 @@
+{
+ "kind": "unprotected FL simulation (D0020), not a protected FL release",
+ "data": "Instacart virtual sellers, 100 sellers, target basket",
+ "run": "20261011T085618Z_T_lm_basket_s0_2367805",
+ "variant": "T_lm",
+ "service_variant": "text_only",
+ "architecture_version": 1,
+ "round": "final",
+ "round_number": 1000,
+ "rounds": 1000,
+ "seed": 0,
+ "code": {
+  "commit": "51de4ae8e416bf3e7320916ee2cbdf56683e6940",
+  "dirty": false
+ },
+ "labels": [
+  "pilot",
+  "single seed",
+  "stand-in seller sizes",
+  "unprotected FL simulation",
+  "temporary aggregation"
+ ],
+ "continued_from": {
+  "run": "20260928T221712Z_T_lm_basket_s0_320774",
+  "start_round": 500
+ }
+}

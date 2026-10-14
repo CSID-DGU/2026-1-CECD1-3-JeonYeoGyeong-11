@@ -1,11 +1,11 @@
 # A 작업 카드 — 플랫폼·주문
-담당 계정: DGUCSE-geonlee22 ([작업 규칙](../working-agreement.md) §1) · 실행 기준 [D0017~D0021](../../design/decisions.md) · 약어는 [팀 시작 안내](../start.md) §5
+GitLab 사용자명: 이전 뒤 적는다 (GitHub: DGUCSE-geonlee22) ([작업 규칙](../working-agreement.md) §1) · 실행 기준 [D0017~D0021](../../design/decisions.md) · 약어는 [팀 시작 안내](../start.md) §5
 
 ## 목표와 소유
 구매자/판매자 화면과 판매자 로컬 주문을 만들고 B의 실제 추천을 화면에 연결한다.
 소유: commerce/apps/buyer/, commerce/apps/seller/, commerce/services/central_api/, commerce/services/merchant_api/, commerce/evaluation/metrics/.
-첫 읽기는 [팀 시작 안내](../start.md) §0에 따라 `docs/` 전체다. 아래는 기능별로 다시 볼 곳이다: 소유권·환경은 [작업 규칙](../working-agreement.md), 배치·데이터 경계는 [아키텍처](../../design/architecture.md), 주문·추천 연결은 [인터페이스 계약](../../design/interfaces.md) §1~4.
-지속 작업: [Git 협업](../git-workflow.md)에 따라 작업별 브랜치와 Draft PR을 사용한다. 시작 때 B의 이벤트/추천 계약 변경과 C의 실행 훅 변경을 확인한다.
+첫 읽기는 [팀 시작 안내](../start.md) §0에 따라 AGENTS.md, 이 카드, 이번 변경이 닿는 문서다. 아래는 기능별로 볼 곳이다: 소유권·환경은 [작업 규칙](../working-agreement.md), 배치·데이터 경계는 [아키텍처](../../design/architecture.md), 주문·추천 연결은 [인터페이스 계약](../../design/interfaces.md) §1~4.
+지속 작업: [Git 협업](../git-workflow.md)에 따라 작업별 브랜치와 Draft MR을 사용한다. 시작 때 B의 이벤트/추천 계약 변경과 C의 실행 훅 변경을 확인한다.
 
 ## 첫 작업
 아래는 피드백을 거쳐 나눠 수행할 초기 순서다. 먼저 팀 시작 안내의 A 첫 작업부터 확인하고 맡은 범위 안에서 이어간다. 1번의 화면·HTTP 인증·공개 목록은 [열린 항목](../../design/open-questions.md)의 OQ13~15, OQ19(사람 결정 포함)에 걸린다. 그 결정 전에는 주문 상태 전이·transaction·outbox 같은 도메인 계층부터 만든다.
