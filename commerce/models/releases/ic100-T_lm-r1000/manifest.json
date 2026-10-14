@@ -1,0 +1,173 @@
+{
+ "schema_version": "shared_model_manifest.v1",
+ "architecture_version": 1,
+ "task_kind": "next_purchase",
+ "preprocessing_version": "9a2ead06485fcceda0250a11ff06c32f621b79efcb606a31adc870251ef46004",
+ "text_artifact_hash": "e84ab6c5207aa16046297e5e5d02c9d47319176c039a3ed04354370ba683660c",
+ "tensors": [
+  {
+   "name": "shared.text_proj_weight",
+   "shape": [
+    128,
+    384
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.text_proj_bias",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.fusion_0_weight",
+   "shape": [
+    128,
+    192
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.fusion_0_bias",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.fusion_1_weight",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.fusion_1_bias",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.position_weight",
+   "shape": [
+    50,
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_self_attn_in_proj_weight",
+   "shape": [
+    384,
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_self_attn_in_proj_bias",
+   "shape": [
+    384
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_self_attn_out_proj_weight",
+   "shape": [
+    128,
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_self_attn_out_proj_bias",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_linear1_weight",
+   "shape": [
+    256,
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_linear1_bias",
+   "shape": [
+    256
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_linear2_weight",
+   "shape": [
+    128,
+    256
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_linear2_bias",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_norm1_weight",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_norm1_bias",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_norm2_weight",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.sequence_layers_0_norm2_bias",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.query_proj_weight",
+   "shape": [
+    128,
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.query_proj_bias",
+   "shape": [
+    128
+   ],
+   "dtype": "float32"
+  },
+  {
+   "name": "shared.scorer_weight",
+   "shape": [
+    128,
+    128
+   ],
+   "dtype": "float32"
+  }
+ ],
+ "manifest_hash": "fe98d9d1882826feb15ac9b95663799a040c6fa2b63cedb8b13e839d18cfe3a7"
+}
