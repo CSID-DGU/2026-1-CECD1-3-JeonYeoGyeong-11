@@ -22,6 +22,16 @@ python -m commerce.services.merchant_api.serve_demo --merchants 6
 
 다른 PC에서 보려면 `--host 0.0.0.0`으로 띄우고 이 PC의 IPv4 주소(`ipconfig`)로 `http://<IP>:8101/...`에 들어간다. Windows 방화벽에서 python의 인바운드(TCP 8101-8106)를 허용해야 하고(관리자 PowerShell: `netsh advfirewall firewall add rule name="oioo-demo" dir=in action=allow protocol=TCP localport=8101-8106`), 학교·카페 Wi-Fi처럼 기기 사이 통신을 막는 망에서는 안 된다. 그때는 각자 PC에서 위 순서대로 띄우는 쪽이 빠르다.
 
+링크 하나로 공유하려면 게이트웨이와 터널을 쓴다. 게이트웨이는 경로의 가게 번호(`/pos/merchant-3/…`)를 보고 8103으로 넘기는 작은 프록시라 주소 하나로 6곳이 다 열린다.
+
+```powershell
+python -m commerce.services.merchant_api.gateway --port 8100          # 한 주소: http://127.0.0.1:8100/ (가게 목록)
+winget install Cloudflare.cloudflared                                  # 처음 한 번
+cloudflared tunnel --url http://127.0.0.1:8100                         # 찍히는 https://….trycloudflare.com 주소를 공유
+```
+
+터널은 이 PC가 켜져 있는 동안만 살고, 다시 켜면 주소가 바뀌며, 링크를 아는 사람은 누구나 들어온다(비밀번호가 공개돼 있으니 발표·회의 때만).
+
 화면 4분할 시연(회의 결정): 한식당 POS(8101), 분식 키오스크(8103), 카페 키오스크(8104)를 각각 한 칸에, 넷째 칸에 `http://127.0.0.1:8101/seller/merchant-1/fl/round`(라운드 개념 화면)를 띄운다.
 
 | 가게 | POS | 사장님 화면 |
