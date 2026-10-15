@@ -3,7 +3,7 @@
 <div class="page-head">
   <a class="link" href="/seller/{{ seller_id }}/menu">← 메뉴</a>
   <h1 class="page-title">{{ item.title_text }}</h1>
-  <p>수정하면 POS와 우리 가게 AI에 바로 반영돼요.</p>
+  <p>고치면 POS와 키오스크에 바로 올라가요.</p>
 </div>
 
 <div class="card">
@@ -20,7 +20,7 @@
           <option value="inactive" {{ 'selected' if item.listing_status != 'active' else '' }}>판매 중지</option>
         </select></label>
     </div>
-    <label class="field">설명 <span class="field-hint">AI가 이 메뉴를 이해하는 데 쓰는 글이에요</span>
+    <label class="field">설명 <span class="field-hint">추천 모델이 이 글로 메뉴를 알아봐요. 재료와 맛을 적어 주세요</span>
       <textarea name="description_text" rows="3" maxlength="1000">{{ item.description_text or '' }}</textarea></label>
     <div class="form-actions"><button class="btn primary" type="submit">저장</button></div>
   </form>
@@ -40,7 +40,7 @@
       </div>
       {% endfor %}
     </div>
-    {% else %}<p class="muted-note">사진이 없으면 메뉴 아이콘이 보여요.</p>{% endif %}
+    {% else %}<p class="muted-note">사진이 없으면 POS와 키오스크에 첫 글자만 보여요. 한 장 올려 두는 게 낫습니다.</p>{% endif %}
     {% if photos | length < 6 %}
     <form class="row" method="post" enctype="multipart/form-data" action="/seller/{{ seller_id }}/products/{{ item.item_id_local }}/photos"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
       <input type="file" name="files" accept="image/jpeg,image/png,image/gif,image/webp" multiple required>
@@ -50,7 +50,7 @@
   </div>
   <div class="card stack" id="stock">
     <h2 class="section-title flush">재고</h2>
-    <p class="muted-note">숫자를 넣으면 주문할 때마다 줄고, 취소하면 돌아와요. 0이면 품절로 보이고, 비워 두면 재고를 관리하지 않아요.</p>
+    <p class="muted-note">숫자를 넣으면 팔릴 때마다 줄어요. 0이면 품절, 비워 두면 재고를 세지 않아요.</p>
     <form class="row" method="post" action="/seller/{{ seller_id }}/products/{{ item.item_id_local }}/stock"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
       <label class="field grow">남은 수량<input type="number" name="stock" min="0" max="100000" value="{{ stock_left if stock_left is not none else '' }}" placeholder="관리 안 함"></label>
       <button class="btn secondary sm" type="submit">저장</button>

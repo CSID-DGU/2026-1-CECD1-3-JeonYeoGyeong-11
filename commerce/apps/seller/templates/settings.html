@@ -2,21 +2,35 @@
 {% block content %}
 <div class="page-head">
   <h1 class="page-title">설정</h1>
-  <p>우리 가게가 일하는 방식에 맞춰 POS를 정해요. 테이블 자리와 번호는 <a class="link" href="/seller/{{ seller_id }}/floor">테이블 배치</a>에서 바꿔요.</p>
+  <p>가게가 일하는 방식대로 POS를 맞춰요. 테이블 자리와 번호는 <a class="link" href="/seller/{{ seller_id }}/floor">테이블 배치</a>에서 바꿉니다.</p>
 </div>
-{% if saved %}<div class="notice mb-16">저장했어요.</div>{% endif %}
+{% if saved %}<div class="notice mb-16">저장했어요. POS와 키오스크에 바로 반영됩니다.</div>{% endif %}
 <form class="card form" method="post" action="/seller/{{ seller_id }}/settings"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
   <fieldset class="field">
     <legend>결제 방식</legend>
     <div class="choice-row">
       <label class="choice-card"><input type="radio" name="service_mode" value="postpay" {{ 'checked' if pos.service_mode != 'prepay' }}>
-        <b>후불</b><span>테이블에서 주문 → 주방 전송 → 식사 후 계산 (한식·고깃집·중식)</span></label>
+        <b>후불</b><span>테이블에서 주문 → 주방 전송 → 식사 뒤 계산. 한식, 고깃집, 중식이 보통 이래요.</span></label>
       <label class="choice-card"><input type="radio" name="service_mode" value="prepay" {{ 'checked' if pos.service_mode == 'prepay' }}>
-        <b>선불</b><span>카운터에서 주문과 동시에 결제, 호출 번호로 부르기 (분식·카페·샐러드)</span></label>
+        <b>선불</b><span>카운터에서 주문과 동시에 결제하고 번호로 불러요. 분식, 카페, 샐러드집.</span></label>
     </div>
   </fieldset>
+  <fieldset class="field">
+    <legend>손님이 직접 주문하는 키오스크</legend>
+    <label class="fe-check"><input type="checkbox" name="kiosk_enabled" value="1" {{ 'checked' if pos.kiosk_enabled }}> 키오스크 쓰기</label>
+    <p class="field-hint">켜면 <span class="mono">/kiosk/{{ seller_id }}/</span> 화면으로 주문을 받아요. 직원이 그 화면을 한 번 열어 두면 로그인 없이 돌아갑니다. 결제는 카드와 간편결제만, 적립은 손님이 원할 때만 해요.</p>
+  </fieldset>
+  <fieldset class="field">
+    <legend>화면 색</legend>
+    <div class="theme-swatches">
+      {% for key, label in themes.items() %}
+      <label class="theme-swatch" data-theme="{{ key }}"><input type="radio" name="theme" value="{{ key }}" {{ 'checked' if pos.theme == key }}><i style="background: var(--brand-700)"></i><span><b>{{ label }}</b><span>{{ {'olive': '기본', 'charcoal': '차분한 검정', 'navy': '카페·브런치', 'terracotta': '분식·베이커리', 'teal': '샐러드·주스', 'plum': '중식·주점'}[key] }}</span></span></label>
+      {% endfor %}
+    </div>
+    <p class="field-hint">가게마다 자기 색을 고르는 정도로 둬요. 화면 짜임새는 같습니다.</p>
+  </fieldset>
   <div class="form-row">
-    <label class="field"><span>테이블 이용 시간 <span class="field-hint">분 · 넘으면 POS에서 빨갛게, 0은 끔</span></span>
+    <label class="field"><span>테이블 이용 시간 <span class="field-hint">분. 넘기면 POS에서 빨갛게 표시, 0이면 안 봄</span></span>
       <input type="number" name="time_limit" min="0" max="600" step="10" value="{{ pos.time_limit }}"></label>
     <label class="field"><span>포인트 적립률 <span class="field-hint">결제 금액의 %</span></span><input type="number" name="point_rate" min="0" max="20" value="{{ pos.point_rate }}"></label>
     <label class="field">영업시간<input type="text" name="open_hours" maxlength="60" value="{{ pos.open_hours or '' }}" placeholder="11:00~21:00 (브레이크 15:00~17:00)"></label>
@@ -28,10 +42,20 @@
 <div class="card stack mt-12">
   <h2 class="section-title flush">계정과 보안</h2>
   <ul class="plain-list">
-    <li>비밀번호는 원문 없이 해시(PBKDF2, 20만 회)로만 저장돼요.</li>
-    <li>로그인은 서명된 쿠키로 유지되고, 화면의 모든 저장 버튼은 위조 방지 토큰(CSRF)을 확인해요.</li>
-    <li>손님 전화번호는 가게마다 다른 값(salt)과 섞은 해시로만 남고, 화면에는 뒤 4자리만 보여요.</li>
-    <li>이 가게의 기록은 이 가게 DB 한 곳에만 있고, 다른 가게 화면과 연결된 링크가 없어요.</li>
+    <li>비밀번호는 원문 없이 해시(PBKDF2, 20만 회)로만 둡니다.</li>
+    <li>로그인은 서명한 쿠키로 이어지고, 저장 버튼마다 위조 방지 토큰을 확인해요.</li>
+    <li>손님 전화번호는 가게마다 다른 값과 섞은 해시만 남아요. 화면에는 뒤 4자리뿐입니다.</li>
+    <li>이 가게 기록은 이 가게 DB 한 곳에만 있고, 다른 가게로 가는 링크가 없어요.</li>
   </ul>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+// the swatch previews its own palette, whatever theme the page is in
+document.querySelectorAll('.theme-swatch').forEach(function (l) {
+  var probe = document.createElement('div'); probe.setAttribute('data-theme', l.dataset.theme); probe.style.display = 'none'; document.body.appendChild(probe);
+  l.querySelector('i').style.background = getComputedStyle(probe).getPropertyValue('--brand-700'); probe.remove();
+  l.querySelector('input').addEventListener('change', function () { document.documentElement.setAttribute('data-theme', l.dataset.theme); });
+});
+</script>
 {% endblock %}

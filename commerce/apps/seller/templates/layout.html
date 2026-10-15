@@ -10,6 +10,7 @@
 {%- elif name == 'compare' -%}<path d="M7 20V11M12 20V5M17 20v-6"/>
 {%- elif name == 'today' -%}<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>
 {%- elif name == 'pos' -%}<rect x="4" y="4" width="16" height="11" rx="2"/><path d="M8 19h8M12 15v4M7.5 8h4"/>
+{%- elif name == 'kiosk' -%}<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10 7h4M10 10h4M12 16.5v.5"/>
 {%- elif name == 'sales' -%}<path d="M6 3.5h12v17l-3-1.8-3 1.8-3-1.8-3 1.8z"/><path d="M9 8.5h6M9 12.5h6"/>
 {%- elif name == 'menu' -%}<path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v8M15 3c-1.5 2-1.5 6 0 8v10"/>
 {%- elif name == 'guests' -%}<circle cx="9" cy="9" r="3"/><circle cx="16.5" cy="10" r="2.5"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M15.5 14.7c2.3-.3 4.3 1 5 3.8"/>
@@ -20,31 +21,34 @@
 </svg>
 {%- endmacro -%}
 {%- set nav = [
-  ('today', '/today', '오늘'), ('pos', 'POS', 'POS 열기'), ('sales', '/sales', '매출'), ('menu', '/menu', '메뉴'),
+  ('today', '/today', '오늘'), ('sales', '/sales', '매출'), ('menu', '/menu', '메뉴'),
   ('guests', '/guests', '손님'), ('floor', '/floor', '테이블 배치'), ('fl', '/fl', '연합학습'), ('settings', '/settings', '설정'),
 ] + ([('compare', '/compare', '모델 실험실')] if lab_screens else []) -%}
-{%- set icons = {'today': 'today', 'pos': 'pos', 'sales': 'sales', 'menu': 'menu', 'guests': 'guests', 'fl': 'fl', 'floor': 'floor',
+{%- set icons = {'today': 'today', 'sales': 'sales', 'menu': 'menu', 'guests': 'guests', 'fl': 'fl', 'floor': 'floor',
                  'settings': 'settings', 'compare': 'compare'} -%}
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="{{ store_theme }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>{{ title or (store_name ~ " · " ~ brand_name) }}</title>
+  <title>{{ title or (store_name ~ " 사장님") }}</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/floorplan.css">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <div class="demo-bar">
     <span>{{ store_name }}</span>
-    <a href="/pos/{{ seller_id }}/">POS 화면</a>
-    <a class="active" href="/seller/{{ seller_id }}/today">사장님 화면</a>
+    <a href="/pos/{{ seller_id }}/">POS</a>
+    {% if kiosk_enabled %}<a href="/kiosk/{{ seller_id }}/">키오스크</a>{% endif %}
+    <a class="active" href="/seller/{{ seller_id }}/today">사장님</a>
   </div>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/seller/{{ seller_id }}/today"><img src="/static/logo.svg" alt="">{{ brand_name }}</a>
-      <span class="brand-chip">사장님</span>
+      <a class="brand" href="/seller/{{ seller_id }}/today"><img src="/static/logo.svg" alt="">{{ store_name }}</a>
+      <span class="brand-chip">사장님 화면</span>
       <div class="session">
         {% if staff %}
           <span class="avatar" aria-hidden="true">{{ staff.display_name[:1] }}</span>
@@ -52,17 +56,18 @@
           <a href="/seller/{{ seller_id }}/logout">로그아웃</a>
         {% else %}
           <a href="/seller/{{ seller_id }}/login">로그인</a>
-          <a class="btn primary sm" href="/seller/{{ seller_id }}/signup">판매자 가입</a>
+          <a class="btn primary sm" href="/seller/{{ seller_id }}/signup">가게 등록</a>
         {% endif %}
       </div>
     </div>
   </header>
   {% if staff %}
   <div class="shell">
-    <nav class="sidenav" aria-label="판매자 메뉴">
+    <nav class="sidenav" aria-label="사장님 메뉴">
       <a href="/pos/{{ seller_id }}/" class="sidenav-pos">{{ icon('pos') }}<span>POS 열기<small>테이블 주문·결제</small></span></a>
+      {% if kiosk_enabled %}<a href="/kiosk/{{ seller_id }}/" class="sidenav-pos kiosk">{{ icon('kiosk') }}<span>키오스크 열기<small>손님이 직접 주문</small></span></a>{% endif %}
       <div class="sidenav-label">우리 가게</div>
-      {% for key, path, label in nav if key != 'pos' %}
+      {% for key, path, label in nav %}
       <a href="/seller/{{ seller_id }}{{ path }}" class="{{ 'active' if active_tab == key else '' }}"{{ ' aria-current="page"' if active_tab == key }}>{{ icon(icons[key]) }}{{ label }}</a>
       {% endfor %}
     </nav>
@@ -77,11 +82,11 @@
   {% endif %}
   <footer class="site-foot">
     <div class="site-foot-inner">
-      <div><b>{{ store_name or brand_name }}</b><span>{{ brand_name }} 사장님 화면</span></div>
-      <div><b>데이터</b><span>손님 기록은 이 가게 PC에만 저장돼요.</span><span>밖으로 나가는 것은 학습 결과(가중치)뿐이에요.</span></div>
-      {% if staff %}<div><b>바로 가기</b><a href="/pos/{{ seller_id }}/">POS 열기</a><a href="/seller/{{ seller_id }}/fl">연합학습</a><a href="/seller/{{ seller_id }}/settings">설정</a></div>{% endif %}
+      <div><b>{{ store_name }}</b><span>{{ brand_name }}로 운영하는 가게</span></div>
+      <div><b>손님 기록</b><span>이 가게 PC에만 있어요.</span><span>밖으로 나가는 건 학습한 가중치뿐이에요.</span></div>
+      {% if staff %}<div><b>바로 가기</b><a href="/pos/{{ seller_id }}/">POS</a>{% if kiosk_enabled %}<a href="/kiosk/{{ seller_id }}/">키오스크</a>{% endif %}<a href="/seller/{{ seller_id }}/fl">연합학습</a><a href="/seller/{{ seller_id }}/settings">설정</a></div>{% endif %}
     </div>
-    <p class="site-foot-legal">© 2026 {{ brand_name }} · 동국대학교 캡스톤 디자인 전여경 11조 · 시연용 합성 데이터</p>
+    <p class="site-foot-legal">{{ brand_name }} · 동국대학교 캡스톤 디자인 전여경 11조 · 화면의 데이터는 모두 만든 것입니다</p>
   </footer>
   {% block scripts %}{% endblock %}
 </body>

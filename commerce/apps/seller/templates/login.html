@@ -4,7 +4,7 @@
   <div class="auth-head">
     <img src="/static/logo.svg" alt="">
     <h1 class="page-title">{{ store_name }}</h1>
-    <p>사장님·직원 계정으로 로그인하면 POS와 사장님 화면을 쓸 수 있어요.</p>
+    <p>사장님이나 직원 계정으로 들어오면 POS, 키오스크, 사장님 화면을 쓸 수 있어요.</p>
   </div>
   <div class="card">
     <form class="form" method="post" action="/seller/{{ seller_id }}/login"><input type="hidden" name="next" value="{{ next or '' }}">
@@ -18,13 +18,6 @@
       <button class="btn primary block" type="submit">로그인</button>
     </form>
   </div>
-  {% if demo_master %}
-  <form class="card demo-login" method="post" action="/seller/{{ seller_id }}/login">
-    <input type="hidden" name="username" value="master"><input type="hidden" name="password" value="master-1234">
-    <p class="muted-note">시연 모드 · 이 가게의 판매자센터로 바로 들어가요</p>
-    <button class="btn secondary block" type="submit">🥒 시연용 마스터 계정으로 로그인</button>
-  </form>
-  {% endif %}
-  <p class="muted-note auth-foot">아직 판매자가 아니신가요? <a href="/seller/{{ seller_id }}/signup">판매자 가입</a></p>
+  <p class="muted-note auth-foot">계정이 아직 없으면 <a href="/seller/{{ seller_id }}/signup">가게 등록</a>부터.</p>
 </div>
 {% endblock %}
