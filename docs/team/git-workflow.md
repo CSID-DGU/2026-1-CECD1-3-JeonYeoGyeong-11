@@ -39,11 +39,11 @@ glab의 플래그 이름과 기본값은 버전마다 다르다. 처음 한 번 
 | --- | --- |
 | 모든 MR | 그 MR을 쓴 에이전트가 아닌 다른 AI의 검토(아래 'AI 검토') |
 | 다른 역할이 쓰는 계약·동작: `commerce/packages/contracts/`, [인터페이스](../design/interfaces.md), [모델 경계](../design/model.md), 다른 역할이 부르는 함수·API, 공용 실행 환경(`commerce/requirements-dev.txt`·lock), `.gitlab-ci.yml`, `commerce/tools/` | AI 검토 + 영향받는 역할을 MR에 @로 알린다. 검토하는 AI가 그 역할의 사용 코드까지 확인한다. 그 역할 사람의 확인은 기다리지 않는다. CI는 B의 PC에서 돌므로 `.gitlab-ci.yml`을 바꾸면 B는 늘 영향받는 역할이다 |
-| 보호 집계·암호 코드(G4): FL_MODE=protected 보호 집계 코드, cryptography를 쓰는 코드, FL 보호 설정 기본값(`FLClientConfig`·`FL_MODE`·`FL_ENABLED`), g4 selfcheck | AI 검토 + 작성자와 다른 역할의 사람 한 명(C가 쓴 MR이면 A 또는 B)이 MR에 확인 댓글 |
+| 보호 집계·암호 코드(G4): FL_MODE=protected 보호 집계 코드, cryptography를 쓰는 코드, FL 보호 설정 기본값(`FLClientConfig`·`FL_MODE`·`FL_ENABLED`), g4 selfcheck | AI 검토 + 작성자와 다른 역할의 사람 한 명(C가 쓴 MR이면 A 또는 B)이 확인하고 Approve |
 | lock(`commerce/requirements-lock.txt`) | AI 검토 + 작성자가 아닌 팀원 한 명이 자기 PC의 새 venv에 다시 설치해 게이트가 통과하는지 확인. CI는 B의 PC에서 같은 venv를 다시 쓰므로 이 확인을 대신하지 않는다 |
-| 결정: 계약·모델 방향·보안 원칙·역할 분담·이 규칙을 바꾸는 결정. [결정 요약](../design/decisions.md)에 새 D를 만들거나 기존 D의 결론을 바꿈 | AI 검토 + 사람 각자가 그 MR에 동의 댓글. 에이전트가 남의 동의를 대신 적지 않는다. 기존 D에 수치·사실만 덧붙이는 것은 보통 MR이다 |
+| 결정: 계약·모델 방향·보안 원칙·역할 분담·이 규칙을 바꾸는 결정. [결정 요약](../design/decisions.md)에 새 D를 만들거나 기존 D의 결론을 바꿈 | AI 검토 + 사람 각자가 그 MR의 Approve를 누름. 에이전트가 남의 동의를 대신하지 않는다. 기존 D에 수치·사실만 덧붙이는 것은 보통 MR이다 |
 
-- 사람의 승인 버튼은 필요 없다. 눌러도 되지만 병합 조건은 위의 댓글이다.
+- 사람의 확인과 동의는 Approve 버튼이다(D0028, 2026-10-15). 그 사람이 직접 누르고, 동의 문구를 댓글로 적지 않는다. 마지막으로 내용을 바꾼 push보다 뒤에 누른 Approve만 유효하다(그 뒤 깨끗한 `main` 합치기는 괜찮다). 내용이 바뀌면 작성자가 다시 부탁하고 사람은 Revoke approval 후 다시 누른다. 그 밖의 MR에서는 Approve가 필요 없다.
 - 자기 검사는 검토가 아니다. 작성 세션이 자기 MR을 검토한 것은 AI 검토로 치지 않는다. 한 계정은 한 역할만 맡는다.
 - 원자료(Dunnhumby·Instacart)에서 나온 결과표는 집계값만 쓴다(개별 행·실제 ID 없음). 작성자가 MR 체크리스트로 확인하고 AI 검토가 다시 본다. C가 따로 볼 필요는 없다([데이터](../design/data.md) §6).
 - 병합 뒤라도 영향받는 역할이 문제를 말하면 담당이 고친다.
@@ -78,7 +78,7 @@ glab의 플래그 이름과 기본값은 버전마다 다르다. 처음 한 번 
   ```
 
 - 검토 뒤에 `main`을 합친 커밋만 더해졌으면 다시 받지 않는다. 충돌을 손으로 푼 `main` 합치기는 다시 받는다. 확인 방법은 '병합'의 명령이다.
-- 사람 확인과 lock 확인 댓글에도 확인한 SHA 앞 8자를 적는다. 예: `사람 확인: <역할> · <SHA 앞 8자>`, `lock 확인: <OS / Python> · <SHA 앞 8자> · 게이트 통과`.
+- lock 확인 댓글에도 확인한 SHA 앞 8자를 적는다. 예: `lock 확인: <OS / Python> · <SHA 앞 8자> · 게이트 통과`.
 
 ## 문제 전달
 
@@ -93,7 +93,7 @@ glab의 플래그 이름과 기본값은 버전마다 다르다. 처음 한 번 
 - 파이프라인(`scaffold`)이 통과했다.
 - 가장 최근 AI 검토 댓글이 `문제 없음`이고, 그 SHA가 지금 HEAD이거나 그 뒤로 깨끗한 `main` 합치기만 있다(아래 명령으로 확인).
 - 해결되지 않은 thread가 없다.
-- 해당하면 '누가 검토하나' 표의 댓글이 있다: G4 사람 확인, lock 재설치 확인, D를 바꾸는 MR이면 사람 각자의 동의.
+- 해당하면 '누가 검토하나' 표의 확인이 있다: G4 사람의 Approve, lock 재설치 확인 댓글, D를 바꾸는 MR이면 사람 각자의 Approve. Approve는 MR 활동의 'approved this merge request' 시각이 마지막으로 내용을 바꾼 push보다 뒤여야 한다.
 
 검토 뒤에 더해진 커밋을 확인한다.
 
@@ -178,7 +178,7 @@ GitLab Free가 강제하는 것은 세 가지다. 사람이 설정한다.
 
 **GitHub 미러(최종 제출).** 최종 제출은 공개 GitHub 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11이다. GitLab 프로젝트의 push mirror가 보호 브랜치만, 곧 `main`만 GitHub `main`에 복사한다. 이를 위해 사람이 GitHub `main` 보호를 풀고, 미러용 GitHub 토큰(이 저장소만, 쓰기)을 GitLab 미러 설정에 넣는다. GitHub에는 아무도 직접 push하거나 PR을 열지 않는다. GitHub 쪽이 갈라지면 미러가 실패한다.
 
-팀 약속(GitLab Free가 강제하지 않음): AI 검토 댓글, G4 사람 확인, lock 재설치 확인, D 동의 댓글, `--sha` 고정과 검토 전 자동 병합 금지, main을 합칠 때, 쓰기 간격. Free에는 필수 승인과 CODEOWNERS 강제가 없다. 파이프라인이 초록이어도 이것들이 지켜졌다는 증거가 아니므로 병합하는 에이전트가 확인한다.
+팀 약속(GitLab Free가 강제하지 않음): AI 검토 댓글, G4 사람 Approve, lock 재설치 확인, D 동의 Approve, `--sha` 고정과 검토 전 자동 병합 금지, main을 합칠 때, 쓰기 간격. Free에는 필수 승인과 CODEOWNERS 강제가 없다. 파이프라인이 초록이어도 이것들이 지켜졌다는 증거가 아니므로 병합하는 에이전트가 확인한다.
 
 **설정은 사람만 바꾼다.** Maintainer와 Owner는 보호를 풀 수 있고(GitHub의 enforce_admins 같은 설정이 없다), 에이전트는 사람의 토큰으로 움직인다. 그래서 저장소·그룹 설정(보호 브랜치, 병합 조건, 멤버, 공개 여부, 미러, runner)은 사람이 웹에서 바꾼다. 에이전트는 설정 API를 부르지 않는다(`glab api`로 프로젝트·보호 브랜치·병합·미러 설정을 바꾸는 요청 포함). GitLab 본인 확인 화면이 나오면 에이전트는 멈추고 사람이 처리한다. 설정이나 CI를 바꾸면 이 절을 같은 MR에서 고친다. 설정값을 읽는 것만으로 강제된다고 적지 않고, 시험 MR로 실제로 막히는지 확인한다. 확인한 것(2026-10-14): `.gitlab-ci.yml`이 없는 브랜치의 MR(!75·!76)은 파이프라인이 없어 GitLab이 병합 불가(`ci_must_pass`)로 막았다.
 
