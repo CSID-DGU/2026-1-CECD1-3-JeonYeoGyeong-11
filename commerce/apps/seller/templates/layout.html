@@ -47,7 +47,7 @@
   </div>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/seller/{{ seller_id }}/today"><img src="/static/logo.svg" alt="">{{ store_name }}</a>
+      <a class="brand" href="/seller/{{ seller_id }}/today">{% if store_logo %}<span class="logo-mark">{{ store_logo | safe }}</span>{% else %}<img src="/static/logo.svg" alt="">{% endif %}{{ store_name }}</a>
       <span class="brand-chip">사장님 화면</span>
       <div class="session">
         {% if staff %}

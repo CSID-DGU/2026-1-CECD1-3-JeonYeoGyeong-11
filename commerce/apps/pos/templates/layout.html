@@ -23,7 +23,7 @@
         <div class="pos-screen">
           <div class="pos-screen-content" id="screen">
             <header class="pos-top">
-              <a class="pos-brand" href="/pos/{{ seller_id }}/"><span>{{ store_name }}</span><em>POS</em></a>
+              <a class="pos-brand" href="/pos/{{ seller_id }}/">{% if store_logo %}<span class="logo-mark">{{ store_logo | safe }}</span>{% endif %}<span>{{ store_name }}</span><em>POS</em></a>
               <nav class="pos-nav" aria-label="POS 메뉴">
                 <a href="/pos/{{ seller_id }}/" class="{{ 'active' if screen in ('floor', 'ticket', 'receipt') }}">테이블</a>
                 <a href="/pos/{{ seller_id }}/kitchen" class="{{ 'active' if screen == 'kitchen' }}">주방</a>

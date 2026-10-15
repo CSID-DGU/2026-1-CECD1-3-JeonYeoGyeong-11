@@ -1071,3 +1071,6 @@ img.mt-thumb { object-fit: cover; }
 .fl-day.pending { background: var(--brand-50); padding-left: 10px; padding-right: 10px; }
 .fl-day.pending .d { color: var(--brand-800); font-family: var(--font); font-weight: 700; }
 .plain-list.small { font-size: 13px; }
+
+.brand .logo-mark { font-size: 30px; color: var(--brand-700); }
+.auth-head .logo-mark.big { font-size: 56px; color: var(--brand-700); margin: 0 auto 10px; }

@@ -278,3 +278,6 @@
 
 /* small screens: no device, the screen fills the window */
 @media (max-width: 820px) { .pos-order { grid-template-columns: 1fr; } .menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.pos-top .pos-brand .logo-mark { font-size: 22px; color: #fff; }
+.receipt header .rc-logo { font-size: 30px; color: #111; margin: 0 auto 4px; }

@@ -227,6 +227,17 @@ STYLE = {  # service mode, table time limit (minutes, 0 none), takeout, colour t
     "chinese": ("postpay", 0, True, "plum", False), "salad": ("prepay", 0, True, "teal", True),
 }
 PHOTOS = Path(__file__).resolve().parents[2] / "apps" / "static" / "menu"  # one JPEG per menu id, with credits.json
+LOGOS = Path(__file__).resolve().parents[2] / "apps" / "static" / "logos"  # one SVG mark per store key
+
+
+def install_logo(store: Restaurant, media_folder: Optional[Path]) -> bool:
+    """Put the store's logo mark into its media folder as logo.svg (the screens inline it), once."""
+    src = LOGOS / (store.key + ".svg")
+    if media_folder is None or not src.is_file() or (media_folder / "logo.svg").is_file():
+        return False
+    media_folder.mkdir(parents=True, exist_ok=True)
+    (media_folder / "logo.svg").write_bytes(src.read_bytes())
+    return True
 
 
 def install_menu_photos(conn, seller_id: str, store: Restaurant, media_folder: Optional[Path]) -> int:
@@ -434,6 +445,7 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
         listed = _iso(new_from if item_id == store.new_item else start - dt.timedelta(days=1))
         _backdate_listing(conn, seller_id, item_id, listed)
     added["photos"] = install_menu_photos(conn, seller_id, store, media_folder)
+    install_logo(store, media_folder)
 
     rng = random.Random("restaurant-" + store.key)
     members = _members(store, rng)

@@ -35,7 +35,7 @@ from pydantic import BaseModel  # ships with fastapi; no separate lock entry nee
 
 from commerce.packages.contracts.errors import ContractError
 from commerce.packages.fl_client.lifecycle import FLClientConfig
-from commerce.services.merchant_api import (accounts_db, accounts_service, cart_db, chatbot, fulfillment, model_status,
+from commerce.services.merchant_api import (media, accounts_db, accounts_service, cart_db, chatbot, fulfillment, model_status,
                                             notifications, orders_db, orders_service, personalization, pos_db,
                                             routes_chat, routes_kiosk, routes_owner, routes_pos,
                                             routes_group, routes_shop, routes_sns, routes_store, sales, session, shop_db,
@@ -60,8 +60,9 @@ def _store_name(request: Request) -> dict:
     theme, kiosk on/off, service mode), for every screen that names the seller."""
     seller_id = request.path_params.get("seller_id", "")
     merchant = getattr(request.app.state, "merchant", None)
-    name, theme, kiosk, mode = None, "olive", False, "postpay"
+    name, theme, kiosk, mode, logo = None, "olive", False, "postpay", None
     if merchant is not None and seller_id == merchant.seller_id:
+        logo = _store_logo(merchant.merchant_db_path)
         conn = orders_db.connect(merchant.merchant_db_path, schemas=(accounts_db.ensure_schema, pos_db.ensure_schema))
         try:
             row = conn.execute("SELECT display_name FROM seller_accounts WHERE seller_id = ? ORDER BY rowid LIMIT 1",
@@ -72,7 +73,26 @@ def _store_name(request: Request) -> dict:
                 theme, kiosk, mode = cfg["theme"] or "olive", bool(cfg["kiosk_enabled"]), cfg["service_mode"] or "postpay"
         finally:
             conn.close()
-    return {"store_name": name or seller_id, "store_theme": theme, "kiosk_enabled": kiosk, "service_mode": mode}
+    return {"store_name": name or seller_id, "store_theme": theme, "kiosk_enabled": kiosk, "service_mode": mode, "store_logo": logo}
+
+
+_logo_cache: dict[Path, tuple[float, Optional[str]]] = {}
+
+
+def _store_logo(merchant_db_path: Path) -> Optional[str]:
+    """The store's logo mark (media/logo.svg, an SVG drawn in currentColor) as inline markup, or None.
+    Re-read only when the file changes so every page render does not hit the disk."""
+    path = media.media_dir(merchant_db_path) / "logo.svg"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    hit = _logo_cache.get(path)
+    if hit is None or hit[0] != mtime:
+        text = path.read_text(encoding="utf-8")
+        hit = (mtime, text if text.lstrip().startswith("<svg") and len(text) < 20000 else None)
+        _logo_cache[path] = hit
+    return hit[1]
 
 
 def _buyer_badges(request: Request) -> dict:

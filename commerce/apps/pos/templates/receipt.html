@@ -27,7 +27,7 @@
     <button type="button" class="key" id="preview">영수증 보기</button>
     {% if paid %}<button type="button" class="key danger" id="refund">결제 취소 (환불)</button>{% endif %}
     <div class="receipt receipt-inline" id="receipt-tpl">
-      <header><h1>{{ store_name }}</h1><p>{{ '결제 취소' if ticket.status == 'refunded' else ('주문 취소' if ticket.status == 'void' else '영수증') }}</p></header>
+      <header>{% if store_logo %}<span class="logo-mark rc-logo">{{ store_logo | safe }}</span>{% endif %}<h1>{{ store_name }}</h1><p>{{ '결제 취소' if ticket.status == 'refunded' else ('주문 취소' if ticket.status == 'void' else '영수증') }}</p></header>
       <dl class="rc-meta">
         <dt>영수증 번호</dt><dd>{{ ticket.receipt_no or '-' }}</dd>
         <dt>{{ ticket.label }}</dt><dd>{{ ticket.guests }}명</dd>

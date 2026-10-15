@@ -68,3 +68,7 @@
 .theme-swatch:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .theme-swatch b { font-size: 14px; }
 .theme-swatch span { font-size: 12px; color: var(--muted); display: block; }
+
+/* store logo marks: SVG drawn in currentColor, so they take the colour of wherever they sit */
+.logo-mark { display: inline-flex; flex: none; }
+.logo-mark svg { display: block; width: 1em; height: 1em; }

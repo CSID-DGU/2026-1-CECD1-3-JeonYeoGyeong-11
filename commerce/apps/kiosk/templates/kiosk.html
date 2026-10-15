@@ -23,7 +23,7 @@
           {% else %}
           <!-- start -->
           <section class="kv kv-start" id="v-start">
-            <div class="hero"><span class="eyebrow">{{ store_name }}</span><h1>주문은 여기서<br>바로 할 수 있어요</h1><p>화면을 눌러 시작하세요</p></div>
+            <div class="hero">{% if store_logo %}<span class="logo-mark hero-logo">{{ store_logo | safe }}</span>{% endif %}<span class="eyebrow">{{ store_name }}</span><h1>주문은 여기서<br>바로 할 수 있어요</h1><p>화면을 눌러 시작하세요</p></div>
             <div class="board" id="start-board"></div>
             <div><div class="tap">화면을 눌러 주문 시작</div><p class="tiny">카드·간편결제 전용 · 적립은 주문 끝에</p></div>
           </section>
@@ -38,7 +38,7 @@
           </section>
           <!-- menu -->
           <section class="kv kv-menu" id="v-menu" hidden>
-            <header class="k-top"><div><b>{{ store_name }}</b> <span class="k-kind" id="kind-label"></span></div><button type="button" data-go="restart">처음으로</button></header>
+            <header class="k-top"><div class="k-brand">{% if store_logo %}<span class="logo-mark">{{ store_logo | safe }}</span>{% endif %}<b>{{ store_name }}</b> <span class="k-kind" id="kind-label"></span></div><button type="button" data-go="restart">처음으로</button></header>
             <div class="k-body">
               <nav class="k-rail" id="k-rail">
                 <button type="button" class="active" data-section="">전체</button>

@@ -160,3 +160,7 @@
 .k-toast[hidden] { display: none; }
 .k-off { position: absolute; inset: 0; z-index: 10; background: #f6f7f9; display: grid; place-content: center; gap: 10px; text-align: center; padding: 30px; }
 .k-off h2 { margin: 0; font-size: 24px; } .k-off p { margin: 0; color: #6b7380; }
+
+.k-top .k-brand { display: flex; align-items: center; gap: 8px; }
+.k-top .logo-mark { font-size: 24px; color: #fff; }
+.kv-start .hero .hero-logo { font-size: 92px; color: rgba(255, 255, 255, .92); margin-bottom: 6px; }

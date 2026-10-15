@@ -2,7 +2,7 @@
 {% block content %}
 <div class="auth">
   <div class="auth-head">
-    <img src="/static/logo.svg" alt="">
+    {% if store_logo %}<span class="logo-mark big">{{ store_logo | safe }}</span>{% else %}<img src="/static/logo.svg" alt="">{% endif %}
     <h1 class="page-title">{{ store_name }}</h1>
     <p>사장님이나 직원 계정으로 들어오면 POS, 키오스크, 사장님 화면을 쓸 수 있어요.</p>
   </div>
