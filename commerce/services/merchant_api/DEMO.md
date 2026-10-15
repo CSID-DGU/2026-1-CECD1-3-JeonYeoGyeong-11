@@ -32,6 +32,8 @@ cloudflared tunnel --url http://127.0.0.1:8100                         # 찍히�
 
 터널은 이 PC가 켜져 있는 동안만 살고, 다시 켜면 주소가 바뀌며, 링크를 아는 사람은 누구나 들어온다(비밀번호가 공개돼 있으니 발표·회의 때만).
 
+학과 실습 서버에 상시로 올려 둔 판은 `server/run.sh`(가게 6곳 + 게이트웨이를 tmux 세션 `oioo`로)와 `server/update.sh`(노트북이 보낸 git bundle로 코드 갱신 → 패키지 → 재시작, `--fresh-data`면 데이터도 새로)로 돌린다. 저장소가 비공개라 서버는 GitLab에서 직접 받지 않고, 노트북에서 `git bundle create oioo.bundle commerce/a/rehearsal` → scp → `~/oioo/update.sh` 순으로 반영한다. 공개 주소는 서버 안의 cloudflared(tmux 창 `tunnel`)가 만든다.
+
 화면 4분할 시연(회의 결정): 한식당 POS(8101), 분식 키오스크(8103), 카페 키오스크(8104)를 각각 한 칸에, 넷째 칸에 `http://127.0.0.1:8101/seller/merchant-1/fl/round`(라운드 개념 화면)를 띄운다.
 
 | 가게 | POS | 사장님 화면 |

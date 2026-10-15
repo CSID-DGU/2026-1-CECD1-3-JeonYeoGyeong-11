@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Bring the school server up to date from a git bundle dropped at ~/oioo/oioo.bundle (the repo is
+# private, so the laptop ships the branch as a bundle instead of the server pulling from GitLab).
+# Laptop side: git bundle create oioo.bundle commerce/a/rehearsal, scp it to ~/oioo/, then run this.
+# Pulls the branch, installs any changed packages, keeps the data (orders/features) and restarts.
+# Pass --fresh-data to rebuild the six stores' demo data as well.
+set -euo pipefail
+ROOT=~/oioo
+export PATH="$HOME/.local/bin:$PATH" PYTHONUTF8=1 PYTHONIOENCODING=utf-8
+cd "$ROOT/app"
+git pull -q "$ROOT/oioo.bundle" commerce/a/rehearsal
+echo "code: $(git log --oneline -1)"
+uv pip install -q --index-strategy unsafe-best-match --python "$ROOT/venv/bin/python" -r commerce/requirements-lock.txt
+cp commerce/services/merchant_api/server/run.sh commerce/services/merchant_api/server/update.sh "$ROOT/" && chmod +x "$ROOT"/run.sh "$ROOT"/update.sh
+if [ "${1:-}" = "--fresh-data" ]; then
+  tmux kill-session -t oioo 2>/dev/null || true
+  sleep 1
+  for n in 1 2 3 4 5 6; do
+    rm -f commerce/deploy/var/merchant_$n/orders.sqlite* commerce/deploy/var/merchant_$n/features.sqlite* commerce/deploy/var/merchant_$n/media/menu-*.jpg
+  done
+  "$ROOT/venv/bin/python" -m commerce.services.merchant_api.restaurant_dataset --stores 6 --now today | tail -6
+fi
+exec "$ROOT/run.sh"
