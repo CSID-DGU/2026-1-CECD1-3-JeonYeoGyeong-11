@@ -23,7 +23,7 @@ import re
 from urllib.parse import parse_qs, urlencode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SELLER = re.compile(r"^/(?:pos|seller|kiosk|media)/merchant-(\d+)(?:/|$)")
+SELLER = re.compile(r"^/(?:pos|seller|kiosk|media|favicon)/merchant-(\d+)(?:[/.]|$)")
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
        "transfer-encoding", "upgrade", "host", "content-length"}
 STORES = ["오이네 한식당", "돌담 흑돼지", "한라 분식", "오름 카페 & 브런치", "바다향 중화요리", "그린볼 샐러드"]

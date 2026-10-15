@@ -70,6 +70,8 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(r.status, 200)
         self.assertTrue(data.startswith(f"{self.ports[2]} GET /pos/merchant-2/"), data)
         self.assertIn(f"host=127.0.0.1:{self.ports[2]}", data)
+        r, data = self._req("GET", "/favicon/merchant-2.svg")
+        self.assertTrue(data.startswith(f"{self.ports[2]} GET /favicon/merchant-2.svg"), data)
         for path in ("/seller/merchant-1/today", "/kiosk/merchant-1/api/orders", "/media/merchant-1/menu-x.jpg", "/static/pos.css"):
             r, data = self._req("GET", path)
             self.assertTrue(data.startswith(f"{self.ports[1]} GET {path}"), data)
