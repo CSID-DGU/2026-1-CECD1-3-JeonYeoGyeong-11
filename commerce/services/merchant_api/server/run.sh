@@ -11,10 +11,21 @@ set -a; . "$ROOT/env"; set +a
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 PY="$ROOT/venv/bin/python"
 
-tmux kill-session -t oioo 2>/dev/null || true
+# The tunnel window is left alone (restarting it would change the public address); stores and
+# gateway are replaced. A missing session (first start, after a reboot) is created tunnel first.
+TUNNEL="$HOME/bin/cloudflared tunnel --url http://127.0.0.1:8100 2>&1 | tee $ROOT/tunnel.log"
+if ! tmux has-session -t oioo 2>/dev/null; then
+  rm -f "$ROOT/tunnel.log"
+  tmux new-session -d -s oioo -n tunnel "$TUNNEL"
+fi
+for w in stores gateway; do tmux kill-window -t "oioo:$w" 2>/dev/null || true; done
 sleep 1
-tmux new-session -d -s oioo -n stores "cd $ROOT/app && $PY -m commerce.services.merchant_api.serve_demo --merchants 6 2>&1 | tee $ROOT/stores.log"
+tmux new-window -t oioo -n stores "cd $ROOT/app && $PY -m commerce.services.merchant_api.serve_demo --merchants 6 2>&1 | tee $ROOT/stores.log"
 tmux new-window -t oioo -n gateway "cd $ROOT/app && $PY -m commerce.services.merchant_api.gateway --port 8100 2>&1 | tee $ROOT/gateway.log"
+if ! tmux list-windows -t oioo -F '#W' | grep -qx tunnel; then
+  rm -f "$ROOT/tunnel.log"
+  tmux new-window -t oioo -n tunnel "$TUNNEL"
+fi
 
 for i in $(seq 1 60); do
   up=0
@@ -23,6 +34,12 @@ for i in $(seq 1 60); do
   done
   if [ "$up" -eq 6 ]; then
     echo "stores up (${i}x3s), gateway http://127.0.0.1:8100/"
+    for j in $(seq 1 15); do
+      url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$ROOT/tunnel.log" 2>/dev/null | head -1)
+      [ -n "$url" ] && break
+      sleep 2
+    done
+    echo "public address: ${url:-not up yet, see $ROOT/tunnel.log}"
     exit 0
   fi
   sleep 3
