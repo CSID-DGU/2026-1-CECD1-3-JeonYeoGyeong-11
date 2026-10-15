@@ -157,6 +157,7 @@ class PosServiceTest(unittest.TestCase):
         pos.add_line(self.conn, S, t, "m-kimchi", 2)
         pos.add_line(self.conn, S, t, "m-rice", 2)
         m = pos.attach_member(self.conn, S, t, "01055556666")
+        pos.set_consent(self.conn, S, t, True)
         v = pos.pay(self.conn, S, t, method="card", amount=10000, runtime=self.runtime)
         self.assertEqual((v["status"], v["due"]), ("open", 10000))
         with self.assertRaises(ContractError):
@@ -289,6 +290,7 @@ class PosScreensTest(unittest.TestCase):
         api = f"/pos/{S}/api/tickets/{ticket}"
         self.client.post(f"/seller/{S}/menu/m-rice/soldout", data={"sold_out": "1", "csrf_token": self._h()["X-CSRF-Token"]})
         self.client.post(api + "/member", json={"phone": "01099998888"}, headers=self._h())
+        self.client.post(api + "/consent", json={"agree": True}, headers=self._h())  # the model sees only members who agreed
         j = self.client.post(api + "/lines", json={"item_id": "m-kimchi"}, headers=self._h()).json()
         self.assertEqual([m["item_id"] for m in j["recommend"]["items"]], ["m-cola"])
         self.assertTrue(j["recommend"]["personal"])
@@ -384,10 +386,23 @@ class KioskTest(unittest.TestCase):
         self.assertEqual(j["recommend"]["cart_mode"], "together")
         j = self.client.post(f"/kiosk/{S}/api/orders/{order}/member", json={"phone": "01055556666"}, headers=h).json()
         self.assertTrue(j["member_new"])
+        self.assertFalse(j["consent"])  # joined for points; the model is not told about them yet
+        self.assertNotIn("ai", [t for t in ("ai",) if j["recommend"]["consent"]])
         j = self.client.post(f"/kiosk/{S}/api/orders/{order}/pay", json={"method": "card"}, headers=h).json()
         self.assertTrue(j["paid"])
         self.assertEqual(j["call_no"], 1)
         self.assertEqual(len(self.runtime.ingested_events), 1)  # the purchase reached B
+        self.assertTrue(next(iter(self.runtime.ingested_events.values()))["customer_id_local"].startswith("guest-"))
+        # the next visit: they agree, and from then on the sale carries their member id
+        order2 = self.client.post(f"/kiosk/{S}/api/orders", json={"kind": "takeout"}, headers=h).json()["order"]["ticket_id"]
+        self.client.post(f"/kiosk/{S}/api/orders/{order2}/lines", json={"item_id": "m-rice"}, headers=h)
+        j = self.client.post(f"/kiosk/{S}/api/orders/{order2}/member", json={"phone": "01055556666"}, headers=h).json()
+        self.assertFalse(j["consent"])
+        j = self.client.post(f"/kiosk/{S}/api/orders/{order2}/consent", json={"agree": True}, headers=h).json()
+        self.assertTrue(j["consent"] and j["recommend"]["consent"])
+        self.client.post(f"/kiosk/{S}/api/orders/{order2}/pay", json={"method": "card"}, headers=h)
+        ids = sorted(e["customer_id_local"] for e in self.runtime.ingested_events.values())
+        self.assertTrue(ids[0].startswith("guest-") and ids[1].startswith("m-"), ids)
         self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders/{order}/pay", json={"method": "cash"}, headers=h).status_code, 422)
         # the kiosk cookie reaches nothing of the POS
         self.assertEqual(self.client.get(f"/pos/{S}/").status_code, 303)
@@ -414,7 +429,7 @@ class KioskTest(unittest.TestCase):
         self.client.post(f"/seller/{S}/settings", data={"point_rate": "5", "open_hours": "", "service_mode": "prepay", "theme": "navy",
                                                        "csrf_token": session.csrf_token(self.client.cookies.get(session.seller_cookie(S)))})
         r = self.client.get(f"/kiosk/{S}/")
-        self.assertIn("키오스크가 꺼져 있어요", r.text)
+        self.assertIn("키오스크가 꺼져 있습니다", r.text)
         self.assertIn('data-theme="navy"', r.text)
         token = re.search(r'"csrf": "([^"]+)"', r.text).group(1)
         self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders", json={}, headers={"X-CSRF-Token": token}).status_code, 409)

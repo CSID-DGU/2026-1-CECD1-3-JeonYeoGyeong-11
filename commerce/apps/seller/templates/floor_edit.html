@@ -2,7 +2,7 @@
 {% block content %}
 <div class="page-head">
   <h1 class="page-title">테이블 배치</h1>
-  <p>가게 모양대로 테이블을 놓고 번호를 붙여요. 끌어서 옮기고, 오른쪽 아래 모서리를 끌면 크기가 바뀝니다. 저장하면 POS 첫 화면이 그대로 따라와요.</p>
+  <p>가게 모양대로 테이블을 놓고 번호를 붙입니다. 끌어서 옮기고, 오른쪽 아래 모서리를 끌면 크기가 바뀝니다. 저장하면 POS 첫 화면이 그대로 따라옵니다.</p>
 </div>
 
 <div class="fe-zones" id="fe-zones" role="tablist" aria-label="구역"></div>
@@ -63,7 +63,7 @@
     if (zone >= state.zones.length) zone = 0;
     selected = null;
   }
-  function setDirty(v) { dirty = v; $('fe-status').textContent = v ? '저장 안 된 변경이 있어요' : ''; $('fe-status').className = 'fe-status' + (v ? ' warn' : ''); }
+  function setDirty(v) { dirty = v; $('fe-status').textContent = v ? '저장 안 된 변경이 있습니다' : ''; $('fe-status').className = 'fe-status' + (v ? ' warn' : ''); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
   function inZone(z) { return state.items.filter(function (i) { return i.zone === state.zones[z]; }); }
   function byUid(u) { return state.items.find(function (i) { return i.uid === u; }); }
@@ -105,12 +105,12 @@
     var n = Object.keys(bad).length;
     $('fe-summary').innerHTML = esc(state.zones[zone]) + ' 테이블 ' + zt.length + '개 · ' + zt.reduce(function (s, i) { return s + i.seats; }, 0) + '석' +
       ' / 전체 ' + tables.length + '개 · ' + tables.reduce(function (s, i) { return s + i.seats; }, 0) + '석' +
-      (n ? ' · <b class="danger-text">겹친 자리가 있어요</b>' : '');
+      (n ? ' · <b class="danger-text">겹친 자리가 있습니다</b>' : '');
   }
   function renderProps() {
     var i = byUid(selected), box = $('fe-props');
     if (!i) {
-      box.innerHTML = '<h2 class="fe-h">선택한 것 없음</h2><p class="muted-note">배치도에서 테이블이나 시설을 누르면 여기서 이름(번호), 좌석, 모양, 크기를 바꿀 수 있어요.</p>' +
+      box.innerHTML = '<h2 class="fe-h">선택한 것 없음</h2><p class="muted-note">배치도에서 테이블이나 시설을 누르면 여기서 이름(번호), 좌석, 모양, 크기를 바꿀 수 있습니다.</p>' +
         '<ul class="plain-list small"><li>방향키: 한 칸씩 옮기기</li><li>Shift + 방향키: 크기 바꾸기</li><li>Delete: 지우기</li></ul>';
       return;
     }
@@ -129,7 +129,7 @@
       '<label class="field">구역<select id="p-zone">' + zoneOpts + '</select></label>' +
       '<div class="row gap-8"><button type="button" class="btn ghost sm" id="p-dup">복제</button>' +
       '<button type="button" class="btn ghost sm danger" id="p-del"' + (isBusy(i) ? ' disabled' : '') + '>지우기</button></div>' +
-      (isBusy(i) ? '<p class="muted-note">지금 이 테이블에 결제 전 주문이 있어서 지울 수 없어요. 옮기거나 이름을 바꾸는 건 돼요(주문은 그대로 따라가요).</p>' : '');
+      (isBusy(i) ? '<p class="muted-note">지금 이 테이블에 결제 전 주문이 있어서 지울 수 없습니다. 옮기거나 이름을 바꾸는 건 돼요(주문은 그대로 따라갑니다).</p>' : '');
     box.innerHTML = html;
     var on = function (id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); };
     on('p-name', 'input', function (e) { i.name = e.target.value.trim(); changed(false); });
@@ -144,7 +144,7 @@
     });
     on('p-dup', 'click', function () {
       var spot = findSpot(zone, i.w, i.h);
-      if (!spot) return say('이 구역에 빈 자리가 없어요.', true);
+      if (!spot) return say('이 구역에 빈 자리가 없습니다.', true);
       var c = Object.assign({}, i, {uid: ++uid, no: null, x: spot[0], y: spot[1], name: i.kind === 'table' ? nextName(i) : i.name});
       state.items.push(c); selected = c.uid; changed(true);
     });
@@ -172,13 +172,13 @@
   }
   function add(item) {
     var spot = findSpot(zone, item.w, item.h);
-    if (!spot) return say('이 구역에 그 크기로 놓을 빈 자리가 없어요. 크기를 줄이거나 다른 구역에 놓아 주세요.', true);
+    if (!spot) return say('이 구역에 그 크기로 놓을 빈 자리가 없습니다. 크기를 줄이거나 다른 구역에 놓아 주세요.', true);
     item = Object.assign({uid: ++uid, no: null, zone: state.zones[zone], x: spot[0], y: spot[1]}, item);
     if (item.kind === 'table') item.name = nextName(item);
     state.items.push(item); selected = item.uid; changed(true);
   }
   function remove(i) {
-    if (isBusy(i)) return say('결제 전 주문이 있는 테이블은 지울 수 없어요.', true);
+    if (isBusy(i)) return say('결제 전 주문이 있는 테이블은 지울 수 없습니다.', true);
     state.items = state.items.filter(function (o) { return o !== i; }); selected = null; changed(true);
   }
   $('fe-add-tables').innerHTML = TABLE_PRESETS.map(function (p, k) {
@@ -200,18 +200,18 @@
     if (b.dataset.z != null) { zone = +b.dataset.z; selected = null; render(); return; }
     var op = b.dataset.op, cur = state.zones[zone];
     if (op === 'add') {
-      if (state.zones.length >= 8) return say('구역은 8개까지예요.', true);
+      if (state.zones.length >= 8) return say('구역은 8개까지입니다.', true);
       var name = (prompt('새 구역 이름 (예: 룸, 테라스, 2층)') || '').trim().slice(0, 10);
-      if (!name) return; if (state.zones.indexOf(name) >= 0) return say('같은 이름의 구역이 있어요.', true);
+      if (!name) return; if (state.zones.indexOf(name) >= 0) return say('같은 이름의 구역이 있습니다.', true);
       state.zones.push(name); zone = state.zones.length - 1; selected = null; changed(true);
     } else if (op === 'rename') {
       var nn = (prompt('구역 이름', cur) || '').trim().slice(0, 10);
-      if (!nn || nn === cur) return; if (state.zones.indexOf(nn) >= 0) return say('같은 이름의 구역이 있어요.', true);
+      if (!nn || nn === cur) return; if (state.zones.indexOf(nn) >= 0) return say('같은 이름의 구역이 있습니다.', true);
       state.zones[zone] = nn; state.items.forEach(function (i) { if (i.zone === cur) i.zone = nn; }); changed(true);
     } else if (op === 'del') {
       var items = inZone(zone);
-      if (items.some(isBusy)) return say('결제 전 주문이 있는 테이블이 있어서 이 구역은 지울 수 없어요.', true);
-      if (items.length && !confirm("'" + cur + "' 구역과 안에 있는 " + items.length + '개를 지울까요?')) return;
+      if (items.some(isBusy)) return say('결제 전 주문이 있는 테이블이 있어서 이 구역은 지울 수 없습니다.', true);
+      if (items.length && !confirm("'" + cur + "' 구역과 안에 있는 " + items.length + '개를 지우시겠습니까?')) return;
       state.items = state.items.filter(function (i) { return i.zone !== cur; });
       state.zones.splice(zone, 1); zone = 0; selected = null; changed(true);
     }
@@ -219,7 +219,7 @@
 
   // --- numbering ---------------------------------------------------------------------
   $('fe-num-go').onclick = function () {
-    if (!confirm('모든 테이블 이름을 왼쪽 위부터 다시 붙일까요? (진행 중인 주문은 새 이름으로 따라가요)')) return;
+    if (!confirm('모든 테이블 이름을 왼쪽 위부터 다시 붙이시겠습니까? (진행 중인 주문은 새 이름으로 따라갑니다)')) return;
     var mode = $('fe-num-mode').value, bar = $('fe-num-bar').checked, room = $('fe-num-room').checked, seq = 1;
     var counters = {bar: 1, floor: 1};
     state.zones.forEach(function (z, k) {
@@ -232,7 +232,7 @@
           i.name = mode === 'seq' ? String(seq++) : mode === 'letter' ? String.fromCharCode(65 + k) + n++ : String((k + 1) * 100 + n++);
         });
     });
-    changed(true); say('번호를 다시 붙였어요. 저장해야 POS에 반영돼요.');
+    changed(true); say('번호를 다시 붙였습니다. 저장해야 POS에 반영됩니다.');
   };
 
   // --- dragging ---------------------------------------------------------------------
@@ -281,11 +281,11 @@
         $('fe-save').disabled = false;
         if (j.error) return say(j.error, true);
         var keepZone = state.zones[zone]; PLAN = j.plan; load(j.plan); zone = Math.max(0, state.zones.indexOf(keepZone));
-        setDirty(false); render(); say('저장했어요. POS에 바로 반영돼요.');
+        setDirty(false); render(); say('저장했습니다. POS에 바로 반영됩니다.');
       })
-      .catch(function () { $('fe-save').disabled = false; say('저장하지 못했어요. 다시 로그인해 주세요.', true); });
+      .catch(function () { $('fe-save').disabled = false; say('저장하지 못했습니다. 다시 로그인해 주세요.', true); });
   };
-  $('fe-reset').onclick = function () { if (!dirty || confirm('저장 안 한 변경을 버릴까요?')) { load(PLAN); setDirty(false); render(); } };
+  $('fe-reset').onclick = function () { if (!dirty || confirm('저장 안 한 변경을 버리시겠습니까?')) { load(PLAN); setDirty(false); render(); } };
   window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   load(PLAN); render();

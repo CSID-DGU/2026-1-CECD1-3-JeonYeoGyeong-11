@@ -77,7 +77,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
         try:
             return fn()
         except ContractError as exc:
-            return JSONResponse({"error": ERRORS.get(exc.field_path, "처리하지 못했어요 (%s)" % exc.code), "code": exc.code},
+            return JSONResponse({"error": ERRORS.get(exc.field_path, "처리하지 못했습니다 (%s)" % exc.code), "code": exc.code},
                                 status_code=409 if exc.code in ("ILLEGAL_STATE_TRANSITION", "DUPLICATE_EVENT") else 422)
 
     # --- the screen ---------------------------------------------------------------------
@@ -147,8 +147,15 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
                      who=Depends(require_api)):
         if payload.get("phone"):
             return mutate(seller_id, ticket_id, request, conn, lambda: pos.attach_member(conn, seller_id, ticket_id, payload["phone"]),
-                          lambda m: {"member_new": m["visits"] == 0})
+                          lambda m: {"member_new": m["visits"] == 0, "consent": bool(m["learning_consent"])})
         return mutate(seller_id, ticket_id, request, conn, lambda: pos.detach_member(conn, seller_id, ticket_id))
+
+    @app.post("/kiosk/{seller_id}/api/orders/{ticket_id}/consent")
+    def kiosk_consent(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(default={}), conn=Depends(d.get_conn),
+                      device=Depends(require_api)):
+        own_order(conn, seller_id, ticket_id)
+        return mutate(seller_id, ticket_id, request, conn, lambda: pos.set_consent(conn, seller_id, ticket_id, bool(payload.get("agree"))),
+                      lambda m: {"consent": m["consent"]})
 
     @app.post("/kiosk/{seller_id}/api/orders/{ticket_id}/pay")
     def kiosk_pay(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),

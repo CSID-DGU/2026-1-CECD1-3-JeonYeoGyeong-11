@@ -19,7 +19,7 @@
       <form method="post" action="{{ base }}/accept{{ q }}"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
         <input type="hidden" name="expected_status_version" value="{{ order.status_version }}">
         <button class="btn primary sm" type="submit">주문 수락</button></form>
-      {% else %}<p class="ostep-note">수락했어요</p>{% endif %}
+      {% else %}<p class="ostep-note">수락했습니다</p>{% endif %}
     </div>
   </li>
 
@@ -27,7 +27,7 @@
     <span class="ostep-dot" aria-hidden="true"></span>
     <div class="ostep-body">
       {% if delivery %}
-      <p class="ostep-title">발송 정보 <span class="field-hint">택배사·송장번호를 저장하면 구매자에게 알림이 가요</span></p>
+      <p class="ostep-title">발송 정보 <span class="field-hint">택배사·송장번호를 저장하면 구매자에게 알림이 갑니다</span></p>
       {% if st == 'accepted' %}
       <form class="ship-form" method="post" action="{{ base }}/tracking"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
         <input type="hidden" name="back" value="{{ back }}">
@@ -39,8 +39,8 @@
         <button class="btn {{ 'secondary' if f.tracking_no else 'primary' }} sm" type="submit">{{ '송장 수정' if f.tracking_no else '송장 저장·알림' }}</button>
       </form>
       {% elif f.tracking_no or f.courier %}<p class="ostep-note">{{ f.courier or '택배' }} <span class="mono">{{ f.tracking_no or '' }}</span></p>
-      {% elif st == 'completed' %}<p class="ostep-note">송장 없이 완료됐어요</p>
-      {% else %}<p class="ostep-note">수락하면 입력할 수 있어요</p>{% endif %}
+      {% elif st == 'completed' %}<p class="ostep-note">송장 없이 완료됐습니다</p>
+      {% else %}<p class="ostep-note">수락하면 입력할 수 있습니다</p>{% endif %}
       {% else %}
       <p class="ostep-title">픽업 준비 <span class="field-hint">{{ f.pickup_slot if f else '매장 픽업' }}</span></p>
       {% if st == 'accepted' and f and not f.ready_at %}
@@ -49,7 +49,7 @@
         <button class="btn primary sm" type="submit">픽업 준비 완료 알림 보내기</button></form>
       {% elif f and f.ready_at %}<p class="ostep-note">준비 완료 알림 보냄 · {{ f.ready_at[5:16] | replace('T', ' ') }}</p>
       {% elif st == 'accepted' %}<p class="ostep-note">수령 정보 없는 주문: 쪽지로 픽업 시간을 알려 주세요</p>
-      {% else %}<p class="ostep-note">{{ '픽업 완료' if st == 'completed' else '수락하면 알림을 보낼 수 있어요' }}</p>{% endif %}
+      {% else %}<p class="ostep-note">{{ '픽업 완료' if st == 'completed' else '수락하면 알림을 보낼 수 있습니다' }}</p>{% endif %}
       {% endif %}
     </div>
   </li>
@@ -62,14 +62,14 @@
       <form method="post" action="{{ base }}/complete{{ q }}"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
         <input type="hidden" name="expected_status_version" value="{{ order.status_version }}">
         <button class="btn {{ 'primary' if (delivery and f.tracking_no) or (not delivery and (not f or f.ready_at)) else 'secondary' }} sm" type="submit">{{ '전달 완료 처리' if delivery else '픽업 완료 처리' }}</button></form>
-      {% if delivery and not f.tracking_no %}<p class="ostep-note">송장 없이도 완료할 수 있어요</p>{% endif %}
+      {% if delivery and not f.tracking_no %}<p class="ostep-note">송장 없이도 완료할 수 있습니다</p>{% endif %}
       {% elif st == 'completed' %}<p class="ostep-note">{{ order.completed_at[5:16] | replace('T', ' ') if order.completed_at else '완료' }}</p>
-      {% else %}<p class="ostep-note">수락한 뒤에 할 수 있어요</p>{% endif %}
+      {% else %}<p class="ostep-note">수락한 뒤에 할 수 있습니다</p>{% endif %}
     </div>
   </li>
 </ol>
 {% if st in ('requested', 'accepted') %}
-<form class="cancel-form" method="post" action="{{ base }}/cancel{{ q }}" onsubmit="return confirm('이 주문을 취소할까요? 구매자에게 알림이 가요.');"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<form class="cancel-form" method="post" action="{{ base }}/cancel{{ q }}" onsubmit="return confirm('이 주문을 취소하시겠습니까? 구매자에게 알림이 갑니다.');"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
   <input type="hidden" name="expected_status_version" value="{{ order.status_version }}">
   <button class="btn-link danger" type="submit">주문 취소</button></form>
 {% endif %}

@@ -4,7 +4,7 @@
   <div class="auth-head">
     {% if store_logo %}<span class="logo-mark big">{{ store_logo | safe }}</span>{% else %}<img src="/static/logo.svg" alt="">{% endif %}
     <h1 class="page-title">{{ store_name }}</h1>
-    <p>사장님이나 직원 계정으로 들어오면 POS, 키오스크, 사장님 화면을 쓸 수 있어요.</p>
+    <p>사장님이나 직원 계정으로 들어오면 POS, 키오스크, 사장님 화면을 쓸 수 있습니다.</p>
   </div>
   <div class="card">
     <form class="form" method="post" action="/seller/{{ seller_id }}/login"><input type="hidden" name="next" value="{{ next or '' }}">

@@ -20,7 +20,7 @@
       body: method === 'GET' ? undefined : JSON.stringify(body || {})})
       .then(function (r) { return r.json(); })
       .then(function (j) { busy = false; if (j.error) { toast(j.error, true); return null; } if (j.order) { order = j.order; rec = j.recommend; } return j; })
-      .catch(function () { busy = false; toast('연결이 끊겼어요. 직원을 불러 주세요.', true); return null; });
+      .catch(function () { busy = false; toast('연결이 끊겼습니다. 직원을 불러 주세요.', true); return null; });
   }
   function show(name) {
     view = name;
@@ -78,7 +78,7 @@
     body.querySelectorAll('[data-memo]').forEach(function (b) { b.onclick = function () { sheetMemo = b.dataset.memo; body.querySelectorAll('[data-memo]').forEach(function (x) { x.classList.toggle('active', x === b); }); }; });
     $('sheet-close').onclick = function () { $('sheet-item').hidden = true; };
     $('sheet-add').onclick = function () {
-      api('/' + order.ticket_id + '/lines', {item_id: id, quantity: sheetQty, memo: sheetMemo}).then(function (j) { if (j) { $('sheet-item').hidden = true; render(); toast(m.title + ' ' + sheetQty + '개를 담았어요'); } });
+      api('/' + order.ticket_id + '/lines', {item_id: id, quantity: sheetQty, memo: sheetMemo}).then(function (j) { if (j) { $('sheet-item').hidden = true; render(); toast(m.title + ' ' + sheetQty + '개를 담았습니다'); } });
     };
     $('sheet-item').hidden = false;
   }
@@ -95,7 +95,7 @@
   }
   function renderRec() {
     var box = $('k-rec'); if (!rec) { box.hidden = true; return; }
-    var list = rec.cart || [], title = rec.cart_mode === 'together' ? '같이 주문 많이 해요' : '지금 많이 찾는 메뉴', sub = rec.cart_mode === 'together' ? '담은 메뉴와 함께 나간 조합' : '최근 30일 판매 순';
+    var list = rec.cart || [], title = rec.cart_mode === 'together' ? '같이 주문 많이 합니다' : '지금 많이 찾는 메뉴', sub = rec.cart_mode === 'together' ? '담은 메뉴와 함께 나간 조합' : '최근 30일 판매 순';
     if (!list.length) { box.hidden = true; return; }
     box.hidden = false;
     box.innerHTML = '<div class="k-rec-h"><b>' + title + '</b><span>' + sub + '</span></div><div class="k-rec-row">' + list.slice(0, 4).map(function (m) {
@@ -135,7 +135,7 @@
   function pointsView() {  // a fresh entry: keypad up, nothing attached yet
     digits = '010'; showPhone();
     $('v-points').classList.remove('found'); $('k-member-box').innerHTML = '';
-    $('k-points-q').textContent = '포인트 적립할까요?';
+    $('k-points-q').textContent = '포인트 적립하시겠습니까?';
     $('k-points-ok').textContent = '적립하고 결제';
     $('k-points-ok').onclick = attach;
   }
@@ -143,17 +143,29 @@
     if (digits.length < 10) { toast('번호를 끝까지 눌러 주세요'); return; }
     api('/' + order.ticket_id + '/member', {phone: digits}).then(function (j) {
       if (!j) return;
-      var m = order.member, picks = (rec && rec.items) || [], fresh = !!j.member_new;
+      var fresh = !!j.member_new;
       $('v-points').classList.add('found');  // the keypad goes away and the picks take its place, so the view stays inside the screen
-      $('k-points-q').textContent = fresh ? '처음 오셨네요' : '다시 오셨네요';
-      $('k-member-box').innerHTML = '<div class="k-found"><span>****-' + digits.slice(-4) + (fresh ? ' · 회원이 됐어요' : ' · 지난 방문 ' + m.visits + '번') + '</span><span>' + (m.points || 0).toLocaleString('ko-KR') + 'P</span></div>' +
-        (picks.length ? '<div class="k-ai"><h3>이것도 어때요?</h3><p>' + (fresh ? '처음이라 이 가게에서 많이 나가는 메뉴부터예요. 다음에 오면 취향대로 바뀌어요.' : '지난 주문을 보고 고른 메뉴예요. 누르면 담겨요.') + '</p><div class="k-rec-row">' + picks.slice(0, 4).map(function (p) {
-          return '<button type="button" class="k-rec-item" data-add="' + p.item_id + '">' + img(p.photo) + '<span><span class="n">' + esc(p.title) + '</span><span class="p">' + won(p.price) + '</span>' + (!fresh && p.pop_rank > 5 ? '<span class="m">단골 취향으로 골랐어요</span>' : '') + '</span></button>';
-        }).join('') + '</div></div>' : '');
-      $('k-member-box').querySelectorAll('[data-add]').forEach(function (b) { b.onclick = function () { api('/' + order.ticket_id + '/lines', {item_id: b.dataset.add}).then(function (r) { if (r) { render(); toast('담았어요 · ' + won(order.total)); } }); }; });
+      $('k-points-q').textContent = fresh ? '처음 오셨습니다' : '다시 오셨습니다';
+      memberView(fresh, j.consent);
       $('k-points-ok').textContent = '결제하러 가기';
       $('k-points-ok').onclick = function () { show('pay'); payView(); };
     });
+  }
+  function memberView(fresh, consent) {
+    var m = order.member, picks = (rec && rec.items) || [];
+    var head = '<div class="k-found"><span>****-' + digits.slice(-4) + (fresh ? ' · 회원 등록' : ' · 지난 방문 ' + m.visits + '번') + '</span><span>' + (m.points || 0).toLocaleString('ko-KR') + 'P</span></div>';
+    if (!consent) {  // asked once: nothing of this customer reaches the model before a yes
+      $('k-member-box').innerHTML = head + '<div class="k-consent"><h3>맞춤 추천을 받으시겠습니까?</h3><p>동의하면 이 가게에서 주문한 내역으로 추천 모델이 배웁니다. 기록은 가게 안에만 있고 전화번호는 저장하지 않습니다. 동의하지 않아도 적립은 됩니다.</p>' +
+        '<div class="k-consent-btns"><button type="button" class="kbtn light" id="consent-no">적립만</button><button type="button" class="kbtn" id="consent-yes">동의</button></div></div>';
+      $('consent-yes').onclick = function () { api('/' + order.ticket_id + '/consent', {agree: true}).then(function (r) { if (r) memberView(fresh, true); }); };
+      $('consent-no').onclick = function () { api('/' + order.ticket_id + '/consent', {agree: false}).then(function (r) { if (r) { $('k-member-box').innerHTML = head + '<p class="k-note">적립만 합니다. 주문 내역은 학습에 쓰지 않습니다.</p>'; } }); };
+      return;
+    }
+    $('k-member-box').innerHTML = head +
+      (picks.length ? '<div class="k-ai"><h3>이것도 어떠세요?</h3><p>' + (fresh ? '처음이라 이 가게에서 많이 나가는 메뉴부터입니다. 다음부터 취향대로 바뀝니다.' : '지난 주문으로 고른 메뉴. 누르면 담깁니다.') + '</p><div class="k-rec-row">' + picks.slice(0, 4).map(function (p) {
+        return '<button type="button" class="k-rec-item" data-add="' + p.item_id + '">' + img(p.photo) + '<span><span class="n">' + esc(p.title) + '</span><span class="p">' + won(p.price) + '</span>' + (!fresh && p.pop_rank > 5 ? '<span class="m">단골 취향</span>' : '') + '</span></button>';
+      }).join('') + '</div></div>' : '');
+    $('k-member-box').querySelectorAll('[data-add]').forEach(function (b) { b.onclick = function () { api('/' + order.ticket_id + '/lines', {item_id: b.dataset.add}).then(function (r) { if (r) { render(); toast('담았습니다 · ' + won(order.total)); } }); }; });
   }
   pointsView();
   $('k-points-skip').onclick = function () { show('pay'); payView(); };
@@ -170,7 +182,7 @@
       $('pay-msg').textContent = method === 'easy' ? '아래 리더기에 휴대폰을 대 주세요' : '아래 리더기에 카드를 꽂아 주세요';
       var p = dev ? dev.cardPay({method: method, fail: fail}) : Promise.resolve({});
       p.then(function () {
-        $('pay-msg').textContent = '승인됐어요';
+        $('pay-msg').textContent = '승인됐습니다';
         return api('/' + order.ticket_id + '/pay', {method: method}).then(function (j) {
           if (!j || !j.paid) { payView(); return; }
           done(j.call_no);
@@ -190,7 +202,7 @@
         '<dl class="rc-sum"><dt>합계</dt><dd>' + won(order.total) + '</dd></dl></div>', {height: Math.min(170, 90 + ls.length * 12)});
     }
     var left = 10; clearInterval(countTimer);
-    countTimer = setInterval(function () { left -= 1; $('done-count').textContent = left + '초 뒤 처음 화면으로 돌아가요'; if (left <= 0) { clearInterval(countTimer); order = null; restart(); } }, 1000);
+    countTimer = setInterval(function () { left -= 1; $('done-count').textContent = left + '초 뒤 처음 화면으로 돌아갑니다'; if (left <= 0) { clearInterval(countTimer); order = null; restart(); } }, 1000);
   }
 
   // ── idle: walk away and the order is dropped ────────────────────────────────
@@ -199,11 +211,11 @@
   setInterval(function () {
     if (view === 'start' || view === 'done' || !$('k-idle').hidden) return;
     if (Date.now() - lastTouch > 60000) {
-      $('k-idle').hidden = false; var left = 15; $('idle-count').textContent = left + '초 뒤 처음 화면으로 돌아가요';
+      $('k-idle').hidden = false; var left = 15; $('idle-count').textContent = left + '초 뒤 처음 화면으로 돌아갑니다';
       clearInterval(idleTimer);
-      idleTimer = setInterval(function () { left -= 1; $('idle-count').textContent = left + '초 뒤 처음 화면으로 돌아가요'; if (left <= 0) { clearInterval(idleTimer); $('k-idle').hidden = true; restart(); } }, 1000);
+      idleTimer = setInterval(function () { left -= 1; $('idle-count').textContent = left + '초 뒤 처음 화면으로 돌아갑니다'; if (left <= 0) { clearInterval(idleTimer); $('k-idle').hidden = true; restart(); } }, 1000);
     }
   }, 5000);
-  if (dev) dev.onReaderTap = function () { if (view !== 'pay') toast('주문을 담고 결제 단계에서 카드를 꽂아요'); };
+  if (dev) dev.onReaderTap = function () { if (view !== 'pay') toast('주문을 담고 결제 단계에서 카드를 꽂습니다'); };
   show('start');
 })();

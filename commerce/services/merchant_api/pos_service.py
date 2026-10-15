@@ -344,7 +344,20 @@ def member(conn, seller_id: str, member_id: str) -> Optional[dict[str, Any]]:
     m = row(conn, "SELECT * FROM pos_members WHERE seller_id = ? AND member_id = ?", (seller_id, member_id))
     if m:
         m["label"] = "****-" + m["last4"]
+        m["consent"] = bool(m["learning_consent"])
     return m
+
+
+def set_consent(conn, seller_id: str, ticket_id: str, agree: bool, at: Optional[str] = None) -> dict[str, Any]:
+    """The member on this check says whether their purchases may train the recommendation model.
+    Points work either way; without a yes the sale reaches B as an anonymous guest."""
+    t = _open(conn, seller_id, ticket_id)
+    if not t["member_id"]:
+        raise ContractError("ILLEGAL_STATE_TRANSITION", "/member")
+    with conn:
+        conn.execute("UPDATE pos_members SET learning_consent = ?, consent_at = ? WHERE seller_id = ? AND member_id = ?",
+                     (1 if agree else 0, at or _now(), seller_id, t["member_id"]))
+    return member(conn, seller_id, t["member_id"])
 
 
 # --- money ------------------------------------------------------------------------------
@@ -462,7 +475,8 @@ def _settle(conn, seller_id: str, ticket_id: str, paid_at: str, runtime, backdat
             merged[it["item_id_local"]]["quantity"] += it["quantity"]
         else:
             merged[it["item_id_local"]] = dict(it)
-    customer = v["member_id"] or ("guest-" + ticket_id[:16])
+    # only a member who agreed is a known customer to the model; everyone else is a one-off guest
+    customer = v["member_id"] if v["member"] and v["member"]["consent"] else ("guest-" + ticket_id[:16])
     key = "pos-" + ticket_id
     order = orders_service.place_order(conn, seller_id=seller_id, customer_id_local=customer, idempotency_key=key,
                                        items=list(merged.values()), currency="KRW", order_id=_id(seller_id, key))
@@ -633,6 +647,7 @@ def members_overview(conn, seller_id: str) -> list[dict[str, Any]]:
     for m in out:
         m["label"] = "****-" + m["last4"]
         m["spend"] = spend.get(m["member_id"], 0)
+        m["consent"] = bool(m["learning_consent"])
     return out
 
 

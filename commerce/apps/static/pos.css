@@ -281,3 +281,4 @@
 
 .pos-top .pos-brand .logo-mark { font-size: 22px; color: #fff; }
 .receipt header .rc-logo { font-size: 30px; color: #111; margin: 0 auto 4px; }
+.member-bar .mb-consent { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: var(--brand-700); color: #fff; }

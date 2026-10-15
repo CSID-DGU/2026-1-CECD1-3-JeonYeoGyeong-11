@@ -126,6 +126,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     # What the store's PC learned from that day's records once the day was closed (the
     # closing is the store's end of a learning day).
     _add_column(conn, "pos_closings", "learning_json", "TEXT")
+    # a member joins for points; their purchases feed the recommendation model only after they said yes
+    _add_column(conn, "pos_members", "learning_consent", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "pos_members", "consent_at", "TEXT")
 
 
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:

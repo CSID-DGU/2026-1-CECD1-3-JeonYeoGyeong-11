@@ -182,8 +182,12 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
         m = pos.member(conn, seller_id, member_id)
         if m is None:
             raise ContractError("NOT_FOUND", "/member_id")
-        rec = orders_service.get_recommendations_for_display(conn, seller_id=seller_id, customer_id_local=member_id, top_n=5,
-                                                            runtime=request.app.state.merchant.runtime)
+        if m["consent"]:
+            rec = orders_service.get_recommendations_for_display(conn, seller_id=seller_id, customer_id_local=member_id, top_n=5,
+                                                                runtime=request.app.state.merchant.runtime)
+            rec_label = orders_service.recommendation_label(rec)
+        else:  # nothing of this member goes to the model, so there is nothing to predict from
+            rec, rec_label = {"items": [], "model_version": None}, "학습 미동의 · 추천 없음"
         catalog = {i["item_id_local"]: i for i in orders_service.list_catalog_for_display(conn, seller_id=seller_id)}
         ranks = pos.popularity(conn, seller_id)
         photos = shop_db.photos(conn, seller_id)
@@ -196,7 +200,7 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
         return T.TemplateResponse(request, "guest.html", {
             "seller_id": seller_id, "active_tab": "guests", "staff": staff, "member": m,
             "history": pos.member_history(conn, seller_id, member_id), "favourites": pos.favourite_items(conn, seller_id, member_id),
-            "rec": picks, "rec_label": orders_service.recommendation_label(rec), "rec_model": rec.get("model_version"),
+            "rec": picks, "rec_label": rec_label, "rec_model": rec.get("model_version"),
             "menu_count": len([i for i in catalog.values() if i["listing_status"] == "active"]),
             "differs": sum(1 for p in picks if (p["pop_rank"] or 99) > 5), "new_picks": sum(1 for p in picks if p["first_time"])})
 

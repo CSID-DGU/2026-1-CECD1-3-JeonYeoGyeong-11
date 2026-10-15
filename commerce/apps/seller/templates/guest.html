@@ -3,7 +3,7 @@
 <a class="link" href="/seller/{{ seller_id }}/guests">← 손님</a>
 <div class="page-head mt-12">
   <h1 class="page-title mono">{{ member.label }}</h1>
-  <p>방문 {{ member.visits }}회 · 처음 {{ member.joined_at | kst('%Y-%m-%d') }} · 최근 {{ member.last_visit_at | kst('%Y-%m-%d') or '-' }} · 포인트 {{ "{:,}".format(member.points) }}P</p>
+  <p>방문 {{ member.visits }}회 · 처음 {{ member.joined_at | kst('%Y-%m-%d') }} · 최근 {{ member.last_visit_at | kst('%Y-%m-%d') or '-' }} · 포인트 {{ "{:,}".format(member.points) }}P · <span class="badge {{ 'solid' if member.consent else 'muted' }}">{{ '학습 동의' if member.consent else '학습 미동의' }}</span></p>
 </div>
 
 <div class="grid cols-2">
@@ -11,7 +11,7 @@
     <div class="row between"><h2 class="section-title flush">다음에 시킬 것 같은 메뉴</h2>
       <span class="badge {{ 'solid' if not rec_label else 'muted' }}">{{ '모델 예측' if not rec_label else rec_label }}</span></div>
     {% if rec and not rec_label %}
-    <p class="muted-note">{{ menu_count }}개 메뉴 중 모델이 고른 {{ rec | length }}개예요. {% if differs %}그중 {{ differs }}개는 인기순이라면 상위 5개에 없는 메뉴고{% else %}이번엔 인기순과 겹치는 편이고{% endif %}{% if new_picks %}, {{ new_picks }}개는 이 손님이 아직 안 시켜 본 메뉴예요.{% else %} 모두 시켜 본 적 있는 메뉴예요.{% endif %}</p>
+    <p class="muted-note">{{ menu_count }}개 메뉴 중 모델이 고른 {{ rec | length }}개입니다. {% if differs %}그중 {{ differs }}개는 인기순이라면 상위 5개에 없는 메뉴고{% else %}이번엔 인기순과 겹치는 편이고{% endif %}{% if new_picks %}, {{ new_picks }}개는 이 손님이 아직 안 시켜 본 메뉴입니다.{% else %} 모두 시켜 본 적 있는 메뉴입니다.{% endif %}</p>
     {% endif %}
     <ol class="rec-cards">
       {% for i in rec %}
@@ -23,15 +23,15 @@
           {% if i.first_time %}<span class="mark new">처음 권하는 메뉴</span>{% endif %}
         </div>
       </li>
-      {% else %}<li class="muted-note">아직 추천할 수 없어요.</li>{% endfor %}
+      {% else %}<li class="muted-note">아직 추천할 수 없습니다.</li>{% endfor %}
     </ol>
-    <p class="muted-note">이 손님이 다시 오면 POS와 키오스크에 같은 추천이 떠요.{% if not rec_label and rec_model %} 모델 <span class="mono">{{ rec_model }}</span>{% endif %}</p>
+    <p class="muted-note">이 손님이 다시 오면 POS와 키오스크에 같은 추천이 뜹니다.{% if not rec_label and rec_model %} 모델 <span class="mono">{{ rec_model }}</span>{% endif %}</p>
   </div>
   <div class="card stack">
     <h2 class="section-title flush">자주 시킨 메뉴</h2>
     {% for title, n in favourites %}<div class="pair-row"><span class="grow">{{ title }}</span><span class="muted-note">{{ n }}개</span></div>
-    {% else %}<p class="muted-note">아직 기록이 없어요.</p>{% endfor %}
-    <p class="muted-note">주문 기록에서 센 숫자예요. 위 칸은 모델의 예측이고, 이 칸은 사실입니다.</p>
+    {% else %}<p class="muted-note">아직 기록이 없습니다.</p>{% endfor %}
+    <p class="muted-note">주문 기록에서 센 숫자입니다. 위 칸은 모델의 예측이고, 이 칸은 사실입니다.</p>
   </div>
 </div>
 
@@ -46,7 +46,7 @@
         <td>{% for l in t.lines if not l.voided_at %}{{ l.title }}{{ '×' ~ l.quantity if l.quantity > 1 }}{{ ', ' if not loop.last }}{% endfor %}</td>
         <td class="num"><a class="link" href="/pos/{{ seller_id }}/receipts/{{ t.ticket_id }}">{{ "{:,}".format(t.total) }}원</a></td>
         <td class="num">+{{ t.points_earned }}P</td></tr>
-      {% else %}<tr><td colspan="5"><div class="empty">기록이 없어요.</div></td></tr>{% endfor %}
+      {% else %}<tr><td colspan="5"><div class="empty">기록이 없습니다.</div></td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

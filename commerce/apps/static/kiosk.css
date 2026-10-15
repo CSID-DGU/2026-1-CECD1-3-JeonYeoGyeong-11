@@ -164,3 +164,9 @@
 .k-top .k-brand { display: flex; align-items: center; gap: 8px; }
 .k-top .logo-mark { font-size: 24px; color: #fff; }
 .kv-start .hero .hero-logo { font-size: 92px; color: rgba(255, 255, 255, .92); margin-bottom: 6px; }
+.k-card[hidden] { display: none; }  /* the category rail hides cards; the grid display must not win */
+
+.kv-points .k-consent { margin: 10px 26px 0; padding: 14px; border-radius: 12px; background: #fff; border: 1.5px solid #e2e6ec; display: grid; gap: 8px; }
+.kv-points .k-consent h3 { margin: 0; font-size: 17px; } .kv-points .k-consent p { margin: 0; font-size: 13.5px; color: #4b5563; }
+.kv-points .k-consent-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.kv-points .k-note { margin: 10px 26px 0; font-size: 13.5px; color: #6b7380; }

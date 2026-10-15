@@ -46,7 +46,7 @@
       <div class="fp-item fp-fixture fx-{{ i.shape }}" style="{{ pos_style }}" aria-hidden="true"><span>{{ fixture_icon(i.shape) }} {{ i.name }}</span></div>
       {% endif %}
       {% endfor %}
-      {% if not z.tables %}<p class="fp-empty">이 구역에는 테이블이 없어요.</p>{% endif %}
+      {% if not z.tables %}<p class="fp-empty">이 구역에는 테이블이 없습니다.</p>{% endif %}
     </div>
     {% endfor %}
   </section>
@@ -66,15 +66,15 @@
         <span class="row between"><span class="muted">{{ '결제 대기' if v.lines else '' }}</span><b class="won">{{ "{:,}".format(v.total) }}원</b></span>
       </a>
       {% else %}
-      <p class="muted" style="font-size:13px;margin:4px 2px">진행 중인 카운터 주문이 없어요.</p>
+      <p class="muted" style="font-size:13px;margin:4px 2px">진행 중인 카운터 주문이 없습니다.</p>
       {% endfor %}
     </div>
     <div class="pos-tip">
       <b>사용법</b>
       {% if cfg.service_mode == 'prepay' %}
-      <span>카운터에서 메뉴를 담고 결제하면 주문이 주방으로 넘어가고 호출 번호가 붙어요. 키오스크 주문도 같은 목록에 보여요.</span>
+      <span>카운터에서 메뉴를 담고 결제하면 주문이 주방으로 넘어가고 호출 번호가 붙습니다. 키오스크 주문도 같은 목록에 보입니다.</span>
       {% else %}
-      <span>테이블을 누르면 주문 화면이 열려요. 메뉴를 담고 주방 전송, 식사가 끝나면 결제. 적립 번호를 넣으면 그 손님에게 맞춘 추천이 떠요.</span>
+      <span>테이블을 누르면 주문 화면이 열립니다. 메뉴를 담고 주방 전송, 식사가 끝나면 결제. 적립 번호를 넣으면 그 손님에게 맞춘 추천이 뜹니다.</span>
       {% endif %}
     </div>
   </aside>

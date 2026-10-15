@@ -4,7 +4,9 @@ serve_demo starts one uvicorn per store on 8101..810N. Sharing that outside this
 addresses (or six tunnels). This gateway listens on one port and forwards each request to the store
 named in its path: /pos/merchant-3/... and /seller/merchant-3/..., /kiosk/merchant-3/... and
 /media/merchant-3/... go to 8103. Paths without a seller id (/static/..., /favicon.ico) go to the
-first store; they are the same files everywhere. "/" is a plain index of the stores.
+first store; they are the same files everywhere. "/" is one login for all stores: the credentials
+are tried against each store in turn and the one that accepts them gets the session (owner-3 only
+exists at merchant-3, so there is exactly one). "/stores" lists the stores for kiosk links.
 
     python -m commerce.services.merchant_api.gateway --port 8100 --merchants 6
     cloudflared tunnel --url http://127.0.0.1:8100      # then share the printed https address
@@ -18,6 +20,7 @@ import argparse
 import html
 import http.client
 import re
+from urllib.parse import parse_qs, urlencode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SELLER = re.compile(r"^/(?:pos|seller|kiosk|media)/merchant-(\d+)(?:/|$)")
@@ -41,7 +44,33 @@ def make_handler(merchants: int, base_port: int = 8100):
                 return base_port + n if 1 <= n <= merchants else None
             return base_port + 1
 
-        def _index(self) -> None:
+        PAGE = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+                "<title>%s</title><style>body{font:15px/1.6 Pretendard,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;"
+                "max-width:420px;margin:60px auto;padding:0 20px;color:#1b2118}h1{font-size:22px;margin:0 0 18px}"
+                "label{display:block;font-size:13px;color:#5e685a;margin:12px 0 4px}input{width:100%%;box-sizing:border-box;font:inherit;"
+                "padding:10px 12px;border:1px solid #c9cfc0;border-radius:8px}button{margin-top:18px;width:100%%;font:600 15px inherit;"
+                "padding:12px;border:0;border-radius:8px;background:#3f5b2b;color:#fff}table{border-collapse:collapse;width:100%%}"
+                "td{padding:10px 8px;border-bottom:1px solid #d8ddd0}td:first-child{font-weight:600}a{color:#3f5b2b;font-weight:600}"
+                "p{color:#5e685a;font-size:13px}.err{color:#a3301f;font-size:13px;margin:10px 0 0}</style>%s")
+
+        def _page(self, title: str, body: str, status: int = 200) -> None:
+            data = (self.PAGE % (html.escape(title), body)).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+
+        def _login_page(self, error: str = "", username: str = "") -> None:
+            self._page("로그인", "<h1>로그인</h1><form method=post action=/login>"
+                       "<label for=u>아이디</label><input id=u name=username required autofocus value=\"%s\">"
+                       "<label for=p>비밀번호</label><input id=p name=password type=password required>"
+                       "%s<button type=submit>들어가기</button></form>"
+                       "<p>계정의 가게로 바로 들어갑니다. <a href=/stores>가게 목록</a></p>"
+                       % (html.escape(username), ("<p class=err>%s</p>" % html.escape(error)) if error else ""))
+
+        def _stores(self) -> None:
             rows = []
             for n in range(1, merchants + 1):
                 name = STORES[n - 1] if n <= len(STORES) else f"merchant-{n}"
@@ -49,23 +78,47 @@ def make_handler(merchants: int, base_port: int = 8100):
                 if n in KIOSK:
                     links.insert(1, f'<a href="/kiosk/merchant-{n}/">키오스크</a>')
                 rows.append(f"<tr><td>{html.escape(name)}</td><td>{' · '.join(links)}</td></tr>")
-            body = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-                    "<title>데모 가게</title><style>body{font:15px/1.6 Pretendard,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;"
-                    "max-width:560px;margin:40px auto;padding:0 20px;color:#1b2118}table{border-collapse:collapse;width:100%}"
-                    "td{padding:10px 8px;border-bottom:1px solid #d8ddd0}td:first-child{font-weight:600}a{color:#3f5b2b;font-weight:600}"
-                    "p{color:#5e685a;font-size:13px}</style><h1 style='font-size:22px'>데모 가게</h1><table>" + "".join(rows) +
-                    "</table><p>사장님·POS 로그인: owner-1 / demo-pass-1234. 키오스크는 사장님 로그인 뒤 한 번 열면 그 브라우저에서 돌아요. "
-                    "결제·출력은 전부 연출이에요.</p>").encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
+            self._page("가게 목록", "<h1>가게 목록</h1><table>" + "".join(rows) + "</table><p><a href=/>로그인</a></p>")
+
+        def _login(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            form = parse_qs(self.rfile.read(length).decode("utf-8", "replace")) if length else {}
+            username = (form.get("username") or [""])[0].strip()
+            password = (form.get("password") or [""])[0]
+            if not username or not password:
+                return self._login_page("아이디와 비밀번호를 넣어 주세요", username)
+            body = urlencode({"username": username, "password": password}).encode()
+            for n in range(1, merchants + 1):
+                port = base_port + n
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+                try:
+                    conn.request("POST", f"/seller/merchant-{n}/login", body=body,
+                                 headers={"Content-Type": "application/x-www-form-urlencoded", "Content-Length": str(len(body))})
+                    resp = conn.getresponse()
+                    resp.read()
+                    location = resp.getheader("Location") or ""
+                    if resp.status == 303 and "/login" not in location:  # this store knows the account
+                        self.send_response(303)
+                        for k, v in resp.getheaders():
+                            if k.lower() == "set-cookie":
+                                self.send_header("Set-Cookie", v)
+                        self.send_header("Location", location)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                except OSError:
+                    continue
+                finally:
+                    conn.close()
+            self._login_page("맞는 계정이 없습니다", username)
 
         def _proxy(self) -> None:
             if self.path in ("/", ""):
-                return self._index()
+                return self._login() if self.command == "POST" else self._login_page()
+            if self.path == "/login":
+                return self._login() if self.command == "POST" else self._login_page()
+            if self.path == "/stores":
+                return self._stores()
             port = self._target()
             if port is None:
                 return self.send_error(404)

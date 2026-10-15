@@ -41,7 +41,7 @@ from commerce.services.merchant_api.platform_dataset import export_seller_input
 KST = pos.KST
 DEFAULT_NOW = dt.datetime(2026, 10, 10, 10, 30, tzinfo=dt.timezone.utc)  # 19:30 KST, a busy dinner
 PASSWORD = "demo-pass-1234"
-OWNER = "owner-1"
+OWNER = "owner-{n}"  # one login per store: owner-1 for merchant-1, owner-2 for merchant-2, ...
 VAR = Path(__file__).resolve().parents[2] / "deploy" / "var"
 
 SHARED = {  # sold by several stores with the same text (like real staples)
@@ -368,6 +368,7 @@ class Member:
     favourites: list[str]
     party: int
     dinner: bool
+    consent: bool = True        # agreed that their purchases may train the model (most do, not all)
 
 
 def _members(store: Restaurant, rng: random.Random) -> list[Member]:
@@ -385,7 +386,8 @@ def _members(store: Restaurant, rng: random.Random) -> list[Member]:
         favs += rng.sample(by_section[other], k=1)
         out.append(Member(phone="010%04d%04d" % (rng.randint(1000, 9999), rng.randint(1000, 9999)), gap=gap,
                           next_visit=rng.uniform(1, store.history_days), section=section, favourites=favs,
-                          party=rng.choice([1, 1, 2, 2, 2, 3, 4]), dinner=rng.random() > store.lunch_share))
+                          party=rng.choice([1, 1, 2, 2, 2, 3, 4]), dinner=rng.random() > store.lunch_share,
+                          consent=rng.random() < 0.85))
     return out
 
 
@@ -421,8 +423,9 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
                    pos_db.ensure_schema, shop_db.ensure_schema):
         ensure(conn)
     added = {"tickets": 0, "open": 0}
-    if accounts_db.fetch_seller_account(conn, seller_id, OWNER) is None:
-        accounts_service.signup_seller(conn, seller_id=seller_id, username=OWNER, display_name=store.name, password=PASSWORD,
+    owner = OWNER.format(n=seller_id.rsplit("-", 1)[-1])
+    if accounts_db.fetch_seller_account(conn, seller_id, owner) is None:
+        accounts_service.signup_seller(conn, seller_id=seller_id, username=owner, display_name=store.name, password=PASSWORD,
                                        business_reg_no=store.reg_no, business_open_date="20190301", business_rep_name="데모")
     pos.settings(conn, seller_id)
     mode, time_limit, takeout_ok, theme, kiosk = STYLE.get(store.key, ("postpay", 0, True, "olive", False))
@@ -508,6 +511,7 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
                              line_id=pos._id(ticket_id, "line", str(j)))
             if member:
                 pos.attach_member(conn, seller_id, ticket_id, member.phone, at=_iso(opened))
+                pos.set_consent(conn, seller_id, ticket_id, member.consent, at=_iso(opened))
             sent = opened + dt.timedelta(minutes=2)
             if sent < now and not prepay:  # a prepaid order goes to the kitchen with its payment
                 pos.send_to_kitchen(conn, seller_id, ticket_id, at=_iso(sent))

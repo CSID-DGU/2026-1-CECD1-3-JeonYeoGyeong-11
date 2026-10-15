@@ -2,7 +2,7 @@
 {% block content %}
 <div class="page-head">
   <h1 class="page-title">{{ staff.display_name }}님, 안녕하세요</h1>
-  <p>오늘 매장 현황이에요.</p>
+  <p>오늘 매장 현황입니다.</p>
 </div>
 <div class="grid cols-3">
   <a class="card stat" href="/seller/{{ seller_id }}/products">
@@ -64,7 +64,7 @@
         <span class="num">{{ "{:,}".format(t.revenue) }}원<br><span class="muted-note">{{ t.quantity }}개</span></span>
       </div>
       {% else %}
-      <p class="muted-note">최근 30일 완료 주문이 없어요.</p>
+      <p class="muted-note">최근 30일 완료 주문이 없습니다.</p>
       {% endfor %}
       {% if low_stock %}
       <div class="notice warn"><span class="notice-text">재고가 얼마 남지 않은 상품: {% for item, n in low_stock %}<a class="link" href="/seller/{{ seller_id }}/products/{{ item }}">{{ titles.get(item, item) }} {{ '품절' if n == 0 else n ~ '개' }}</a>{{ ', ' if not loop.last }}{% endfor %}</span></div>

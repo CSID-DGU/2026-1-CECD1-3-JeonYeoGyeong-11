@@ -17,12 +17,13 @@ class _Upstream(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
         out = f"{self.server.server_port} {self.command} {self.path} {body.decode()} host={self.headers.get('Host')}".encode()
-        self.send_response(303 if self.path.endswith("/login") else 200)
+        ok_login = self.path.endswith("/login") and ("username=owner-%d" % (self.server.server_port % 10)).encode() in body
+        self.send_response(303 if ok_login else 200)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Set-Cookie", f"seller_{self.server.server_port}=x; Path=/")
         self.send_header("Set-Cookie", "csrf=y; Path=/")
-        if self.path.endswith("/login"):
-            self.send_header("Location", "/seller/merchant-2/today")
+        if ok_login:
+            self.send_header("Location", "/seller/merchant-%d/today" % (self.server.server_port % 10))
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
@@ -74,17 +75,31 @@ class GatewayTest(unittest.TestCase):
             self.assertTrue(data.startswith(f"{self.ports[1]} GET {path}"), data)
 
     def test_body_status_location_and_every_cookie_pass_through(self):
-        r, data = self._req("POST", "/seller/merchant-2/login", body=b"username=owner-1")
+        r, data = self._req("POST", "/seller/merchant-2/login", body=self._creds(2))
         self.assertEqual(r.status, 303)
-        self.assertEqual(r.getheader("Location"), "/seller/merchant-2/today")
-        self.assertIn("username=owner-1", data)
+        self.assertEqual(r.getheader("Location"), "/seller/merchant-%d/today" % (self.ports[2] % 10))
+        self.assertIn("username=owner-", data)
         cookies = [v for k, v in r.getheaders() if k.lower() == "set-cookie"]
         self.assertEqual(cookies, [f"seller_{self.ports[2]}=x; Path=/", "csrf=y; Path=/"])
+
+    def _creds(self, n):
+        return ("username=owner-%d&password=pw" % (self.ports[n] % 10)).encode()
+
+    def test_one_login_finds_the_store_that_knows_the_account(self):
+        r, page = self._req("GET", "/")
+        self.assertIn("<form", page)
+        r, _ = self._req("POST", "/login", body=self._creds(2))
+        self.assertEqual(r.status, 303)
+        self.assertEqual(r.getheader("Location"), "/seller/merchant-%d/today" % (self.ports[2] % 10))
+        self.assertTrue(any(v.startswith(f"seller_{self.ports[2]}=") for k, v in r.getheaders() if k.lower() == "set-cookie"))
+        r, page = self._req("POST", "/login", body=b"username=nobody&password=x")
+        self.assertEqual(r.status, 200)
+        self.assertIn("맞는 계정이 없습니다", page)
 
     def test_unknown_store_and_index(self):
         r, _ = self._req("GET", "/pos/merchant-9/")
         self.assertEqual(r.status, 404)
-        r, data = self._req("GET", "/")
+        r, data = self._req("GET", "/stores")
         self.assertEqual(r.status, 200)
         self.assertIn("/pos/merchant-2/", data)
         self.assertIn("오이네 한식당", data)

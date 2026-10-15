@@ -35,17 +35,17 @@
     <div class="rank-row"><span class="rank-no">{{ loop.index }}</span>
       <div class="grow"><p class="list-title">{{ t.title }}</p><div class="rank-bar" aria-hidden="true"><span style="width: {{ (100 * t.revenue / stats.top_peak) | round(1) if stats.top_peak else 0 }}%"></span></div></div>
       <span class="num">{{ "{:,}".format(t.revenue) }}원<br><span class="muted-note">{{ t.quantity }}개</span></span></div>
-    {% else %}<p class="muted-note">아직 결제가 없어요. POS에서 첫 주문을 받아 보세요.</p>{% endfor %}
+    {% else %}<p class="muted-note">아직 결제가 없습니다. POS에서 첫 주문을 받아 보세요.</p>{% endfor %}
     {% if low_stock %}<div class="notice warn"><span class="notice-text">재료 확인: {% for title, n in low_stock %}{{ title }} {{ '품절' if n == 0 else n ~ '개' }}{{ ', ' if not loop.last }}{% endfor %}</span></div>{% endif %}
   </div>
   <div class="card stack ai-summary">
     <div class="row between"><span class="list-title">추천 모델</span>
       <span class="badge {{ 'solid' if model_ok else 'muted' }}">{{ '돌아가는 중' if model_ok else '준비 중' }}</span></div>
     {% if model_ok %}
-    <p class="body-text">여러 식당이 손님 기록은 각자 두고 학습 결과만 모아 만든 공통 모델이에요. 이 PC에서 우리 가게 기록으로 돌리고 있고, 적립 손님이 오면 그 손님 취향대로 메뉴를 골라 줍니다.</p>
+    <p class="body-text">여러 식당이 손님 기록은 각자 두고 학습 결과만 모아 만든 공통 모델입니다. 이 PC에서 우리 가게 기록으로 돌리고 있고, 적립 손님이 오면 그 손님 취향대로 메뉴를 골라 줍니다.</p>
     <p class="muted-note">모델 <span class="mono">{{ model_version }}</span></p>
     {% else %}
-    <p class="body-text">공통 모델이 아직 이 PC에 없어요. 지금은 많이 팔린 순서로 추천합니다.</p>
+    <p class="body-text">공통 모델이 아직 이 PC에 없습니다. 지금은 많이 팔린 순서로 추천합니다.</p>
     {% endif %}
     <div class="row">
       <a class="btn secondary sm" href="/seller/{{ seller_id }}/guests">손님 보기</a>

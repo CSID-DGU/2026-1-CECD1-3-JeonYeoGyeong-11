@@ -3,9 +3,9 @@
 {%- set paid = ticket.status == 'paid' -%}
 <div class="pos-done">
   <div class="done-card">
-    {% if paid %}<span class="ok">결제가 끝났어요</span>
-    {% elif ticket.status == 'refunded' %}<span class="ok" style="color:#b23b2a">결제를 취소했어요</span>
-    {% else %}<span class="ok" style="color:#6b7380">취소된 주문이에요</span>{% endif %}
+    {% if paid %}<span class="ok">결제가 끝났습니다</span>
+    {% elif ticket.status == 'refunded' %}<span class="ok" style="color:#b23b2a">결제를 취소했습니다</span>
+    {% else %}<span class="ok" style="color:#6b7380">취소된 주문입니다</span>{% endif %}
     <div class="big won">{{ "{:,}".format(ticket.total) }}원</div>
     <dl>
       <dt>{{ ticket.label }}</dt><dd>{{ ticket.guests }}명{% if ticket.channel == 'kiosk' %} · 키오스크{% endif %}</dd>
@@ -16,9 +16,9 @@
       {% if ticket.call_no %}<dt>호출 번호</dt><dd>{{ ticket.call_no }}번</dd>{% endif %}
     </dl>
     {% if paid %}
-    <p class="note">이 주문의 메뉴와 시각은 이 가게 PC의 학습 기록으로 들어갔어요. 손님 번호와 결제 정보는 들어가지 않아요.</p>
+    <p class="note">이 주문의 메뉴와 시각은 이 가게 PC의 학습 기록으로 들어갔습니다. 손님 번호와 결제 정보는 들어가지 않습니다.</p>
     {% elif ticket.status == 'refunded' %}
-    <p class="note">적립 포인트는 되돌렸어요. 학습 기록은 계약에 취소가 없어서 그대로 남아요.</p>
+    <p class="note">적립 포인트는 되돌렸습니다. 학습 기록은 계약에 취소가 없어서 그대로 남습니다.</p>
     {% endif %}
   </div>
   <div class="done-side">
@@ -68,7 +68,7 @@
   };
   if (!document.body.classList.contains('focus')) tpl.hidden = true;  // the printer shows it; small screens keep the inline copy
   var b = document.getElementById('refund'); if (b) b.onclick = function () {
-    if (!confirm('이 결제를 취소할까요? 포인트도 되돌려요.')) return;
+    if (!confirm('이 결제를 취소하시겠습니까? 포인트도 되돌립니다.')) return;
     fetch('/pos/{{ seller_id }}/api/tickets/{{ ticket.ticket_id }}/refund', {method: 'POST', credentials: 'same-origin',
       headers: {'Content-Type': 'application/json', 'X-CSRF-Token': {{ (csrf_token or '') | tojson }}}, body: '{}'})
       .then(function (r) { return r.json(); }).then(function (j) { if (j.error) posToast(j.error, true); else { try { sessionStorage.removeItem(key); } catch (e) {} location.reload(); } });

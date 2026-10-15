@@ -14,16 +14,16 @@
 <div class="dev-stage kiosk-stage">
   <div class="scene">
     <div class="kiosk">
-      <i class="cam" data-hint="카메라 · 쓰지 않아요"></i>
+      <i class="cam" data-hint="카메라 · 쓰지 않습니다"></i>
       <div class="kiosk-screen">
         <div class="kiosk-screen-content" id="screen">
           {% if not enabled %}
-          <div class="k-off"><h2>키오스크가 꺼져 있어요</h2><p>사장님 화면 → 설정에서 "키오스크 쓰기"를 켜면 이 화면으로 주문을 받을 수 있어요.</p>
+          <div class="k-off"><h2>키오스크가 꺼져 있습니다</h2><p>사장님 화면 → 설정에서 "키오스크 쓰기"를 켜면 이 화면으로 주문을 받을 수 있습니다.</p>
             {% if is_staff %}<a class="kbtn sm" href="/seller/{{ seller_id }}/settings">설정으로 가기</a>{% endif %}</div>
           {% else %}
           <!-- start -->
           <section class="kv kv-start" id="v-start">
-            <div class="hero">{% if store_logo %}<span class="logo-mark hero-logo">{{ store_logo | safe }}</span>{% endif %}<span class="eyebrow">{{ store_name }}</span><h1>주문은 여기서<br>바로 할 수 있어요</h1><p>화면을 눌러 시작하세요</p></div>
+            <div class="hero">{% if store_logo %}<span class="logo-mark hero-logo">{{ store_logo | safe }}</span>{% endif %}<span class="eyebrow">{{ store_name }}</span><h1>주문은 여기서<br>바로 할 수 있습니다</h1><p>화면을 눌러 시작하세요</p></div>
             <div class="board" id="start-board"></div>
             <div><div class="tap">화면을 눌러 주문 시작</div><p class="tiny">카드·간편결제 전용 · 적립은 주문 끝에</p></div>
           </section>
@@ -31,8 +31,8 @@
           <section class="kv kv-kind" id="v-kind" hidden>
             <h2>어디서 드세요?</h2>
             <div class="choices">
-              <button type="button" class="choice" data-kind="dine_in"><i>🍽</i>매장에서<small>자리에서 먹고 가요</small></button>
-              {% if settings.takeout_enabled %}<button type="button" class="choice" data-kind="takeout"><i>🥡</i>포장<small>가져갈게요</small></button>{% endif %}
+              <button type="button" class="choice" data-kind="dine_in"><i>🍽</i>매장에서<small>자리에서 먹고 갑니다</small></button>
+              {% if settings.takeout_enabled %}<button type="button" class="choice" data-kind="takeout"><i>🥡</i>포장<small>가져갑니다</small></button>{% endif %}
             </div>
             <button type="button" class="back" data-go="start">처음으로</button>
           </section>
@@ -63,7 +63,7 @@
           </section>
           <!-- points -->
           <section class="kv kv-points" id="v-points" hidden>
-            <div class="k-q"><h2 id="k-points-q">포인트 적립할까요?</h2><p>휴대폰 번호를 누르면 {{ settings.point_rate }}% 적립돼요. 번호는 저장하지 않고 뒤 4자리만 남아요.</p></div>
+            <div class="k-q"><h2 id="k-points-q">포인트 적립하시겠습니까?</h2><p>휴대폰 번호를 누르면 {{ settings.point_rate }}% 적립됩니다. 번호는 저장하지 않고 뒤 4자리만 남습니다.</p></div>
             <div class="k-phone" id="k-phone">010-</div>
             <div class="k-pad" id="k-pad">
               {% for k in ['1','2','3','4','5','6','7','8','9','지움','0','⌫'] %}<button type="button" data-k="{{ k }}">{{ k }}</button>{% endfor %}
@@ -77,10 +77,10 @@
           <!-- pay -->
           <section class="kv kv-pay" id="v-pay" hidden>
             <div id="pay-choose">
-              <h2>결제 방법을 골라요</h2>
+              <h2>결제 방법을 고릅니다</h2>
               <p class="k-amount" id="pay-amount">0원</p>
               <div class="k-methods">
-                {% for key, label in methods.items() %}<button type="button" data-method="{{ key }}">{{ label }}<small>{{ '아래 리더기에 카드를 꽂아요' if key == 'card' else '휴대폰을 리더기에 대요' }}</small></button>{% endfor %}
+                {% for key, label in methods.items() %}<button type="button" data-method="{{ key }}">{{ label }}<small>{{ '아래 리더기에 카드를 꽂습니다' if key == 'card' else '휴대폰을 리더기에 댑니다' }}</small></button>{% endfor %}
               </div>
               <label class="k-demo" style="margin-top:14px;justify-content:center"><input type="checkbox" id="k-fail"> 승인 거부 연출 (데모)</label>
               <button type="button" class="kbtn light sm" data-go="menu" style="margin-top:10px">메뉴로 돌아가기</button>
@@ -89,24 +89,24 @@
               <p class="k-amount" id="pay-amount2">0원</p>
               <p id="pay-msg">아래 리더기에 카드를 꽂아 주세요</p>
               <div class="arrow">↓</div>
-              <small>승인이 끝나면 주문 번호가 나와요</small>
+              <small>승인이 끝나면 주문 번호가 나옵니다</small>
             </div>
-            <div id="pay-fail" class="k-fail" hidden>승인이 안 됐어요. 다른 카드나 다른 방법으로 다시 해 주세요.</div>
+            <div id="pay-fail" class="k-fail" hidden>승인이 안 됐습니다. 다른 카드나 다른 방법으로 다시 해 주세요.</div>
           </section>
           <!-- done -->
           <section class="kv kv-done" id="v-done" hidden>
             <div class="k-check">✓</div>
-            <h2>주문이 들어갔어요</h2>
+            <h2>주문이 들어갔습니다</h2>
             <p class="k-no-label">주문 번호</p>
             <p class="k-no" id="done-no">0</p>
             <p id="done-sub"></p>
-            <p class="k-count" id="done-count">10초 뒤 처음 화면으로 돌아가요</p>
+            <p class="k-count" id="done-count">10초 뒤 처음 화면으로 돌아갑니다</p>
             <button type="button" class="kbtn light sm" data-go="restart">바로 처음으로</button>
           </section>
           <!-- sheets -->
           <div class="k-sheet-wrap" id="sheet-item" hidden><div class="k-sheet" id="sheet-item-body"></div></div>
           <div class="k-sheet-wrap" id="sheet-cart" hidden><div class="k-sheet" id="sheet-cart-body"></div></div>
-          <div class="k-idle" id="k-idle" hidden><div class="box"><h3>아직 주문 중이세요?</h3><p id="idle-count">15초 뒤 처음 화면으로 돌아가요</p><button type="button" class="kbtn" id="idle-stay">네, 계속할게요</button></div></div>
+          <div class="k-idle" id="k-idle" hidden><div class="box"><h3>아직 주문 중입니다?</h3><p id="idle-count">15초 뒤 처음 화면으로 돌아갑니다</p><button type="button" class="kbtn" id="idle-stay">네, 계속합니다</button></div></div>
           <div class="k-toast" id="k-toast" hidden></div>
           {% endif %}
           <div class="dev-boot" hidden>
@@ -114,13 +114,13 @@
             <ul><li>시스템 점검</li><li>카드 단말 연결 (데모)</li><li>영수증 프린터 연결</li><li>{{ store_name }} 메뉴 불러오기</li></ul>
             <div class="bar"><i></i></div>
           </div>
-          <div class="dev-off" hidden><span>전원이 꺼져 있어요 · 화면을 누르세요</span></div>
+          <div class="dev-off" hidden><span>전원이 꺼져 있습니다 · 화면을 누르세요</span></div>
         </div>
       </div>
       <div class="k-logo">OI-KIOSK</div>
       <div class="kiosk-panel">
-        <div class="k-reader" data-hint="카드 리더기 · 결제할 때 카드를 꽂거나 휴대폰을 대요"><div class="slot"></div><div class="k-card"></div><div class="nfc"></div><div class="k-phone"></div><i class="led r-led"></i><div class="r-label">IC · 터치</div></div>
-        <div class="k-printer" data-hint="주문표 출구 · 주문 번호가 적힌 종이가 나와요"><div class="slot"></div><i class="led p-led"></i><div class="r-label">주문표</div><div class="kiosk-paper"><div class="paper-inner"></div></div></div>
+        <div class="k-reader" data-hint="카드 리더기 · 결제할 때 카드를 꽂거나 휴대폰을 댑니다"><div class="slot"></div><div class="k-card"></div><div class="nfc"></div><div class="k-phone"></div><i class="led r-led"></i><div class="r-label">IC · 터치</div></div>
+        <div class="k-printer" data-hint="주문표 출구 · 주문 번호가 적힌 종이가 나옵니다"><div class="slot"></div><i class="led p-led"></i><div class="r-label">주문표</div><div class="kiosk-paper"><div class="paper-inner"></div></div></div>
       </div>
       <div class="k-speaker"></div>
       <div class="k-foot"></div>
@@ -133,7 +133,7 @@
   <button type="button" data-power>전원</button>
   {% if is_staff %}<a href="/pos/{{ seller_id }}/">POS로</a>{% endif %}
 </div>
-<p class="dev-note">실물 키오스크를 흉내 낸 화면이에요. 카드 승인과 주문표 출력은 연출이고 실제 결제는 없어요. 손님 번호는 저장하지 않아요.</p>
+<p class="dev-note">데모 · 결제·주문표 출력은 연출, 번호는 저장하지 않음</p>
 <div class="dev-modal" id="dev-print-modal" hidden>
   <div class="sheet"><div class="print-sheet"></div>
     <div class="actions"><button type="button" id="dev-print-again">다시 출력</button><button type="button" class="primary" id="dev-print-close">닫기</button></div>

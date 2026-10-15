@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block content %}
-<div class="pos-section-head"><h1>주방 주문 {{ queue | length }}건</h1><span class="muted" style="font-size:13px">메뉴를 누르면 나간 것으로 표시돼요. 20초마다 새로 고쳐요.</span></div>
+<div class="pos-section-head"><h1>주방 주문 {{ queue | length }}건</h1><span class="muted" style="font-size:13px">메뉴를 누르면 나간 것으로 표시됩니다. 20초마다 새로 고칩니다.</span></div>
 <div class="kds">
   {% for t in queue %}
   {%- set mins = t.minutes %}
@@ -13,7 +13,7 @@
     </ul>
   </article>
   {% else %}
-  <div class="empty-screen">대기 중인 주문이 없어요.</div>
+  <div class="empty-screen">대기 중인 주문이 없습니다.</div>
   {% endfor %}
 </div>
 {% endblock %}

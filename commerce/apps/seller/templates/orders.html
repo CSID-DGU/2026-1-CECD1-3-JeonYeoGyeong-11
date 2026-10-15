@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <h1 class="page-title">주문 관리</h1>
-  <p>새 주문을 수락하고, 택배는 송장을 넣고, 픽업은 준비 알림을 보낸 뒤 전달이 끝나면 완료 처리해 주세요. 완료된 주문만 추천 모델 학습에 쓰여요.</p>
+  <p>새 주문을 수락하고, 택배는 송장을 넣고, 픽업은 준비 알림을 보낸 뒤 전달이 끝나면 완료 처리해 주세요. 완료된 주문만 추천 모델 학습에 쓰입니다.</p>
 </div>
 
 {%- set counts = {'all': orders | length} %}
@@ -16,9 +16,9 @@
 </div>
 
 {% set qp = request.query_params %}
-{% if qp.get('tracking') == 'saved' %}<div class="notice mb-16">송장을 저장하고 구매자에게 알림을 보냈어요.</div>
-{% elif qp.get('tracking') == 'bad' %}<div class="notice warn mb-16">송장번호는 숫자·영문·하이픈 6~30자로 입력해 주세요. 띄어쓰기는 지워져요.</div>
-{% elif qp.get('ready') %}<div class="notice mb-16">구매자에게 픽업 준비 완료 알림을 보냈어요.</div>{% endif %}
+{% if qp.get('tracking') == 'saved' %}<div class="notice mb-16">송장을 저장하고 구매자에게 알림을 보냈습니다.</div>
+{% elif qp.get('tracking') == 'bad' %}<div class="notice warn mb-16">송장번호는 숫자·영문·하이픈 6~30자로 입력해 주세요. 띄어쓰기는 지워집니다.</div>
+{% elif qp.get('ready') %}<div class="notice mb-16">구매자에게 픽업 준비 완료 알림을 보냈습니다.</div>{% endif %}
 
 <div class="olist">
   {% for order in orders if not status_filter or order.status == status_filter %}
@@ -53,7 +53,7 @@
     <a class="ocard-more" href="/seller/{{ seller_id }}/orders/{{ order.order_id }}">상세 보기 →</a>
   </article>
   {% else %}
-  <div class="card empty">해당하는 주문이 없어요.</div>
+  <div class="card empty">해당하는 주문이 없습니다.</div>
   {% endfor %}
 </div>
 {% endblock %}

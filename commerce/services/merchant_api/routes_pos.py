@@ -19,11 +19,11 @@ from commerce.services.merchant_api import orders_service, personalization, pos_
 from commerce.services.merchant_api.routes_sns import ScreenDeps
 
 ERRORS = {
-    "/stock": "품절된 메뉴예요.", "/phone": "휴대폰 번호 11자리를 확인해 주세요.", "/amount": "받을 금액을 확인해 주세요.",
-    "/received": "받은 현금이 결제 금액보다 적어요.", "/points": "쓸 수 있는 포인트보다 많아요.", "/status": "이미 결제가 끝난 주문이에요.",
-    "/table_no": "그 테이블은 지금 다른 주문이 있어요.", "/lines": "담긴 메뉴가 없어요.", "/discount": "할인 금액을 확인해 주세요.",
-    "/member": "포인트를 쓴 주문은 회원을 바꿀 수 없어요.", "/open_tickets": "아직 결제하지 않은 테이블이 있어요.",
-    "/table": "지금 배치도에 없는 테이블이에요. 사장님 화면의 테이블 배치를 확인해 주세요.",
+    "/stock": "품절된 메뉴입니다.", "/phone": "휴대폰 번호 11자리를 확인해 주세요.", "/amount": "받을 금액을 확인해 주세요.",
+    "/received": "받은 현금이 결제 금액보다 적습니다.", "/points": "쓸 수 있는 포인트보다 많습니다.", "/status": "이미 결제가 끝난 주문입니다.",
+    "/table_no": "그 테이블은 지금 다른 주문이 있습니다.", "/lines": "담긴 메뉴가 없습니다.", "/discount": "할인 금액을 확인해 주세요.",
+    "/member": "포인트를 쓴 주문은 회원을 바꿀 수 없습니다.", "/open_tickets": "아직 결제하지 않은 테이블이 있습니다.",
+    "/table": "지금 배치도에 없는 테이블입니다. 사장님 화면의 테이블 배치를 확인해 주세요.",
 }
 
 
@@ -45,7 +45,8 @@ def recommendations(conn, seller_id: str, member_id: Optional[str], runtime, exc
     menu = {m["item_id"]: m for m in pos.menu(conn, seller_id)}
     ranks = pos.popularity(conn, seller_id)
     picks, label, model = [], None, None
-    if member_id:
+    consent = bool(member_id) and bool((pos.member(conn, seller_id, member_id) or {}).get("consent"))
+    if member_id and consent:  # the model is asked only about customers who agreed to be learned from
         rec = orders_service.get_recommendations_for_display(conn, seller_id=seller_id, customer_id_local=member_id,
                                                             top_n=10, runtime=runtime)
         label = orders_service.recommendation_label(rec)
@@ -63,7 +64,7 @@ def recommendations(conn, seller_id: str, member_id: Optional[str], runtime, exc
     for group in (picks, usual, cart_based):
         for m in group:
             m["photo"] = photos.get(m["item_id"], [None])[0]
-    return {"items": picks, "label": label, "model": model, "personal": bool(member_id) and label is None,
+    return {"items": picks, "label": label, "model": model, "personal": consent and label is None, "consent": consent,
             "usual": usual, "cart": cart_based, "cart_mode": "together" if cart else "popular",
             "menu_count": len(menu), "differs": sum(1 for p in picks if (p.get("pop_rank") or 99) > 5)}
 
@@ -86,7 +87,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
         try:
             return fn()
         except ContractError as exc:
-            return JSONResponse({"error": ERRORS.get(exc.field_path, "처리하지 못했어요 (%s)" % exc.code), "code": exc.code},
+            return JSONResponse({"error": ERRORS.get(exc.field_path, "처리하지 못했습니다 (%s)" % exc.code), "code": exc.code},
                                 status_code=409 if exc.code in ("ILLEGAL_STATE_TRANSITION", "DUPLICATE_EVENT") else 422)
 
     # --- screens ------------------------------------------------------------------
@@ -213,8 +214,14 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
                    staff=Depends(require_api)):
         if payload.get("phone"):
             return mutate(seller_id, ticket_id, request, conn, lambda: pos.attach_member(conn, seller_id, ticket_id, payload["phone"]),
-                          lambda m: {"member_new": m["visits"] == 0})
+                          lambda m: {"member_new": m["visits"] == 0, "consent": bool(m["learning_consent"])})
         return mutate(seller_id, ticket_id, request, conn, lambda: pos.detach_member(conn, seller_id, ticket_id))
+
+    @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/consent")
+    def api_consent(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),
+                    staff=Depends(require_api)):
+        return mutate(seller_id, ticket_id, request, conn, lambda: pos.set_consent(conn, seller_id, ticket_id, bool(payload.get("agree"))),
+                      lambda m: {"consent": m["consent"]})
 
     @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/details")
     def api_details(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),

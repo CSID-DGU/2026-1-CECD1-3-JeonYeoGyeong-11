@@ -3,11 +3,11 @@
 <div class="page-head">
   <a class="link" href="/seller/{{ seller_id }}/menu">← 메뉴</a>
   <h1 class="page-title">{{ item.title_text }}</h1>
-  <p>고치면 POS와 키오스크에 바로 올라가요.</p>
+  <p>고치면 POS와 키오스크에 바로 올라갑니다.</p>
 </div>
 
 <div class="card">
-  {% if request.query_params.get('saved') %}<div class="notice mb-16">저장했어요.</div>{% endif %}
+  {% if request.query_params.get('saved') %}<div class="notice mb-16">저장했습니다.</div>{% endif %}
   <form class="form" method="post" action="/seller/{{ seller_id }}/products/{{ item.item_id_local }}"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
     <label class="field">메뉴 이름<input type="text" name="title_text" value="{{ item.title_text }}" required></label>
     <div class="form-row">
@@ -20,7 +20,7 @@
           <option value="inactive" {{ 'selected' if item.listing_status != 'active' else '' }}>판매 중지</option>
         </select></label>
     </div>
-    <label class="field">설명 <span class="field-hint">추천 모델이 이 글로 메뉴를 알아봐요. 재료와 맛을 적어 주세요</span>
+    <label class="field">설명 <span class="field-hint">추천 모델이 이 글로 메뉴를 알아봅니다. 재료와 맛을 적어 주세요</span>
       <textarea name="description_text" rows="3" maxlength="1000">{{ item.description_text or '' }}</textarea></label>
     <div class="form-actions"><button class="btn primary" type="submit">저장</button></div>
   </form>
@@ -29,7 +29,7 @@
 <div class="grid cols-2 mt-12">
   <div class="card stack" id="photos">
     <h2 class="section-title flush">메뉴 사진 <span class="muted-note">{{ photos | length }}/6</span></h2>
-    {% if request.query_params.get('photo') == 'bad' %}<div class="notice warn">사진(JPG·PNG·GIF·WebP)만 올릴 수 있어요.</div>{% endif %}
+    {% if request.query_params.get('photo') == 'bad' %}<div class="notice warn">사진(JPG·PNG·GIF·WebP)만 올릴 수 있습니다.</div>{% endif %}
     {% if photos %}
     <div class="photo-grid">
       {% for name in photos %}
@@ -40,7 +40,7 @@
       </div>
       {% endfor %}
     </div>
-    {% else %}<p class="muted-note">사진이 없으면 POS와 키오스크에 첫 글자만 보여요. 한 장 올려 두는 게 낫습니다.</p>{% endif %}
+    {% else %}<p class="muted-note">사진이 없으면 POS와 키오스크에 첫 글자만 보입니다. 한 장 올려 두는 게 낫습니다.</p>{% endif %}
     {% if photos | length < 6 %}
     <form class="row" method="post" enctype="multipart/form-data" action="/seller/{{ seller_id }}/products/{{ item.item_id_local }}/photos"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
       <input type="file" name="files" accept="image/jpeg,image/png,image/gif,image/webp" multiple required>
@@ -50,12 +50,12 @@
   </div>
   <div class="card stack" id="stock">
     <h2 class="section-title flush">재고</h2>
-    <p class="muted-note">숫자를 넣으면 팔릴 때마다 줄어요. 0이면 품절, 비워 두면 재고를 세지 않아요.</p>
+    <p class="muted-note">숫자를 넣으면 팔릴 때마다 줍니다. 0이면 품절, 비워 두면 재고를 세지 않습니다.</p>
     <form class="row" method="post" action="/seller/{{ seller_id }}/products/{{ item.item_id_local }}/stock"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
       <label class="field grow">남은 수량<input type="number" name="stock" min="0" max="100000" value="{{ stock_left if stock_left is not none else '' }}" placeholder="관리 안 함"></label>
       <button class="btn secondary sm" type="submit">저장</button>
     </form>
-    {% if stock_left == 0 %}<div class="notice warn">지금 품절로 보이고 있어요.</div>{% endif %}
+    {% if stock_left == 0 %}<div class="notice warn">지금 품절로 보이고 있습니다.</div>{% endif %}
   </div>
 </div>
 
