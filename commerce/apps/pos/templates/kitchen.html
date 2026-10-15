@@ -1,11 +1,11 @@
 {% extends "layout.html" %}
 {% block content %}
-<div class="pos-section-head"><h1>주방 주문 {{ queue | length }}건</h1><span class="muted-note">메뉴를 누르면 "나감"으로 표시돼요. 20초마다 새로 고쳐요.</span></div>
+<div class="pos-section-head"><h1>주방 주문 {{ queue | length }}건</h1><span class="muted" style="font-size:13px">메뉴를 누르면 나간 것으로 표시돼요. 20초마다 새로 고쳐요.</span></div>
 <div class="kds">
   {% for t in queue %}
   {%- set mins = t.minutes %}
   <article class="kds-card{{ ' late' if mins >= 15 }}">
-    <header><b>{{ t.label }}</b><span>{{ mins }}분 전</span></header>
+    <header><b>{{ t.label }}{% if t.channel == 'kiosk' %}<span class="tag">키오스크</span>{% endif %}</b><span>{{ mins }}분 전</span></header>
     <ul>
       {% for l in t.lines %}
       <li><button type="button" class="kds-line" data-line="{{ l.line_id }}"><span class="grow">{{ l.title }}{% if l.memo %} <em>({{ l.memo }})</em>{% endif %}</span><b>× {{ l.quantity }}</b></button></li>
@@ -13,7 +13,7 @@
     </ul>
   </article>
   {% else %}
-  <div class="card empty">대기 중인 주문이 없어요.</div>
+  <div class="empty-screen">대기 중인 주문이 없어요.</div>
   {% endfor %}
 </div>
 {% endblock %}

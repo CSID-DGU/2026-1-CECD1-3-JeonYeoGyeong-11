@@ -335,6 +335,125 @@ class PosScreensTest(unittest.TestCase):
         self.assertIn("201", self.client.get(r.headers["location"]).text)
 
 
+class KioskTest(unittest.TestCase):
+    """The customer kiosk: a staff member opens it once, then it works on its own cookie and can
+    only touch its own orders; paying one is a purchase like any other."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        _db(root).close()
+        from commerce.services.merchant_api import main
+        settings = MerchantSettings(seller_id=S, feature_db_path=root / "f.sqlite", model_dir=root / "m", merchant_db_path=root / "orders.sqlite")
+        self.runtime = FakeRecommenderRuntime(S)
+        self.client = TestClient(main.create_app(settings, context_factory=lambda s: build_context(s, runtime_factory=lambda *a: self.runtime)),
+                                 follow_redirects=False)
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+        r = self.client.post(f"/seller/{S}/signup", data={"username": "owner", "display_name": "한라 분식", "password": "pw-1234",
+                                                         "business_reg_no": "1234567890", "business_open_date": "20200101", "business_rep_name": "홍길동"})
+        self.assertEqual(r.status_code, 303, r.text)
+        conn = orders_db.connect(root / "orders.sqlite", schemas=(pos_db.ensure_schema,))
+        pos.save_settings(conn, S, point_rate=5, open_hours="", service_mode="prepay", theme="teal", kiosk_enabled=True)
+        conn.close()
+        self.client.cookies.clear()
+
+    def _login(self):
+        self.client.post(f"/seller/{S}/login", data={"username": "owner", "password": "pw-1234"})
+
+    def test_kiosk_needs_a_staff_member_once_then_runs_on_its_own_cookie(self):
+        r = self.client.get(f"/kiosk/{S}/")
+        self.assertEqual(r.status_code, 303)  # nobody: to the login
+        self._login()
+        r = self.client.get(f"/kiosk/{S}/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(session.kiosk_cookie(S), r.cookies)
+        token = re.search(r'"csrf": "([^"]+)"', r.text).group(1)
+        kiosk = self.client.cookies.get(session.kiosk_cookie(S))
+        self.client.cookies.clear()
+        self.client.cookies.set(session.kiosk_cookie(S), kiosk)  # staff logged out; the device keeps its cookie
+        self.assertEqual(self.client.get(f"/kiosk/{S}/").status_code, 200)
+        h = {"X-CSRF-Token": token}
+        j = self.client.post(f"/kiosk/{S}/api/orders", json={"kind": "takeout"}, headers=h).json()
+        order = j["order"]["ticket_id"]
+        self.assertEqual((j["order"]["channel"], j["order"]["kind"], j["order"]["call_no"]), ("kiosk", "takeout", 1))
+        self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders/{order}/lines", json={"item_id": "m-kimchi"}).status_code, 403)  # no token
+        j = self.client.post(f"/kiosk/{S}/api/orders/{order}/lines", json={"item_id": "m-kimchi", "quantity": 2, "memo": "덜 맵게"}, headers=h).json()
+        self.assertEqual(j["order"]["total"], 18000)
+        self.assertEqual(j["recommend"]["cart_mode"], "together")
+        j = self.client.post(f"/kiosk/{S}/api/orders/{order}/member", json={"phone": "01055556666"}, headers=h).json()
+        self.assertTrue(j["member_new"])
+        j = self.client.post(f"/kiosk/{S}/api/orders/{order}/pay", json={"method": "card"}, headers=h).json()
+        self.assertTrue(j["paid"])
+        self.assertEqual(j["call_no"], 1)
+        self.assertEqual(len(self.runtime.ingested_events), 1)  # the purchase reached B
+        self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders/{order}/pay", json={"method": "cash"}, headers=h).status_code, 422)
+        # the kiosk cookie reaches nothing of the POS
+        self.assertEqual(self.client.get(f"/pos/{S}/").status_code, 303)
+        self.assertIn(self.client.post(f"/pos/{S}/api/tickets/{order}/refund", headers=h).status_code, (303, 403))  # not a staff session
+
+    def test_kiosk_sees_only_kiosk_orders_and_drops_abandoned_ones(self):
+        self._login()
+        r = self.client.get(f"/kiosk/{S}/")
+        token = re.search(r'"csrf": "([^"]+)"', r.text).group(1)
+        h = {"X-CSRF-Token": token}
+        pos_ticket = self.client.get(f"/pos/{S}/tables/1").headers["location"].rsplit("/", 1)[1]
+        self.assertEqual(self.client.get(f"/kiosk/{S}/api/orders/{pos_ticket}", headers=h).status_code, 422)  # a table check is not its order
+        j = self.client.post(f"/kiosk/{S}/api/orders", json={"kind": "dine_in"}, headers=h).json()
+        old = j["order"]["ticket_id"]
+        conn = orders_db.connect(Path(self.client.app.state.merchant.merchant_db_path), schemas=(pos_db.ensure_schema,))
+        conn.execute("UPDATE pos_tickets SET opened_at = '2026-01-01T00:00:00.000000Z' WHERE ticket_id = ?", (old,)); conn.commit()
+        self.assertEqual(pos.abandon_kiosk_orders(conn, S), 1)
+        self.assertEqual(pos.view(conn, S, old)["status"], "void")
+        conn.close()
+        self.assertEqual(self.client.get(f"/kiosk/{S}/").status_code, 200)
+
+    def test_kiosk_is_off_until_the_owner_turns_it_on(self):
+        self._login()
+        self.client.post(f"/seller/{S}/settings", data={"point_rate": "5", "open_hours": "", "service_mode": "prepay", "theme": "navy",
+                                                       "csrf_token": session.csrf_token(self.client.cookies.get(session.seller_cookie(S)))})
+        r = self.client.get(f"/kiosk/{S}/")
+        self.assertIn("키오스크가 꺼져 있어요", r.text)
+        self.assertIn('data-theme="navy"', r.text)
+        token = re.search(r'"csrf": "([^"]+)"', r.text).group(1)
+        self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders", json={}, headers={"X-CSRF-Token": token}).status_code, 409)
+
+
+class StoreSuggestionsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conn = _db(Path(tmp.name))
+        self.addCleanup(self.conn.close)
+        self.runtime = FakeRecommenderRuntime(S)
+        for n in range(6):  # kimchi stew with rice six times, cola twice alone
+            t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
+            pos.add_line(self.conn, S, t, "m-kimchi"); pos.add_line(self.conn, S, t, "m-rice")
+            if n < 2:
+                pos.add_line(self.conn, S, t, "m-cola")
+            pos.pay(self.conn, S, t, method="card", runtime=self.runtime)
+
+    def test_popularity_ranks_and_cart_based_suggestions_are_counted_not_predicted(self):
+        ranks = pos.popularity(self.conn, S)
+        self.assertEqual((ranks["m-kimchi"]["rank"], ranks["m-cola"]["rank"]), (1, 3))
+        with_kimchi = pos.cart_suggestions(self.conn, S, ["m-kimchi"])
+        self.assertEqual(with_kimchi[0]["item_id"], "m-rice")
+        self.assertEqual((with_kimchi[0]["times"], with_kimchi[0]["with_title"]), (6, "김치찌개"))
+        empty = pos.cart_suggestions(self.conn, S, [])
+        self.assertEqual([m["item_id"] for m in empty][:2], ["m-kimchi", "m-rice"])
+        self.assertIsNone(empty[0]["with_title"])
+
+    def test_closing_keeps_what_the_pc_learned_and_counts_the_next_day(self):
+        self.assertEqual(pos.events_since_last_closing(self.conn, S), 6)
+        day = pos.business_date(pos._now())
+        pos.close_day(self.conn, S, day)
+        self.assertEqual(pos.events_since_last_closing(self.conn, S), 0)
+        pos.record_learning(self.conn, S, day, {"state": "done", "results": {"text_relation": {"status": "installed"}}})
+        days = pos.closings(self.conn, S)
+        self.assertEqual((days[0]["day"], days[0]["count"], days[0]["learning"]["results"]["text_relation"]["status"]), (day, 6, "installed"))
+
+
 class LegacyGateTest(unittest.TestCase):
     def test_buyer_web_and_lab_are_off_when_asked(self):
         import importlib

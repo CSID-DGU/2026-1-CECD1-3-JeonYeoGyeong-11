@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ko" data-theme="{{ store_theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{ store_name }} 키오스크</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/kiosk.css">
+  <link rel="stylesheet" href="/static/device.css">
+</head>
+<body class="kiosk-body" data-device="kiosk" data-store="{{ store_name }}">
+<div class="dev-stage kiosk-stage">
+  <div class="scene">
+    <div class="kiosk">
+      <i class="cam" data-hint="카메라 · 쓰지 않아요"></i>
+      <div class="kiosk-screen">
+        <div class="kiosk-screen-content" id="screen">
+          {% if not enabled %}
+          <div class="k-off"><h2>키오스크가 꺼져 있어요</h2><p>사장님 화면 → 설정에서 "키오스크 쓰기"를 켜면 이 화면으로 주문을 받을 수 있어요.</p>
+            {% if is_staff %}<a class="kbtn sm" href="/seller/{{ seller_id }}/settings">설정으로 가기</a>{% endif %}</div>
+          {% else %}
+          <!-- start -->
+          <section class="kv kv-start" id="v-start">
+            <div class="hero"><span class="eyebrow">{{ store_name }}</span><h1>주문은 여기서<br>바로 할 수 있어요</h1><p>화면을 눌러 시작하세요</p></div>
+            <div class="board" id="start-board"></div>
+            <div><div class="tap">화면을 눌러 주문 시작</div><p class="tiny">카드·간편결제 전용 · 적립은 주문 끝에</p></div>
+          </section>
+          <!-- dine in or takeout -->
+          <section class="kv kv-kind" id="v-kind" hidden>
+            <h2>어디서 드세요?</h2>
+            <div class="choices">
+              <button type="button" class="choice" data-kind="dine_in"><i>🍽</i>매장에서<small>자리에서 먹고 가요</small></button>
+              {% if settings.takeout_enabled %}<button type="button" class="choice" data-kind="takeout"><i>🥡</i>포장<small>가져갈게요</small></button>{% endif %}
+            </div>
+            <button type="button" class="back" data-go="start">처음으로</button>
+          </section>
+          <!-- menu -->
+          <section class="kv kv-menu" id="v-menu" hidden>
+            <header class="k-top"><div><b>{{ store_name }}</b> <span class="k-kind" id="kind-label"></span></div><button type="button" data-go="restart">처음으로</button></header>
+            <div class="k-body">
+              <nav class="k-rail" id="k-rail">
+                <button type="button" class="active" data-section="">전체</button>
+                {% for s in sections %}<button type="button" data-section="{{ s }}">{{ s }}</button>{% endfor %}
+              </nav>
+              <div class="k-list" id="k-list">
+                <div class="k-rec" id="k-rec" hidden></div>
+                {% for s in sections %}{% for m in menu if m.section == s %}
+                {%- set photo = photos.get(m.item_id, [None])[0] %}
+                <button type="button" class="k-card{{ ' soldout' if m.sold_out }}" data-id="{{ m.item_id }}" data-section="{{ m.section }}" {{ 'disabled' if m.sold_out }}>
+                  {% if photo %}<img src="/media/{{ seller_id }}/{{ photo }}" alt="" loading="lazy">{% else %}<span class="ph">{{ m.title[:1] }}</span>{% endif %}
+                  <span class="k-info"><span class="k-name">{{ m.title }}</span><span class="k-price">{{ "{:,}".format(m.price) }}원</span></span>
+                  {% if m.sold_out %}<span class="k-badge sold">품절</span>{% endif %}
+                </button>
+                {% endfor %}{% endfor %}
+              </div>
+            </div>
+            <div class="k-cart-bar">
+              <div class="k-sum" id="k-sum"><span>담은 메뉴 0개</span><b>0원</b></div>
+              <button type="button" class="kbtn" id="k-checkout" disabled>주문하기</button>
+            </div>
+          </section>
+          <!-- points -->
+          <section class="kv kv-points" id="v-points" hidden>
+            <div class="k-q"><h2 id="k-points-q">포인트 적립할까요?</h2><p>휴대폰 번호를 누르면 {{ settings.point_rate }}% 적립돼요. 번호는 저장하지 않고 뒤 4자리만 남아요.</p></div>
+            <div class="k-phone" id="k-phone">010-</div>
+            <div class="k-pad" id="k-pad">
+              {% for k in ['1','2','3','4','5','6','7','8','9','지움','0','⌫'] %}<button type="button" data-k="{{ k }}">{{ k }}</button>{% endfor %}
+            </div>
+            <div id="k-member-box"></div>
+            <div class="k-actions">
+              <button type="button" class="kbtn" id="k-points-ok">적립하고 결제</button>
+              <button type="button" class="kbtn light" id="k-points-skip">적립 안 하고 결제</button>
+            </div>
+          </section>
+          <!-- pay -->
+          <section class="kv kv-pay" id="v-pay" hidden>
+            <div id="pay-choose">
+              <h2>결제 방법을 골라요</h2>
+              <p class="k-amount" id="pay-amount">0원</p>
+              <div class="k-methods">
+                {% for key, label in methods.items() %}<button type="button" data-method="{{ key }}">{{ label }}<small>{{ '아래 리더기에 카드를 꽂아요' if key == 'card' else '휴대폰을 리더기에 대요' }}</small></button>{% endfor %}
+              </div>
+              <label class="k-demo" style="margin-top:14px;justify-content:center"><input type="checkbox" id="k-fail"> 승인 거부 연출 (데모)</label>
+              <button type="button" class="kbtn light sm" data-go="menu" style="margin-top:10px">메뉴로 돌아가기</button>
+            </div>
+            <div id="pay-wait" class="k-wait" hidden>
+              <p class="k-amount" id="pay-amount2">0원</p>
+              <p id="pay-msg">아래 리더기에 카드를 꽂아 주세요</p>
+              <div class="arrow">↓</div>
+              <small>승인이 끝나면 주문 번호가 나와요</small>
+            </div>
+            <div id="pay-fail" class="k-fail" hidden>승인이 안 됐어요. 다른 카드나 다른 방법으로 다시 해 주세요.</div>
+          </section>
+          <!-- done -->
+          <section class="kv kv-done" id="v-done" hidden>
+            <div class="k-check">✓</div>
+            <h2>주문이 들어갔어요</h2>
+            <p class="k-no-label">주문 번호</p>
+            <p class="k-no" id="done-no">0</p>
+            <p id="done-sub"></p>
+            <p class="k-count" id="done-count">10초 뒤 처음 화면으로 돌아가요</p>
+            <button type="button" class="kbtn light sm" data-go="restart">바로 처음으로</button>
+          </section>
+          <!-- sheets -->
+          <div class="k-sheet-wrap" id="sheet-item" hidden><div class="k-sheet" id="sheet-item-body"></div></div>
+          <div class="k-sheet-wrap" id="sheet-cart" hidden><div class="k-sheet" id="sheet-cart-body"></div></div>
+          <div class="k-idle" id="k-idle" hidden><div class="box"><h3>아직 주문 중이세요?</h3><p id="idle-count">15초 뒤 처음 화면으로 돌아가요</p><button type="button" class="kbtn" id="idle-stay">네, 계속할게요</button></div></div>
+          <div class="k-toast" id="k-toast" hidden></div>
+          {% endif %}
+          <div class="dev-boot" hidden>
+            <div class="b-logo">OI-KIOSK<small>SELF ORDER 21.5</small></div>
+            <ul><li>시스템 점검</li><li>카드 단말 연결 (데모)</li><li>영수증 프린터 연결</li><li>{{ store_name }} 메뉴 불러오기</li></ul>
+            <div class="bar"><i></i></div>
+          </div>
+          <div class="dev-off" hidden><span>전원이 꺼져 있어요 · 화면을 누르세요</span></div>
+        </div>
+      </div>
+      <div class="k-logo">OI-KIOSK</div>
+      <div class="kiosk-panel">
+        <div class="k-reader" data-hint="카드 리더기 · 결제할 때 카드를 꽂거나 휴대폰을 대요"><div class="slot"></div><div class="k-card"></div><div class="nfc"></div><div class="k-phone"></div><i class="led r-led"></i><div class="r-label">IC · 터치</div></div>
+        <div class="k-printer" data-hint="주문표 출구 · 주문 번호가 적힌 종이가 나와요"><div class="slot"></div><i class="led p-led"></i><div class="r-label">주문표</div><div class="kiosk-paper"><div class="paper-inner"></div></div></div>
+      </div>
+      <div class="k-speaker"></div>
+      <div class="k-foot"></div>
+    </div>
+  </div>
+</div>
+<div class="dev-bar">
+  <button type="button" id="dev-focus" aria-pressed="false">화면만 보기</button>
+  <button type="button" id="dev-sound" aria-pressed="false">소리 끄기</button>
+  <button type="button" data-power>전원</button>
+  {% if is_staff %}<a href="/pos/{{ seller_id }}/">POS로</a>{% endif %}
+</div>
+<p class="dev-note">실물 키오스크를 흉내 낸 화면이에요. 카드 승인과 주문표 출력은 연출이고 실제 결제는 없어요. 손님 번호는 저장하지 않아요.</p>
+<div class="dev-modal" id="dev-print-modal" hidden>
+  <div class="sheet"><div class="print-sheet"></div>
+    <div class="actions"><button type="button" id="dev-print-again">다시 출력</button><button type="button" class="primary" id="dev-print-close">닫기</button></div>
+  </div>
+</div>
+<script>
+window.KIOSK = {{ {"seller": seller_id, "csrf": csrf_token or '', "store": store_name, "enabled": enabled, "memos": memos | list, "point_rate": settings.point_rate,
+                  "menu": menu | map(attribute='item_id') | list} | tojson }};
+window.KIOSK_MENU = {{ dict(menu | map(attribute='item_id') | zip(menu) ) | tojson if false else '{}' }};
+</script>
+<script>
+(function () {
+  var items = {};
+  {% for m in menu %}items[{{ m.item_id | tojson }}] = {{ {"id": m.item_id, "title": m.title, "price": m.price, "section": m.section, "sold_out": m.sold_out, "description": m.description, "photo": photos.get(m.item_id, [None])[0]} | tojson }};
+  {% endfor %}
+  window.KIOSK.items = items;
+})();
+</script>
+<script src="/static/device.js"></script>
+<script src="/static/kiosk.js"></script>
+</body>
+</html>

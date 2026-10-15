@@ -35,6 +35,9 @@ KST = dt.timezone(dt.timedelta(hours=9))
 METHODS = {"card": "카드", "cash": "현금", "easy": "간편결제", "transfer": "계좌이체", "points": "포인트"}
 KINDS = {"dine_in": "매장", "takeout": "포장"}
 SERVICE_MODES = {"postpay": "후불 (식사 후 결제)", "prepay": "선불 (주문할 때 결제)"}
+CHANNELS = {"pos": "POS", "kiosk": "키오스크"}
+# Colour themes an owner can pick for their screens (CSS [data-theme] in style.css).
+THEMES = {"olive": "올리브", "charcoal": "차콜", "navy": "네이비", "terracotta": "테라코타", "teal": "틸", "plum": "플럼"}
 _NS = uuid.UUID("2b1f7c61-8a1e-5d4b-9c3e-6f7a8b9c0d1e")
 _PHONE = re.compile(r"^01[016789]\d{7,8}$")
 MEMOS = ("덜 맵게", "맵게", "곱빼기", "양 적게", "얼음 적게", "따로 포장", "빨리 부탁")
@@ -67,11 +70,16 @@ def settings(conn, seller_id: str) -> dict[str, Any]:
                          (secrets.token_hex(16), seller_id))
         s = row(conn, "SELECT * FROM pos_settings WHERE seller_id = ?", (seller_id,))
     s["service_mode_label"] = SERVICE_MODES.get(s["service_mode"], s["service_mode"])
+    if s.get("theme") not in THEMES:
+        s["theme"] = "olive"
+    s["theme_label"] = THEMES[s["theme"]]
+    s["kiosk_enabled"] = bool(s.get("kiosk_enabled"))
     return s
 
 
 def save_settings(conn, seller_id: str, *, point_rate: int, open_hours: str, service_mode: str = "postpay",
-                  takeout_enabled: bool = True, time_limit: int = 0) -> None:
+                  takeout_enabled: bool = True, time_limit: int = 0, theme: str = "olive",
+                  kiosk_enabled: bool = False) -> None:
     """How this store runs its counter (the floor plan itself is pos_layout)."""
     if not 0 <= point_rate <= 20:
         raise ContractError("INVALID_TYPE", "/point_rate")
@@ -79,11 +87,14 @@ def save_settings(conn, seller_id: str, *, point_rate: int, open_hours: str, ser
         raise ContractError("INVALID_ENUM_VALUE", "/service_mode")
     if not 0 <= time_limit <= 600:
         raise ContractError("INVALID_TYPE", "/time_limit")
+    if theme not in THEMES:
+        raise ContractError("INVALID_ENUM_VALUE", "/theme")
     settings(conn, seller_id)
     with conn:
-        conn.execute("UPDATE pos_settings SET point_rate = ?, open_hours = ?, service_mode = ?, takeout_enabled = ?, time_limit = ? "
-                     "WHERE seller_id = ?", (point_rate, (open_hours or "").strip()[:60] or None, service_mode,
-                                             1 if takeout_enabled else 0, int(time_limit), seller_id))
+        conn.execute("UPDATE pos_settings SET point_rate = ?, open_hours = ?, service_mode = ?, takeout_enabled = ?, time_limit = ?, "
+                     "theme = ?, kiosk_enabled = ? WHERE seller_id = ?",
+                     (point_rate, (open_hours or "").strip()[:60] or None, service_mode, 1 if takeout_enabled else 0,
+                      int(time_limit), theme, 1 if kiosk_enabled else 0, seller_id))
 
 
 # --- menu ----------------------------------------------------------------------------
@@ -127,7 +138,7 @@ def _open(conn, seller_id: str, ticket_id: str) -> dict[str, Any]:
 
 
 def open_ticket(conn, seller_id: str, *, table_no: Optional[int], guests: int = 1, at: Optional[str] = None,
-                ticket_id: Optional[str] = None, kind: Optional[str] = None) -> dict[str, Any]:
+                ticket_id: Optional[str] = None, kind: Optional[str] = None, channel: str = "pos") -> dict[str, Any]:
     """The table's open check, or a new one. Without a table it is a counter order: takeout, or
     (kind dine_in) eaten in the store at no particular table; it gets the day's call number."""
     settings(conn, seller_id)
@@ -148,10 +159,25 @@ def open_ticket(conn, seller_id: str, *, table_no: Optional[int], guests: int = 
         call_no = _next_call_no(conn, seller_id, at)
     ticket_id = ticket_id or uuid.uuid4().hex
     with conn:
-        conn.execute("INSERT INTO pos_tickets (seller_id, ticket_id, table_no, table_name, call_no, kind, guests, status, opened_at) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)",
-                     (seller_id, ticket_id, table_no, table_name, call_no, kind, max(1, min(int(guests or 1), 30)), at))
+        conn.execute("INSERT INTO pos_tickets (seller_id, ticket_id, table_no, table_name, call_no, kind, guests, status, opened_at, channel) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)",
+                     (seller_id, ticket_id, table_no, table_name, call_no, kind, max(1, min(int(guests or 1), 30)), at,
+                      channel if channel in CHANNELS else "pos"))
     return _ticket(conn, seller_id, ticket_id)
+
+
+def abandon_kiosk_orders(conn, seller_id: str, minutes: int = 10, now: Optional[str] = None) -> int:
+    """A kiosk order nobody finished (walked away before paying) is closed after `minutes`, so
+    the floor and the kitchen never show it. Nothing of it reaches B."""
+    cutoff = (_parse(now or _now()) - dt.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S")
+    stale = rows(conn, "SELECT ticket_id FROM pos_tickets WHERE seller_id = ? AND status = 'open' AND channel = 'kiosk' "
+                       "AND opened_at < ? AND ticket_id NOT IN (SELECT ticket_id FROM pos_payments WHERE seller_id = ? AND refunded_at IS NULL)",
+                 (seller_id, cutoff, seller_id))
+    with conn:
+        for t in stale:
+            conn.execute("UPDATE pos_tickets SET status = 'void', note = '키오스크 미완료' WHERE seller_id = ? AND ticket_id = ?",
+                         (seller_id, t["ticket_id"]))
+    return len(stale)
 
 
 def _next_call_no(conn, seller_id: str, at: str) -> int:
@@ -349,6 +375,7 @@ def view(conn, seller_id: str, ticket_id: str) -> dict[str, Any]:
     m = member(conn, seller_id, t["member_id"]) if t["member_id"] else None
     rate = settings(conn, seller_id)["point_rate"]
     return {**t, "lines": lines, "subtotal": subtotal, "total": total, "paid": paid, "due": max(0, total - paid),
+            "channel_label": CHANNELS.get(t.get("channel") or "pos", "POS"),
             "payments": [dict(p, method_label=METHODS[p["method"]]) for p in payments], "member": m,
             "unsent": sum(1 for l in lines if l["state"] == "new"), "kind_label": KINDS[t["kind"]],
             "label": ticket_label(conn, seller_id, t, long=True), "short_label": ticket_label(conn, seller_id, t),
@@ -664,3 +691,82 @@ def menu_pairs(conn, seller_id: str, limit: int = 8, min_count: int = 3) -> list
                     "share": round(100 * c / min(single[a], single[b]))})
     out.sort(key=lambda p: (-p["lift"] * min(p["count"], 30), -p["count"]))
     return out[:limit]
+
+
+def popularity(conn, seller_id: str, days: int = 30) -> dict[str, dict[str, int]]:
+    """Each menu's rank by units sold in the last `days` days (1 = best seller), from completed
+    orders. The screens put this next to the model's picks so what the model changed is visible."""
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+    c: Counter = Counter()
+    for o in orders_db.list_orders(conn, seller_id):
+        if o["status"] == "completed" and (o.get("completed_at") or "") >= since:
+            for i in o["items"]:
+                c[i["item_id_local"]] += i["quantity"]
+    out = {}
+    for rank, (item, n) in enumerate(c.most_common(), start=1):
+        out[item] = {"rank": rank, "count": n}
+    return out
+
+
+def cart_suggestions(conn, seller_id: str, cart: Iterable[str], limit: int = 4, exclude: Iterable[str] = ()) -> list[dict[str, Any]]:
+    """Menus that this store's past checks ordered together with what is in the cart now
+    (counted, not a model): for a walk-in or a kiosk guest the store knows nothing else about.
+    With an empty cart, the best sellers of the last 30 days."""
+    on_sale = {m["item_id"]: m for m in menu(conn, seller_id) if not m["sold_out"]}
+    cart = [c for c in cart if c in on_sale] if cart else []
+    skip = set(cart) | set(exclude)
+    out: list[dict[str, Any]] = []
+    if cart:
+        together: Counter = Counter()
+        support: Counter = Counter()
+        for o in orders_db.list_orders(conn, seller_id):
+            if o["status"] != "completed":
+                continue
+            items = {i["item_id_local"] for i in o["items"]}
+            hit = items & set(cart)
+            if not hit:
+                continue
+            support.update(hit)
+            for other in items - set(cart):
+                together[other] += 1
+        titles = {i: m["title"] for i, m in on_sale.items()}
+        for item, n in together.most_common():
+            if item in skip or item not in on_sale or n < 3:
+                continue
+            anchor = max(cart, key=lambda c: support[c])
+            out.append(dict(on_sale[item], times=n, with_title=titles.get(anchor, "")))
+            if len(out) >= limit:
+                break
+    if len(out) < limit:
+        for item, p in sorted(popularity(conn, seller_id).items(), key=lambda kv: kv[1]["rank"]):
+            if item in skip or item not in on_sale or any(x["item_id"] == item for x in out):
+                continue
+            out.append(dict(on_sale[item], times=p["count"], with_title=None))
+            if len(out) >= limit:
+                break
+    return out
+
+
+def closings(conn, seller_id: str, limit: int = 14) -> list[dict[str, Any]]:
+    """Recent day closings, newest first, with what the store's PC learned after each."""
+    out = []
+    for r in rows(conn, "SELECT business_date, closed_at, summary_json, learning_json FROM pos_closings WHERE seller_id = ? "
+                        "ORDER BY business_date DESC LIMIT ?", (seller_id, limit)):
+        summary = json.loads(r["summary_json"] or "{}")
+        out.append({"day": r["business_date"], "closed_at": r["closed_at"], "revenue": summary.get("revenue", 0),
+                    "count": summary.get("count", 0), "learning": json.loads(r["learning_json"]) if r["learning_json"] else None})
+    return out
+
+
+def record_learning(conn, seller_id: str, day: str, record: dict[str, Any]) -> None:
+    with conn:
+        conn.execute("UPDATE pos_closings SET learning_json = ? WHERE seller_id = ? AND business_date = ?",
+                     (json.dumps(record, ensure_ascii=False), seller_id, day))
+
+
+def events_since_last_closing(conn, seller_id: str) -> int:
+    """Paid checks after the last closing: what the next learning day will hold."""
+    last = row(conn, "SELECT MAX(closed_at) AS t FROM pos_closings WHERE seller_id = ?", (seller_id,))
+    since = (last or {}).get("t") or "0000"
+    return conn.execute("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = ? AND status = 'paid' AND paid_at > ?",
+                        (seller_id, since)).fetchone()[0]

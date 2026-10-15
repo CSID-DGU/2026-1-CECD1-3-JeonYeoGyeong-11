@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from commerce.services.merchant_api import (accounts_db, accounts_service, fulfillment, orders_db, orders_service, pos_db,
-                                            pos_layout, pos_service as pos, social_db)
+                                            pos_layout, pos_service as pos, shop_db, social_db)
 from commerce.services.merchant_api.platform_dataset import export_seller_input
 
 KST = pos.KST
@@ -221,10 +221,34 @@ STORES: list[Restaurant] = [
 
 # --- how each store works and what its floor looks like (24 x 14 grid cells) -----------------
 
-STYLE = {  # service mode, table time limit (minutes, 0 none), takeout
-    "hansik": ("postpay", 0, True), "bbq": ("postpay", 120, False), "bunsik": ("prepay", 0, True),
-    "cafe": ("prepay", 0, True), "chinese": ("postpay", 0, True), "salad": ("prepay", 0, True),
+STYLE = {  # service mode, table time limit (minutes, 0 none), takeout, colour theme, kiosk
+    "hansik": ("postpay", 0, True, "olive", False), "bbq": ("postpay", 120, False, "charcoal", False),
+    "bunsik": ("prepay", 0, True, "terracotta", True), "cafe": ("prepay", 0, True, "navy", True),
+    "chinese": ("postpay", 0, True, "plum", False), "salad": ("prepay", 0, True, "teal", True),
 }
+PHOTOS = Path(__file__).resolve().parents[2] / "apps" / "static" / "menu"  # one JPEG per menu id, with credits.json
+
+
+def install_menu_photos(conn, seller_id: str, store: Restaurant, media_folder: Optional[Path]) -> int:
+    """Copy the demo photo of each menu into the store's media folder (next to its DB, like an
+    upload) and register it as the menu's picture, once. Menus without a photo keep the
+    placeholder. Returns how many were added."""
+    if media_folder is None or not PHOTOS.is_dir():
+        return 0
+    have = shop_db.photos(conn, seller_id)
+    added = 0
+    now = _iso(dt.datetime.now(dt.timezone.utc))
+    for item_id, *_ in store.menu:
+        src = PHOTOS / (item_id + ".jpg")
+        if have.get(item_id) or not src.is_file():
+            continue
+        media_folder.mkdir(parents=True, exist_ok=True)
+        name = "menu-%s.jpg" % item_id.replace("_", "-")
+        (media_folder / name).write_bytes(src.read_bytes())
+        with conn:
+            shop_db.add_photo(conn, seller_id, item_id, name, now)
+        added += 1
+    return added
 
 
 def _t(zone, name, seats, shape, x, y, w, h):
@@ -379,23 +403,24 @@ def _basket(store: Restaurant, rng: random.Random, guests: int, member: Optional
     return sorted(lines.items())
 
 
-def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetime] = None) -> dict[str, int]:
+def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetime] = None,
+               media_folder: Optional[Path] = None) -> dict[str, int]:
     now = (now or DEFAULT_NOW).replace(microsecond=0)
     for ensure in (orders_db.ensure_schema, social_db.ensure_schema, accounts_db.ensure_schema, fulfillment.ensure_schema,
-                   pos_db.ensure_schema):
+                   pos_db.ensure_schema, shop_db.ensure_schema):
         ensure(conn)
     added = {"tickets": 0, "open": 0}
     if accounts_db.fetch_seller_account(conn, seller_id, OWNER) is None:
         accounts_service.signup_seller(conn, seller_id=seller_id, username=OWNER, display_name=store.name, password=PASSWORD,
                                        business_reg_no=store.reg_no, business_open_date="20190301", business_rep_name="데모")
     pos.settings(conn, seller_id)
-    mode, time_limit, takeout_ok = STYLE.get(store.key, ("postpay", 0, True))
+    mode, time_limit, takeout_ok, theme, kiosk = STYLE.get(store.key, ("postpay", 0, True, "olive", False))
     with conn:  # a fixed salt so the generated member ids repeat (a real store's is random)
         conn.execute("UPDATE pos_settings SET member_salt = ? WHERE seller_id = ?",
                      (hashlib.sha256(("salt/" + store.key).encode()).hexdigest()[:32], seller_id))
         social_db.save_store_settings(conn, seller_id, 10, 3, store.intro)
     pos.save_settings(conn, seller_id, point_rate=5, open_hours=store.hours, service_mode=mode, takeout_enabled=takeout_ok,
-                      time_limit=time_limit)
+                      time_limit=time_limit, theme=theme, kiosk_enabled=kiosk)
     if store.key in PLANS:
         pos_layout.install(conn, seller_id, PLANS[store.key]())
     tables = pos_layout.tables(conn, seller_id)
@@ -408,6 +433,7 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
                                                  description_text=desc, category_path=["식당", section], display_price_minor=price)
         listed = _iso(new_from if item_id == store.new_item else start - dt.timedelta(days=1))
         _backdate_listing(conn, seller_id, item_id, listed)
+    added["photos"] = install_menu_photos(conn, seller_id, store, media_folder)
 
     rng = random.Random("restaurant-" + store.key)
     members = _members(store, rng)
@@ -460,8 +486,10 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
                     fit = min(t["seats"] for t in free)
                     snug = [t for t in free if t["seats"] <= max(fit, 4)]
                     table = snug[k % len(snug)]["no"]
+            # a kiosk store takes most counter orders at the kiosk (the history shows both devices)
+            channel = "kiosk" if kiosk and table is None and drng.random() < 0.7 else "pos"
             pos.open_ticket(conn, seller_id, table_no=table, guests=guests, at=_iso(opened), ticket_id=ticket_id,
-                            kind="takeout" if takeout else "dine_in")
+                            kind="takeout" if takeout else "dine_in", channel=channel)
             for j, (item, qty) in enumerate(lines):
                 memo = drng.choice(pos.MEMOS) if drng.random() < 0.08 else None
                 pos.add_line(conn, seller_id, ticket_id, item, qty, memo, at=_iso(opened + dt.timedelta(minutes=1)),
@@ -583,7 +611,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             raise SystemExit(1)
         conn = orders_db.connect(db_path)
         try:
-            added = seed_store(conn, seller_id, store, now)
+            added = seed_store(conn, seller_id, store, now, media_folder=folder / "media")
             stats = summary(conn, seller_id)
             if args.export:
                 out = Path(args.export)
@@ -592,9 +620,9 @@ def main(argv: Optional[list[str]] = None) -> None:
         finally:
             conn.close()
         totals.append({"seller_id": seller_id, "store": store.name, "key": store.key, **stats})
-        print("%s %s: +%d checks (open %d) · menu %d · members %d · paid %d · revenue %s원"
-              % (seller_id, store.name, added["tickets"], added["open"], stats["menu"], stats["members"], stats["tickets_paid"],
-                 format(stats["revenue"], ",")))
+        print("%s %s: +%d checks (open %d) · menu %d (사진 +%d) · members %d · paid %d · revenue %s원"
+              % (seller_id, store.name, added["tickets"], added["open"], stats["menu"], added.get("photos", 0), stats["members"],
+                 stats["tickets_paid"], format(stats["revenue"], ",")))
     if args.export:
         Path(args.export, "summary.json").write_text(json.dumps(totals, ensure_ascii=False, indent=2), encoding="utf-8")
 

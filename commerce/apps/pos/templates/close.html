@@ -2,34 +2,52 @@
 {% block content %}
 <div class="pos-close">
   <div class="pos-section-head"><h1>{{ summary.day }} 마감</h1>
-    {% if summary.closed %}<span class="badge solid">마감 완료 · {{ summary.closed.closed_at | kst('%H:%M') }}</span>{% endif %}</div>
-  {% if error %}<div class="notice warn">아직 결제하지 않은 테이블·포장이 있어요. 결제하거나 취소한 뒤 마감해 주세요.</div>{% endif %}
+    {% if summary.closed %}<span class="badge solid">마감 완료 · {{ summary.closed.closed_at | kst('%H:%M') }}</span>{% endif %}
+    {% if request.query_params.get('learn') == 'busy' %}<span class="badge">학습이 이미 돌고 있어요</span>{% endif %}</div>
+  {% if error %}<div class="notice warn">아직 결제하지 않은 테이블이나 포장 주문이 있어요. 결제하거나 취소한 뒤 마감해 주세요.</div>{% endif %}
   <div class="pos-strip">
-    <div><span>매출</span><strong>{{ "{:,}".format(summary.revenue) }}원</strong></div>
+    <div><span>매출</span><strong class="won">{{ "{:,}".format(summary.revenue) }}원</strong></div>
     <div><span>결제</span><strong>{{ summary.count }}건</strong></div>
     <div><span>손님</span><strong>{{ summary.guests }}명</strong></div>
-    <div><span>객단가</span><strong>{{ "{:,}".format(summary.per_guest) }}원</strong></div>
+    <div><span>객단가</span><strong class="won">{{ "{:,}".format(summary.per_guest) }}원</strong></div>
     <div><span>회원 결제</span><strong>{{ summary.member_share }}%</strong></div>
   </div>
-  <div class="grid cols-2 mt-12">
-    <div class="card stack">
-      <h2 class="section-title flush">결제 수단별</h2>
+  <div class="close-grid">
+    <div class="panel"><div class="panel-h">결제 수단별</div>
       <table class="mini-table"><tbody>
-        {% for label, amount in summary.by_method %}<tr><td>{{ label }}</td><td class="num">{{ "{:,}".format(amount) }}원</td></tr>{% else %}<tr><td colspan="2">아직 결제가 없어요.</td></tr>{% endfor %}
-        {% if summary.discount %}<tr><td>할인</td><td class="num">−{{ "{:,}".format(summary.discount) }}원</td></tr>{% endif %}
-        {% if summary.refunds %}<tr><td>결제 취소 {{ summary.refunds }}건</td><td class="num">−{{ "{:,}".format(summary.refunded_amount) }}원</td></tr>{% endif %}
+        {% for label, amount in summary.by_method %}<tr><td style="padding-left:12px">{{ label }}</td><td class="num" style="padding-right:12px">{{ "{:,}".format(amount) }}원</td></tr>{% else %}<tr><td colspan="2" class="muted" style="padding-left:12px">아직 결제가 없어요.</td></tr>{% endfor %}
+        {% if summary.discount %}<tr><td style="padding-left:12px">할인</td><td class="num" style="padding-right:12px">−{{ "{:,}".format(summary.discount) }}원</td></tr>{% endif %}
+        {% if summary.refunds %}<tr><td style="padding-left:12px">결제 취소 {{ summary.refunds }}건</td><td class="num" style="padding-right:12px">−{{ "{:,}".format(summary.refunded_amount) }}원</td></tr>{% endif %}
       </tbody></table>
     </div>
-    <div class="card stack">
-      <h2 class="section-title flush">많이 나간 메뉴</h2>
+    <div class="panel"><div class="panel-h">많이 나간 메뉴</div>
       <table class="mini-table"><tbody>
-        {% for title, n in summary.top_items %}<tr><td>{{ title }}</td><td class="num">{{ n }}개</td></tr>{% else %}<tr><td>-</td></tr>{% endfor %}
+        {% for title, n in summary.top_items %}<tr><td style="padding-left:12px">{{ title }}</td><td class="num" style="padding-right:12px">{{ n }}개</td></tr>{% else %}<tr><td class="muted" style="padding-left:12px">-</td></tr>{% endfor %}
       </tbody></table>
+    </div>
+    <div class="panel"><div class="panel-h">마감 뒤 학습 <span class="muted" style="font-weight:500;font-size:12px">이 PC 안에서만</span></div>
+      <div class="close-learn" style="padding:12px">
+        {%- set run = running if running and running.state == 'running' else None -%}
+        {% if run %}
+        <div class="st running"><i></i>오늘 기록으로 학습하는 중…</div>
+        <ul><li>결제 {{ summary.count }}건의 메뉴와 시각만 씁니다.</li><li>끝나면 이 칸에 결과가 남아요. 새로 고침해 보세요.</li></ul>
+        {% elif learning %}
+        <div class="st {{ 'error' if learning.error else 'done' }}"><i></i>{{ '학습을 못 했어요' if learning.error else '학습을 마쳤어요' }} · {{ learning.finished_at | kst('%H:%M') }}</div>
+        <ul>
+          {% if learning.error %}<li>{{ '추천 모델이 연결되지 않았어요.' if learning.error == 'not_connected' else learning.error }}</li>
+          {% else %}{% for variant, r in learning.results.items() %}<li>{{ '텍스트+관계' if variant == 'text_relation' else '텍스트' }} 모델: {{ {'installed': '우리 가게 층을 새로 적용', 'rejected': '검사에서 공통 모델이 더 나아 그대로 둠', 'skipped': '데이터가 적거나 모델 없음'}.get(r.status, r.status) }}</li>{% endfor %}
+          <li>다음 라운드는 이 결과의 가중치만 가져가요. 주문 기록은 나가지 않아요.</li>{% endif %}
+        </ul>
+        {% else %}
+        <div class="st"><i></i>마감하면 학습이 시작돼요</div>
+        <ul><li>마지막 마감 뒤 결제 {{ pending }}건이 다음 학습 날에 들어가요.</li><li>라운드는 하루치 마감을 묶어 한 번만 보내요. 마감을 여러 번 눌러도 같아요.</li></ul>
+        {% endif %}
+      </div>
     </div>
   </div>
-  <form method="post" action="/pos/{{ seller_id }}/close" class="mt-12"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
-    <button class="btn primary pos-big" type="submit" {{ 'disabled' if open_tables }}>{{ '다시 마감' if summary.closed else '오늘 마감하기' }}</button>
-    {% if open_tables %}<span class="muted-note">진행 중인 주문 {{ open_tables }}건</span>{% endif %}
+  <form method="post" action="/pos/{{ seller_id }}/close" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+    <button class="key accent big" type="submit" {{ 'disabled' if open_tables }}>{{ '다시 마감하고 학습' if summary.closed else '오늘 마감하기' }}</button>
+    {% if open_tables %}<span class="muted" style="font-size:13px">진행 중인 주문 {{ open_tables }}건</span>{% endif %}
   </form>
 </div>
 {% endblock %}

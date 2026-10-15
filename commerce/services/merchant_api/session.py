@@ -51,6 +51,13 @@ def seller_cookie(seller_id: str) -> str:
     return _cookie_name("seller", seller_id)
 
 
+def kiosk_cookie(seller_id: str) -> str:
+    """The cookie that marks a browser as this store's kiosk. A staff member opens the kiosk
+    page once on that device; afterwards it works without anyone logged in, and it can only
+    do what a customer at a kiosk can (its own order, its own payment)."""
+    return _cookie_name("kiosk", seller_id)
+
+
 def _b64encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 

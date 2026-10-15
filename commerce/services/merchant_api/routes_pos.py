@@ -7,6 +7,7 @@ X-CSRF-Token header.
 from __future__ import annotations
 
 import datetime as dt
+import json
 from typing import Any, Optional
 
 from fastapi import Body, Depends, FastAPI, Request
@@ -14,7 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from commerce.packages.contracts.errors import ContractError
-from commerce.services.merchant_api import orders_service, pos_service as pos, session
+from commerce.services.merchant_api import orders_service, personalization, pos_db, pos_service as pos, session, shop_db
 from commerce.services.merchant_api.routes_sns import ScreenDeps
 
 ERRORS = {
@@ -30,18 +31,41 @@ def _today() -> str:
     return dt.datetime.now(pos.KST).date().isoformat()
 
 
-def recommendations(conn, seller_id: str, member_id: Optional[str], runtime, exclude: set[str] = frozenset()) -> dict[str, Any]:
-    """Up to four menus to suggest at the counter: B's ranking for this member, or the store's
-    popular ones for a walk-in. Sold-out menus are skipped (A knows stock, B does not)."""
-    rec = orders_service.get_recommendations_for_display(conn, seller_id=seller_id, customer_id_local=member_id or "walk-in",
-                                                        top_n=10, runtime=runtime)
+def recommendations(conn, seller_id: str, member_id: Optional[str], runtime, exclude: set[str] = frozenset(),
+                    cart: Optional[list[str]] = None) -> dict[str, Any]:
+    """What the screens suggest next to an order.
+
+    - `items`: B's ranking for this member (up to four, sold-out and already-ordered menus
+      skipped; A knows stock, B does not). Each carries the menu's rank by sales (`pop_rank`)
+      so a pick that is not simply a best seller is visible as the model's own.
+    - `usual`: what this member ordered most (counted).
+    - `cart`: for anyone, member or not, what the store's past checks ordered together with the
+      menus in the cart now (counted); with an empty cart, the best sellers.
+    """
     menu = {m["item_id"]: m for m in pos.menu(conn, seller_id)}
-    picks = [menu[e["item_id_local"]] for e in rec["items"]
-             if e["item_id_local"] in menu and not menu[e["item_id_local"]]["sold_out"] and e["item_id_local"] not in exclude][:4]
-    label = orders_service.recommendation_label(rec)
+    ranks = pos.popularity(conn, seller_id)
+    picks, label, model = [], None, None
+    if member_id:
+        rec = orders_service.get_recommendations_for_display(conn, seller_id=seller_id, customer_id_local=member_id,
+                                                            top_n=10, runtime=runtime)
+        label = orders_service.recommendation_label(rec)
+        model = rec.get("model_version")
+        for e in rec["items"]:
+            m = menu.get(e["item_id_local"])
+            if m is None or m["sold_out"] or e["item_id_local"] in exclude:
+                continue
+            picks.append(dict(m, pop_rank=ranks.get(e["item_id_local"], {}).get("rank")))
+            if len(picks) >= 4:
+                break
     usual = pos.usual_menu(conn, seller_id, member_id) if member_id else []
-    return {"items": picks, "label": label, "model": rec.get("model_version"), "personal": bool(member_id) and label is None,
-            "usual": usual}
+    cart_based = pos.cart_suggestions(conn, seller_id, cart or [], exclude=exclude)
+    photos = shop_db.photos(conn, seller_id)
+    for group in (picks, usual, cart_based):
+        for m in group:
+            m["photo"] = photos.get(m["item_id"], [None])[0]
+    return {"items": picks, "label": label, "model": model, "personal": bool(member_id) and label is None,
+            "usual": usual, "cart": cart_based, "cart_mode": "together" if cart else "popular",
+            "menu_count": len(menu), "differs": sum(1 for p in picks if (p.get("pop_rank") or 99) > 5)}
 
 
 def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
@@ -53,8 +77,8 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
 
     def state(conn, request: Request, seller_id: str, ticket_id: str, extra: Optional[dict] = None) -> JSONResponse:
         v = pos.view(conn, seller_id, ticket_id)
-        rec = recommendations(conn, seller_id, v["member_id"], request.app.state.merchant.runtime,
-                              {l["item_id_local"] for l in v["lines"] if not l["voided_at"]})
+        cart = [l["item_id_local"] for l in v["lines"] if not l["voided_at"]]
+        rec = recommendations(conn, seller_id, v["member_id"], request.app.state.merchant.runtime, set(cart), cart=cart)
         return JSONResponse({"ticket": v, "recommend": rec, **(extra or {})})
 
     def api(fn):
@@ -69,8 +93,12 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
 
     @app.get("/pos/{seller_id}/")
     def pos_floor(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller)):
+        pos.abandon_kiosk_orders(conn, seller_id)
+        photos = shop_db.photos(conn, seller_id)
+        idle = [{"title": m["title"], "price": m["price"], "photo": ("/media/%s/%s" % (seller_id, photos[m["item_id"]][0])) if photos.get(m["item_id"]) else None}
+                for m in pos.cart_suggestions(conn, seller_id, [], limit=3)]  # the customer display's idle picture
         return templates.TemplateResponse(request, "floor.html", {
-            "seller_id": seller_id, "staff": staff, "screen": "floor", "floor": pos.floor(conn, seller_id),
+            "seller_id": seller_id, "staff": staff, "screen": "floor", "floor": pos.floor(conn, seller_id), "idle_picks": idle,
             "kitchen": len(pos.kitchen_queue(conn, seller_id)), "today": pos.day_summary(conn, seller_id, _today())})
 
     @app.get("/pos/{seller_id}/tables/{table_no}")
@@ -89,11 +117,11 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
         if v["status"] != "open":
             return RedirectResponse(f"/pos/{seller_id}/receipts/{ticket_id}", status_code=303)
         items = pos.menu(conn, seller_id)
-        rec = recommendations(conn, seller_id, v["member_id"], request.app.state.merchant.runtime,
-                              {l["item_id_local"] for l in v["lines"] if not l["voided_at"]})
+        cart = [l["item_id_local"] for l in v["lines"] if not l["voided_at"]]
+        rec = recommendations(conn, seller_id, v["member_id"], request.app.state.merchant.runtime, set(cart), cart=cart)
         return templates.TemplateResponse(request, "ticket.html", {
             "seller_id": seller_id, "staff": staff, "screen": "ticket", "ticket": v, "menu": items,
-            "sections": pos.sections(items), "recommend": rec, "memos": pos.MEMOS,
+            "sections": pos.sections(items), "recommend": rec, "memos": pos.MEMOS, "photos": shop_db.photos(conn, seller_id),
             "table_choices": pos.table_choices(conn, seller_id), "settings": pos.settings(conn, seller_id),
             "methods": pos.METHODS})
 
@@ -105,6 +133,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
 
     @app.get("/pos/{seller_id}/kitchen")
     def pos_kitchen(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller)):
+        pos.abandon_kiosk_orders(conn, seller_id)
         return templates.TemplateResponse(request, "kitchen.html", {
             "seller_id": seller_id, "staff": staff, "screen": "kitchen", "queue": pos.kitchen_queue(conn, seller_id),
             "now": dt.datetime.now(dt.timezone.utc)})
@@ -113,19 +142,38 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
     def pos_close_screen(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller),
                          day: Optional[str] = None):
         day = day or _today()
+        summary = pos.day_summary(conn, seller_id, day)
+        learning = (summary["closed"] or {}).get("learning_json")
         return templates.TemplateResponse(request, "close.html", {
-            "seller_id": seller_id, "staff": staff, "screen": "close", "summary": pos.day_summary(conn, seller_id, day),
+            "seller_id": seller_id, "staff": staff, "screen": "close", "summary": summary,
+            "learning": json.loads(learning) if learning else None, "running": personalization.last_run(seller_id),
             "open_tables": conn.execute("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = ? AND status = 'open'",
                                         (seller_id,)).fetchone()[0],
-            "error": request.query_params.get("e")})
+            "error": request.query_params.get("e"), "pending": pos.events_since_last_closing(conn, seller_id)})
 
     @app.post("/pos/{seller_id}/close")
-    def pos_close(seller_id: str, conn=Depends(d.get_conn), staff=Depends(d.require_seller_form)):
+    def pos_close(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller_form)):
+        """Closing the day is the store's end of a learning day (team decision, 2026-10-14): the
+        totals are kept, and the store's PC learns from the day's checks right after, on the
+        background job runner. Nothing leaves the PC here; a round takes the learned weights
+        later, one closing day at a time."""
+        day = _today()
         try:
-            pos.close_day(conn, seller_id, _today())
+            pos.close_day(conn, seller_id, day)
         except ContractError:
             return RedirectResponse(f"/pos/{seller_id}/close?e=open", status_code=303)
-        return RedirectResponse(f"/pos/{seller_id}/close", status_code=303)
+        context = request.app.state.merchant
+        db_path, sid = context.merchant_db_path, seller_id
+
+        def keep(record):  # on the job thread: its own connection
+            from commerce.services.merchant_api import orders_db
+            c = orders_db.connect(db_path, schemas=(pos_db.ensure_schema,))
+            try:
+                pos.record_learning(c, sid, day, record)
+            finally:
+                c.close()
+        started = personalization.start(context, on_done=keep)
+        return RedirectResponse(f"/pos/{seller_id}/close?learn={started}", status_code=303)
 
     # --- JSON calls from the order screen ----------------------------------------------
 

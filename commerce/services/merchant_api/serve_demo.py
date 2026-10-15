@@ -50,7 +50,8 @@ def main(argv=None) -> int:
                 try:
                     with opener.open(f"http://127.0.0.1:{8100 + i}/healthz", timeout=1) as response:
                         json.load(response)
-                    print(f"merchant-{i}: POS http://127.0.0.1:{8100 + i}/pos/merchant-{i}/ · 사장님 http://127.0.0.1:{8100 + i}/seller/merchant-{i}/today", flush=True)
+                    print(f"merchant-{i}: POS http://127.0.0.1:{8100 + i}/pos/merchant-{i}/ · 사장님 http://127.0.0.1:{8100 + i}/seller/merchant-{i}/today"
+                          f" · 키오스크 http://127.0.0.1:{8100 + i}/kiosk/merchant-{i}/ (설정에서 켠 가게만)", flush=True)
                     break
                 except OSError:
                     if process.poll() is not None or time.monotonic() > deadline:

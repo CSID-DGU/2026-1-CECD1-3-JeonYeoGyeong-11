@@ -1,59 +1,68 @@
 {% extends "layout.html" %}
 {% block content %}
 <div class="pos-order">
-  <!-- menu -->
-  <section class="pos-menu" aria-label="메뉴">
-    <div class="menu-tabs" role="tablist" id="menu-tabs">
-      <button type="button" class="active" data-section="" role="tab">전체</button>
-      {% for s in sections %}<button type="button" data-section="{{ s }}" role="tab">{{ s }}</button>{% endfor %}
+  <!-- the check -->
+  <section class="ord" aria-label="주문서">
+    <header class="ord-head">
+      <a class="check-back" href="/pos/{{ seller_id }}/" aria-label="테이블로">←</a>
+      <div class="grow"><h1 id="check-label">{{ ticket.label }}</h1><p class="meta" id="check-meta"></p></div>
+      <button type="button" class="key sm" id="open-more">더보기</button>
+    </header>
+    <div class="member-bar" id="member-bar"></div>
+    <div class="lines-h"><span>메뉴</span><span class="num">수량</span><span class="num">금액</span></div>
+    <ol class="check-lines" id="check-lines" aria-live="polite"></ol>
+    <div class="check-sum" id="check-sum"></div>
+    <div class="ord-keys" id="ord-keys">
+      <div class="qty-display"><span id="sel-name">줄을 고르면 수량을 바꿀 수 있어요</span><b id="qty-buf"></b></div>
+      <button type="button" class="key" data-k="7">7</button><button type="button" class="key" data-k="8">8</button><button type="button" class="key" data-k="9">9</button>
+      <button type="button" class="key dark" data-fn="minus">－</button>
+      <button type="button" class="key" data-k="4">4</button><button type="button" class="key" data-k="5">5</button><button type="button" class="key" data-k="6">6</button>
+      <button type="button" class="key dark" data-fn="plus">＋</button>
+      <button type="button" class="key" data-k="1">1</button><button type="button" class="key" data-k="2">2</button><button type="button" class="key" data-k="3">3</button>
+      <button type="button" class="key dark" data-fn="memo">요청사항</button>
+      <button type="button" class="key" data-k="0">0</button><button type="button" class="key" data-fn="clear">C</button><button type="button" class="key warn" data-fn="enter">수량 적용</button>
+      <button type="button" class="key danger" data-fn="remove">삭제</button>
     </div>
-    <input type="search" class="menu-search" id="menu-search" placeholder="메뉴 찾기" aria-label="메뉴 찾기">
+    <div class="check-actions">
+      <button type="button" class="key dark big" id="send">주방 전송</button>
+      <button type="button" class="key accent big" id="open-pay">결제</button>
+    </div>
+    {% if settings.service_mode == 'prepay' %}<p class="check-mode">선불 매장이라 결제와 함께 주문이 주방으로 들어가요.</p>{% endif %}
+  </section>
+
+  <!-- menu keys -->
+  <section class="pos-pick" aria-label="메뉴">
+    <div class="rec-strip" id="rec-strip"></div>
+    <div class="menu-tabs" role="tablist" id="menu-tabs">
+      <div class="tabs-scroll">
+        <button type="button" class="active" data-section="" role="tab">전체</button>
+        {% for s in sections %}<button type="button" data-section="{{ s }}" role="tab">{{ s }}</button>{% endfor %}
+      </div>
+      <input type="search" class="menu-search" id="menu-search" placeholder="메뉴 찾기" aria-label="메뉴 찾기">
+    </div>
     <div class="menu-grid" id="menu-grid">
       {% for m in menu %}
-      <button type="button" class="menu-btn sec-{{ sections.index(m.section) % 6 }}{{ ' soldout' if m.sold_out }}" data-id="{{ m.item_id }}" data-section="{{ m.section }}" data-name="{{ m.title }}" {{ 'disabled' if m.sold_out }}>
-        <span class="mb-name">{{ m.title }}</span>
-        <span class="mb-price">{{ "{:,}".format(m.price) }}</span>
-        {% if m.sold_out %}<span class="mb-tag">품절</span>{% elif m.stock is not none and m.stock <= 5 %}<span class="mb-tag low">{{ m.stock }}개</span>{% endif %}
+      {%- set photo = photos.get(m.item_id, [None])[0] %}
+      <button type="button" class="menu-btn{{ ' soldout' if m.sold_out }}" data-id="{{ m.item_id }}" data-section="{{ m.section }}" data-name="{{ m.title }}" {{ 'disabled' if m.sold_out }}>
+        {% if photo %}<img src="/media/{{ seller_id }}/{{ photo }}" alt="" loading="lazy">{% else %}<span class="ph">{{ m.title[:1] }}</span>{% endif %}
+        <span class="mb-body"><span class="mb-name">{{ m.title }}</span><span class="mb-price">{{ "{:,}".format(m.price) }}</span></span>
+        {% if m.sold_out %}<span class="mb-tag">품절</span>{% elif m.stock is not none and m.stock <= 5 %}<span class="mb-tag low">{{ m.stock }}개 남음</span>{% endif %}
       </button>
       {% endfor %}
     </div>
   </section>
-
-  <!-- the check -->
-  <section class="pos-check" aria-label="주문서">
-    <header class="check-head">
-      <a class="check-back" href="/pos/{{ seller_id }}/" aria-label="테이블로">←</a>
-      <div class="grow"><h1 id="check-label">{{ ticket.label }}</h1><p class="muted-note" id="check-meta"></p></div>
-      <button type="button" class="btn ghost sm" id="open-more">더보기</button>
-    </header>
-    <div class="member-bar" id="member-bar"></div>
-    <ol class="check-lines" id="check-lines" aria-live="polite"></ol>
-    <div class="check-sum" id="check-sum"></div>
-    <div class="check-actions">
-      <button type="button" class="btn secondary pos-big" id="send">주방 전송</button>
-      <button type="button" class="btn primary pos-big" id="open-pay">결제</button>
-    </div>
-    {% if settings.service_mode == 'prepay' %}<p class="muted-note check-mode">선불 매장: 결제하면 주문이 주방으로 함께 들어가요.</p>{% endif %}
-  </section>
-
-  <!-- AI -->
-  <aside class="pos-ai" aria-label="추천">
-    <div class="ai-card" id="ai-card"></div>
-    <div class="ai-card usual" id="usual-card" hidden></div>
-    <p class="muted-note ai-note">추천은 이 가게 PC 안의 모델이 이 가게 기록만 보고 계산해요. 손님 번호는 저장하지 않고 가린 값(뒤 4자리)만 남아요.</p>
-  </aside>
 </div>
 
 <!-- member keypad -->
 <div class="pos-modal" id="m-member" hidden role="dialog" aria-modal="true" aria-labelledby="m-member-title">
   <div class="pos-sheet narrow">
-    <h2 id="m-member-title">포인트 적립 번호</h2>
-    <p class="muted-note">손님 휴대폰 번호를 눌러 주세요. 처음이면 바로 회원이 돼요.</p>
+    <h2 id="m-member-title">적립 번호</h2>
+    <p class="muted" style="margin:0;font-size:13px">손님 휴대폰 번호를 눌러요. 처음 번호면 그 자리에서 회원이 돼요. 번호는 저장하지 않고 뒤 4자리만 남아요.</p>
     <div class="keypad-display" id="phone-display">010-</div>
     <div class="keypad" id="phone-pad">
       {% for k in ['1','2','3','4','5','6','7','8','9','지움','0','⌫'] %}<button type="button" data-k="{{ k }}">{{ k }}</button>{% endfor %}
     </div>
-    <div class="sheet-actions"><button type="button" class="btn ghost" data-close>닫기</button><button type="button" class="btn primary" id="phone-ok">확인</button></div>
+    <div class="sheet-actions"><button type="button" class="key" data-close>닫기</button><button type="button" class="key accent" id="phone-ok">확인</button></div>
   </div>
 </div>
 
@@ -62,23 +71,27 @@
   <div class="pos-sheet">
     <div class="row between"><h2 id="m-pay-title">결제</h2><span class="pay-due">남은 금액 <b id="pay-due"></b></span></div>
     <div class="pay-methods" role="radiogroup" aria-label="결제 수단">
-      {% for key, label in methods.items() %}<button type="button" data-method="{{ key }}" class="{{ 'active' if key == 'card' }}">{{ {'card': '💳', 'cash': '💵', 'easy': '📱', 'transfer': '🏦', 'points': '⭐'}[key] }} {{ label }}</button>{% endfor %}
+      {% for key, label in methods.items() %}<button type="button" data-method="{{ key }}" class="{{ 'active' if key == 'card' }}">{{ label }}</button>{% endfor %}
     </div>
-    <div class="pay-grid">
-      <label class="field">이번에 받을 금액 <span class="field-hint">나눠 내면 일부만 입력</span>
+    <div class="pay-grid" id="pay-form">
+      <label class="field">이번에 받을 금액 <span class="field-hint">나눠 내면 일부만 넣어요</span>
         <input type="number" id="pay-amount" min="1" inputmode="numeric"></label>
       <div class="pay-split" id="pay-split"></div>
       <div id="cash-box" hidden>
         <label class="field">받은 현금<input type="number" id="pay-received" min="0" inputmode="numeric"></label>
-        <div class="quick-cash" id="quick-cash">
+        <div class="quick-cash" id="quick-cash" style="margin-top:6px">
           <button type="button" data-add="exact">딱 맞게</button><button type="button" data-add="10000">+1만</button><button type="button" data-add="50000">+5만</button><button type="button" data-add="clear">지움</button>
         </div>
-        <p class="pay-change">거스름돈 <b id="pay-change">0원</b></p>
+        <p class="pay-change" style="margin-top:8px">거스름돈 <b id="pay-change">0원</b></p>
       </div>
-      <p class="muted-note" id="points-box" hidden></p>
-      <p class="muted-note" id="card-box">카드를 단말기에 꽂거나 대 주세요. (데모: 누르면 바로 승인돼요)</p>
+      <p class="muted" id="points-box" hidden style="margin:0;font-size:13px"></p>
+      <div class="pay-demo" id="card-box">
+        <span>승인을 누르면 손님이 오른쪽 리더기에 카드를 꽂아요. 승인 결과는 리더기 불빛과 손님 화면에도 떠요.</span>
+        <label style="white-space:nowrap"><input type="checkbox" id="pay-fail"> 승인 거부 연출</label>
+      </div>
     </div>
-    <div class="sheet-actions"><button type="button" class="btn ghost" data-close>닫기</button><button type="button" class="btn primary pos-big" id="pay-ok">승인</button></div>
+    <div class="reader-wait" id="reader-wait" hidden><div class="spin"></div><b id="reader-msg">카드를 리더기에 꽂아 주세요</b><span class="muted" style="font-size:12.5px">승인 요청 중…</span></div>
+    <div class="sheet-actions" id="pay-actions"><button type="button" class="key" data-close>닫기</button><button type="button" class="key accent big" id="pay-ok">승인</button></div>
   </div>
 </div>
 
@@ -96,7 +109,7 @@
     <div class="sheet-actions">
       <button type="button" class="btn-link danger" id="void">주문 전체 취소</button>
       <span class="grow"></span>
-      <button type="button" class="btn primary" data-close>닫기</button>
+      <button type="button" class="key accent" data-close>닫기</button>
     </div>
   </div>
 </div>
@@ -105,11 +118,11 @@
 <div class="pos-modal" id="m-line" hidden role="dialog" aria-modal="true" aria-labelledby="m-line-title">
   <div class="pos-sheet narrow">
     <h2 id="m-line-title">요청사항</h2>
-    <div class="chip-row wrap" id="memo-chips">
+    <div class="chip-row" id="memo-chips">
       <button type="button" class="chip" data-memo="">없음</button>
       {% for m in memos %}<button type="button" class="chip" data-memo="{{ m }}">{{ m }}</button>{% endfor %}
     </div>
-    <div class="sheet-actions"><button type="button" class="btn ghost" data-close>닫기</button></div>
+    <div class="sheet-actions"><button type="button" class="key" data-close>닫기</button></div>
   </div>
 </div>
 {% endblock %}
@@ -123,9 +136,10 @@
   var PREPAY = {{ (settings.service_mode == 'prepay') | tojson }};
   var won = function (n) { return (n || 0).toLocaleString('ko-KR') + '원'; };
   var $ = function (id) { return document.getElementById(id); };
-  var busy = false;
+  var dev = window.device || null;
+  var busy = false, selected = null, qtyBuf = '', paying = false;
 
-  function call(path, body, method) {
+  function call(path, body, method, holdMs) {
     if (busy) return Promise.resolve(null);
     busy = true;
     return fetch(base + path, {method: method || 'POST', credentials: 'same-origin',
@@ -136,54 +150,48 @@
         busy = false;
         if (j.error) { posToast(j.error, true); return null; }
         S = {ticket: j.ticket, recommend: j.recommend}; render();
-        if (j.redirect) { location.href = j.redirect; }
+        if (j.redirect) { setTimeout(function () { location.href = j.redirect; }, holdMs || 0); }  // let the drawer / approval be seen
         return j;
       })
       .catch(function () { busy = false; posToast('연결이 끊겼어요. 다시 로그인해 주세요.', true); return null; });
   }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+  function photoUrl(name) { return name ? '/media/' + SELLER + '/' + name : null; }
 
   var STATE = {new: ['새 주문', 'new'], sent: ['조리 중', 'sent'], served: ['나감', 'served'], void: ['취소', 'void']};
   function render() {
     var t = S.ticket;
     $('check-label').textContent = t.label;
     var mins = Math.max(0, Math.round((Date.now() - Date.parse(t.opened_at)) / 60000));
-    $('check-meta').textContent = t.kind_label + ' · ' + t.guests + '명 · ' + mins + '분 경과';
+    $('check-meta').textContent = (t.channel === 'kiosk' ? '키오스크 주문 · ' : '') + t.kind_label + ' · ' + t.guests + '명 · ' + mins + '분 경과';
     $('guests').textContent = t.guests;
 
-    // member
     var mb = $('member-bar');
     if (t.member) {
-      mb.innerHTML = '<span class="mb-star">⭐</span><span class="grow"><b>' + t.member.label + '</b> · 방문 ' + t.member.visits + '회 · 포인트 ' +
+      mb.innerHTML = '<span class="mb-star">★</span><span class="grow"><b>' + t.member.label + '</b> · 방문 ' + t.member.visits + '회 · 포인트 ' +
         t.member.points.toLocaleString('ko-KR') + 'P</span><button type="button" class="btn-link" id="member-clear">해제</button>';
       $('member-clear').onclick = function () { call('/member', {}); };
     } else {
-      mb.innerHTML = '<span class="grow muted-note">적립 회원이 아니에요</span><button type="button" class="btn secondary sm" id="member-open">📱 적립 번호 입력</button>';
+      mb.innerHTML = '<span class="grow muted">적립 회원이 아니에요</span><button type="button" class="key sm" id="member-open">적립 번호 입력</button>';
       $('member-open').onclick = function () { openModal('m-member'); };
     }
 
-    // lines
     var ol = $('check-lines'); ol.innerHTML = '';
-    if (!t.lines.length) { ol.innerHTML = '<li class="check-empty">왼쪽에서 메뉴를 눌러 담아 주세요.</li>'; }
+    if (!t.lines.length) { ol.innerHTML = '<li class="check-empty">오른쪽에서 메뉴를 눌러 담아요.</li>'; selected = null; }
+    if (selected && !t.lines.some(function (l) { return l.line_id === selected && l.state !== 'void'; })) selected = null;
     t.lines.forEach(function (l) {
-      var li = document.createElement('li'); li.className = 'check-line ' + l.state;
+      var li = document.createElement('li'); li.className = 'check-line ' + l.state + (l.line_id === selected ? ' selected' : '');
       var st = STATE[l.state];
       li.innerHTML = '<div class="cl-main"><span class="cl-name">' + esc(l.title) + '</span>' +
         (l.memo ? '<span class="cl-memo">' + esc(l.memo) + '</span>' : '') + '<span class="cl-state ' + st[1] + '">' + st[0] + '</span></div>' +
-        '<div class="cl-qty">' + (l.state === 'void' ? '' :
-          '<button type="button" data-q="-1" aria-label="하나 빼기">−</button><b>' + l.quantity + '</b><button type="button" data-q="1" aria-label="하나 더">＋</button>') + '</div>' +
-        '<span class="cl-total">' + won(l.total) + '</span>';
-      li.querySelectorAll('[data-q]').forEach(function (b) {
-        b.onclick = function () {
-          var q = l.quantity + Number(b.dataset.q);
-          if (q <= 0 && l.state !== 'new' && !confirm('주방에 들어간 메뉴예요. 취소할까요?')) return;
-          call('/lines/' + l.line_id, {quantity: q});
-        };
-      });
-      if (l.state === 'new') { li.querySelector('.cl-name').onclick = function () { memoLine = l.line_id; openModal('m-line'); }; li.querySelector('.cl-name').classList.add('tap'); }
+        '<span class="cl-qty">' + (l.state === 'void' ? '' : l.quantity) + '</span><span class="cl-total">' + won(l.total) + '</span>';
+      if (l.state !== 'void') li.onclick = function () { selected = l.line_id; qtyBuf = ''; render(); };
       ol.appendChild(li);
     });
+    var sel = t.lines.find(function (l) { return l.line_id === selected; });
+    $('sel-name').textContent = sel ? sel.title + ' · 지금 ' + sel.quantity + '개' : '줄을 고르면 수량을 바꿀 수 있어요';
+    $('qty-buf').textContent = qtyBuf ? qtyBuf + '개' : '';
 
-    // totals
     var sum = '<div><span>소계</span><span>' + won(t.subtotal) + '</span></div>';
     if (t.discount_minor) sum += '<div class="disc"><span>할인</span><span>−' + won(t.discount_minor) + '</span></div>';
     if (t.paid) sum += '<div><span>받은 금액</span><span>' + won(t.paid) + '</span></div>';
@@ -192,83 +200,91 @@
     $('check-sum').innerHTML = sum;
     $('send').textContent = t.unsent ? '주방 전송 (' + t.unsent + ')' : '주방 전송';
     $('send').disabled = !t.unsent;
-    $('send').hidden = PREPAY && !t.paid;  // a prepaid order goes to the kitchen with its payment
+    $('send').hidden = PREPAY && !t.paid;
     $('open-pay').disabled = t.total <= 0;
-    $('open-pay').textContent = t.total > 0 ? won(t.paid ? t.due : t.total) + (PREPAY && !t.paid && t.unsent ? ' 결제하고 주문' : ' 결제') : '결제';
-
-    // AI
-    var r = S.recommend, card = $('ai-card');
-    var head = t.member ? (r.personal ? '이 손님에게 추천' : '이 손님 추천 (기록 쌓는 중)') : '오늘 많이 찾는 메뉴';
-    var sub = t.member ? (r.personal ? 'AI가 이 손님의 지난 주문으로 고른 다음 메뉴' : (r.label || '')) : '적립 번호를 넣으면 손님별 추천으로 바뀌어요';
-    card.innerHTML = '<p class="ai-head">✨ ' + head + '</p><p class="ai-sub">' + esc(sub) + '</p>' +
-      (r.items.length ? '' : '<p class="muted-note">추천할 메뉴가 없어요.</p>');
-    r.items.forEach(function (m) {
-      var b = document.createElement('button'); b.type = 'button'; b.className = 'ai-item';
-      b.innerHTML = '<span class="grow">' + esc(m.title) + '</span><span>' + won(m.price) + '</span><span class="ai-add">＋</span>';
-      b.onclick = function () { call('/lines', {item_id: m.item_id}).then(function (j) { if (j) posToast('추천 메뉴를 담았어요'); }); };
-      card.appendChild(b);
-    });
-    if (r.model) { var p = document.createElement('p'); p.className = 'ai-model'; p.textContent = r.personal ? '모델 ' + r.model : ''; card.appendChild(p); }
-    var usual = $('usual-card');
-    if (t.member && r.usual && r.usual.length) {
-      usual.hidden = false;
-      usual.innerHTML = '<p class="ai-head">🧾 이 손님 단골 메뉴</p><p class="ai-sub">지난 주문에서 센 횟수예요 (AI 예측 아님)</p>';
-      r.usual.forEach(function (m) {
-        var b = document.createElement('button'); b.type = 'button'; b.className = 'ai-item';
-        b.innerHTML = '<span class="grow">' + esc(m.title) + '</span><span class="muted-note">' + m.times + '번</span><span class="ai-add">＋</span>';
-        b.onclick = function () { call('/lines', {item_id: m.item_id}); };
-        usual.appendChild(b);
-      });
-    } else { usual.hidden = true; }
+    $('open-pay').textContent = t.total > 0 ? won(t.paid ? t.due : t.total) + (PREPAY && !t.paid && t.unsent ? ' 결제·주문' : ' 결제') : '결제';
+    renderRecs();
+    if (dev && !paying) dev.customer.order(t);
   }
-  function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
 
-  // menu
+  // recommendation strip: the model's picks for a member (with where each sits by sales), the
+  // member's usual, and what sells together with the cart for anyone
+  var recTab = null;
+  function renderRecs() {
+    var t = S.ticket, r = S.recommend, box = $('rec-strip');
+    var tabs = [];
+    if (t.member) tabs.push({k: 'ai', label: 'AI 추천', title: r.personal ? '이 손님에게 추천' : '이 손님 추천 (기록 쌓는 중)', sub: r.personal ? '지난 주문을 보고 모델이 고른 다음 메뉴' + (r.differs ? ' · 인기순과 다른 것 ' + r.differs + '개' : '') : (r.label || ''), items: r.items, mark: 'ai'});
+    if (t.member && r.usual && r.usual.length) tabs.push({k: 'usual', label: '단골 메뉴', title: '이 손님 단골 메뉴', sub: '주문 횟수로 센 값 (예측 아님)', items: r.usual, mark: 'usual'});
+    tabs.push({k: 'cart', label: t.lines.length ? '같이 주문' : '인기', title: r.cart_mode === 'together' ? '담은 메뉴와 같이 나가는 메뉴' : '오늘 많이 찾는 메뉴', sub: r.cart_mode === 'together' ? '이 가게 결제 기록에서 센 조합' : (t.member ? '' : '적립 번호를 넣으면 손님별 추천으로 바뀌어요'), items: r.cart, mark: 'cart'});
+    if (!tabs.some(function (x) { return x.k === recTab; })) recTab = tabs[0].k;
+    var cur = tabs.filter(function (x) { return x.k === recTab; })[0];
+    var html = '<div class="rec-head"><div class="rec-tabs">' + tabs.map(function (x) { return '<button type="button" data-tab="' + x.k + '" class="' + (x.k === recTab ? 'active' : '') + '">' + x.label + '</button>'; }).join('') + '</div>' +
+      '<div class="rec-title">' + esc(cur.title) + '</div><div class="rec-sub">' + esc(cur.sub) + '</div></div>';
+    if (!cur.items.length) html += '<div class="rec-empty">추천할 메뉴가 없어요</div>';
+    cur.items.slice(0, 4).forEach(function (m) {
+      var meta = '';
+      if (cur.mark === 'ai') meta = (m.pop_rank ? '<span class="ri-mark ' + (m.pop_rank > 5 ? '' : 'pop') + '">' + (m.pop_rank > 5 ? '인기 ' + m.pop_rank + '위인데 골랐어요' : '인기 ' + m.pop_rank + '위') + '</span>' : '<span class="ri-mark">판매 기록 없음</span>');
+      else if (cur.mark === 'usual') meta = '<span class="ri-mark pop">' + m.times + '번 주문</span>';
+      else meta = m.with_title ? '<span class="ri-mark pop">' + esc(m.with_title) + '와 ' + m.times + '번</span>' : '<span class="ri-mark pop">' + m.times + '개 팔림</span>';
+      html += '<button type="button" class="rec-item" data-add="' + m.item_id + '">' + (m.photo ? '<img src="' + photoUrl(m.photo) + '" alt="">' : '<span class="ph">' + esc(m.title.slice(0, 1)) + '</span>') +
+        '<span><span class="ri-name">' + esc(m.title) + '</span><span class="ri-meta"><span>' + won(m.price) + '</span>' + meta + '</span></span></button>';
+    });
+    box.innerHTML = html;
+    box.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { recTab = b.dataset.tab; renderRecs(); }; });
+    box.querySelectorAll('[data-add]').forEach(function (b) { b.onclick = function () { call('/lines', {item_id: b.dataset.add}).then(function (j) { if (j) posToast('추천 메뉴를 담았어요'); }); }; });
+  }
+
+  // menu keys
   document.querySelectorAll('.menu-btn').forEach(function (b) {
     b.addEventListener('click', function () { b.classList.add('pressed'); setTimeout(function () { b.classList.remove('pressed'); }, 160); call('/lines', {item_id: b.dataset.id}); });
   });
   var section = '';
   function filterMenu() {
     var q = $('menu-search').value.trim();
-    document.querySelectorAll('.menu-btn').forEach(function (b) {
-      b.hidden = (section && b.dataset.section !== section) || (q && b.dataset.name.indexOf(q) < 0);
-    });
+    document.querySelectorAll('.menu-btn').forEach(function (b) { b.hidden = (section && b.dataset.section !== section) || (q && b.dataset.name.indexOf(q) < 0); });
   }
-  $('menu-tabs').querySelectorAll('button').forEach(function (b) {
-    b.onclick = function () { section = b.dataset.section; $('menu-tabs').querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); }); filterMenu(); };
+  $('menu-tabs').querySelectorAll('[data-section]').forEach(function (b) {
+    b.onclick = function () { section = b.dataset.section; $('menu-tabs').querySelectorAll('[data-section]').forEach(function (x) { x.classList.toggle('active', x === b); }); filterMenu(); };
   });
   $('menu-search').addEventListener('input', filterMenu);
 
+  // keypad: pick a line, type a quantity, apply; − + change by one; 삭제 removes
+  $('ord-keys').querySelectorAll('[data-k]').forEach(function (b) { b.onclick = function () { if (!selected) { posToast('먼저 주문 줄을 눌러 고르세요'); return; } if (qtyBuf.length < 2) qtyBuf += b.dataset.k; render(); }; });
+  $('ord-keys').querySelectorAll('[data-fn]').forEach(function (b) {
+    b.onclick = function () {
+      var fn = b.dataset.fn, line = S.ticket.lines.find(function (l) { return l.line_id === selected; });
+      if (fn === 'clear') { qtyBuf = ''; render(); return; }
+      if (!line) { posToast('먼저 주문 줄을 눌러 고르세요'); return; }
+      if (fn === 'enter') { var q = parseInt(qtyBuf || '0', 10); if (!q) { posToast('수량을 먼저 눌러요'); return; } qtyBuf = ''; change(line, q); }
+      else if (fn === 'plus') change(line, line.quantity + 1);
+      else if (fn === 'minus') change(line, line.quantity - 1);
+      else if (fn === 'remove') change(line, 0);
+      else if (fn === 'memo') { if (line.state !== 'new') { posToast('주방에 들어간 메뉴는 요청사항을 바꿀 수 없어요', true); return; } memoLine = line.line_id; openModal('m-line'); }
+    };
+  });
+  function change(line, q) {
+    if (q <= 0 && line.state !== 'new' && !confirm('주방에 들어간 메뉴예요. 취소할까요?')) return;
+    call('/lines/' + line.line_id, {quantity: q});
+  }
+
   // modals
   function openModal(id) { $(id).hidden = false; }
-  function closeModals() { document.querySelectorAll('.pos-modal').forEach(function (m) { m.hidden = true; }); }
+  function closeModals() { if (paying) return; document.querySelectorAll('.pos-modal').forEach(function (m) { m.hidden = true; }); }
   document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = closeModals; });
   document.querySelectorAll('.pos-modal').forEach(function (m) { m.addEventListener('click', function (e) { if (e.target === m) closeModals(); }); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModals(); });
 
   // phone keypad
   var digits = '010';
-  function showPhone() {
-    var d = digits, out = d.slice(0, 3) + (d.length > 3 ? '-' + d.slice(3, 7) : '-') + (d.length > 7 ? '-' + d.slice(7, 11) : '');
-    $('phone-display').textContent = out;
-  }
+  function showPhone() { var d = digits; $('phone-display').textContent = d.slice(0, 3) + (d.length > 3 ? '-' + d.slice(3, 7) : '-') + (d.length > 7 ? '-' + d.slice(7, 11) : ''); }
   $('phone-pad').querySelectorAll('button').forEach(function (b) {
-    b.onclick = function () {
-      var k = b.dataset.k;
-      if (k === '지움') digits = '010'; else if (k === '⌫') digits = digits.length > 3 ? digits.slice(0, -1) : digits;
-      else if (digits.length < 11) digits += k;
-      showPhone();
-    };
+    b.onclick = function () { var k = b.dataset.k; if (k === '지움') digits = '010'; else if (k === '⌫') digits = digits.length > 3 ? digits.slice(0, -1) : digits; else if (digits.length < 11) digits += k; showPhone(); };
   });
-  $('phone-ok').onclick = function () {
-    call('/member', {phone: digits}).then(function (j) { if (j) { closeModals(); posToast(j.member_new ? '새 회원으로 등록했어요' : '회원을 찾았어요'); digits = '010'; showPhone(); } });
-  };
+  $('phone-ok').onclick = function () { call('/member', {phone: digits}).then(function (j) { if (j) { closeModals(); posToast(j.member_new ? '새 회원으로 등록했어요' : '회원을 찾았어요'); digits = '010'; showPhone(); } }); };
 
   // memo
   var memoLine = null;
-  $('memo-chips').querySelectorAll('[data-memo]').forEach(function (b) {
-    b.onclick = function () { call('/lines/' + memoLine, {memo: b.dataset.memo}).then(closeModals); };
-  });
+  $('memo-chips').querySelectorAll('[data-memo]').forEach(function (b) { b.onclick = function () { call('/lines/' + memoLine, {memo: b.dataset.memo}).then(closeModals); }; });
 
   // kitchen
   $('send').onclick = function () { call('/send').then(function (j) { if (j) posToast('주방에 ' + j.sent + '개 메뉴를 보냈어요'); }); };
@@ -280,8 +296,7 @@
   document.querySelectorAll('[data-dcw]').forEach(function (b) { b.onclick = function () { call('/details', {discount: Number(b.dataset.dcw)}); }; });
   $('move-table').onchange = function (e) { if (e.target.value) call('/details', {table_no: Number(e.target.value)}).then(function (j) { if (j) { posToast('테이블을 옮겼어요'); closeModals(); } e.target.value = ''; }); };
   $('void').onclick = function () { if (confirm('이 주문을 전부 취소할까요? 결제 기록이 남지 않아요.')) call('/void', {reason: '주문 취소'}); };
-  // Backing out of a table before ordering anything leaves it free, as on a real POS
-  // (otherwise a tap by mistake would keep the table shown as taken).
+  // leaving a table before ordering anything frees it (a tap by mistake would otherwise keep it taken)
   document.querySelector('.check-back').addEventListener('click', function (e) {
     var t = S.ticket;
     if (t.lines.length || t.member || t.paid) return;
@@ -312,38 +327,60 @@
       b.onclick = function () { amt.value = Math.ceil(t.due / n / 10) * 10; if (Number(amt.value) > t.due) amt.value = t.due; changeView(); };
       split.appendChild(b);
     });
+    $('pay-ok').textContent = method === 'card' || method === 'easy' ? '승인 요청' : '확인';
     changeView();
   }
-  function changeView() {
-    var amt = Number($('pay-amount').value || 0), rec = Number($('pay-received').value || 0);
-    $('pay-change').textContent = won(Math.max(0, rec - amt));
-  }
+  function changeView() { var amt = Number($('pay-amount').value || 0), rec = Number($('pay-received').value || 0); $('pay-change').textContent = won(Math.max(0, rec - amt)); }
   document.querySelectorAll('[data-method]').forEach(function (b) {
     b.onclick = function () { method = b.dataset.method; document.querySelectorAll('[data-method]').forEach(function (x) { x.classList.toggle('active', x === b); }); payView(); };
   });
   $('pay-amount').addEventListener('input', changeView);
   $('pay-received').addEventListener('input', changeView);
   $('quick-cash').querySelectorAll('button').forEach(function (b) {
-    b.onclick = function () {
-      var r = $('pay-received'), a = b.dataset.add;
-      if (a === 'exact') r.value = $('pay-amount').value; else if (a === 'clear') r.value = ''; else r.value = Number(r.value || 0) + Number(a);
-      changeView();
-    };
+    b.onclick = function () { var r = $('pay-received'), a = b.dataset.add; if (a === 'exact') r.value = $('pay-amount').value; else if (a === 'clear') r.value = ''; else r.value = Number(r.value || 0) + Number(a); changeView(); };
   });
   $('open-pay').onclick = function () { $('pay-amount').value = ''; $('pay-received').value = ''; payView(); openModal('m-pay'); };
+
+  function setPaying(on, msg) {
+    paying = on;
+    $('pay-form').hidden = on; $('pay-actions').hidden = on; $('reader-wait').hidden = !on;
+    if (msg) $('reader-msg').textContent = msg;
+  }
+  function finishPay(body, holdMs) {
+    return call('/pay', body, 'POST', holdMs).then(function (j) {
+      if (!j) return null;
+      if (j.change) posToast('거스름돈 ' + won(j.change));
+      if (!j.redirect) { payView(); posToast('나머지 ' + won(S.ticket.due) + '를 받아 주세요'); }
+      return j;
+    });
+  }
   $('pay-ok').onclick = function () {
-    var body = {method: method, amount: Number($('pay-amount').value || 0)};
-    if (method === 'cash') body.received = Number($('pay-received').value || body.amount);
-    var btn = $('pay-ok'); btn.disabled = true; btn.textContent = method === 'card' || method === 'easy' ? '승인 중…' : '처리 중…';
-    setTimeout(function () {
-      call('/pay', body).then(function (j) {
-        btn.disabled = false; btn.textContent = '승인';
-        if (!j) return;
-        if (j.change) posToast('거스름돈 ' + won(j.change));
-        if (!j.redirect) { payView(); posToast('나머지 ' + won(S.ticket.due) + '를 받아 주세요'); }
+    var amount = Number($('pay-amount').value || 0);
+    var body = {method: method, amount: amount};
+    if (method === 'cash') body.received = Number($('pay-received').value || amount);
+    if (method === 'card' || method === 'easy') {
+      var fail = $('pay-fail').checked;
+      setPaying(true, method === 'easy' ? '휴대폰을 리더기 패드에 대 주세요' : '카드를 리더기에 꽂아 주세요');
+      if (dev) dev.customer.paying(amount, method);
+      var p = dev ? dev.cardPay({method: method, fail: fail}) : Promise.resolve({});
+      p.then(function (ok) {
+        $('reader-msg').textContent = '승인됐어요 · ' + (ok.approval || '');
+        return finishPay(body, 900).then(function (j) {
+          setPaying(false);
+          if (j && j.redirect) { if (dev) dev.customer.done({amount: amount, points: S.ticket.points_earned}); }
+          else if (j && dev) dev.customer.order(S.ticket);
+        });
+      }, function () {
+        setPaying(false); $('pay-fail').checked = false;
+        posToast('승인 거부 · 카드사 응답 없음 (연출)', true);
+        if (dev) dev.customer.declined();
       });
-    }, method === 'card' || method === 'easy' ? 700 : 0);
+    } else {
+      if (dev && method === 'cash') { dev.openDrawer(); try { sessionStorage.setItem('drawer-' + S.ticket.ticket_id, '1'); } catch (e) {} }  // the receipt screen opens it again
+      finishPay(body, method === 'cash' ? 1600 : 400).then(function (j) { if (j && j.redirect && dev) dev.customer.done({amount: amount, points: S.ticket.points_earned}); });
+    }
   };
+  if (dev) dev.onReaderTap = function () { posToast('결제를 누르면 카드 결제를 시작할 수 있어요'); };
 
   render();
 })();

@@ -37,7 +37,7 @@ from commerce.packages.contracts.errors import ContractError
 from commerce.packages.fl_client.lifecycle import FLClientConfig
 from commerce.services.merchant_api import (accounts_db, accounts_service, cart_db, chatbot, fulfillment, model_status,
                                             notifications, orders_db, orders_service, personalization, pos_db,
-                                            routes_chat, routes_owner, routes_pos,
+                                            routes_chat, routes_kiosk, routes_owner, routes_pos,
                                             routes_group, routes_shop, routes_sns, routes_store, sales, session, shop_db,
                                             shop_service, sns_db, sns_service, social_db, social_service)
 from commerce.services.merchant_api.accounts_service import AccountError
@@ -56,19 +56,23 @@ def _csrf_context(cookie_for_seller: Callable[[str], str]):
 
 
 def _store_name(request: Request) -> dict:
-    """The store's display name (its first staff account's), for screens that name the seller."""
+    """The store's display name (its first staff account's) and its screen settings (colour
+    theme, kiosk on/off, service mode), for every screen that names the seller."""
     seller_id = request.path_params.get("seller_id", "")
     merchant = getattr(request.app.state, "merchant", None)
-    name = None
+    name, theme, kiosk, mode = None, "olive", False, "postpay"
     if merchant is not None and seller_id == merchant.seller_id:
-        conn = orders_db.connect(merchant.merchant_db_path, schemas=(accounts_db.ensure_schema,))
+        conn = orders_db.connect(merchant.merchant_db_path, schemas=(accounts_db.ensure_schema, pos_db.ensure_schema))
         try:
             row = conn.execute("SELECT display_name FROM seller_accounts WHERE seller_id = ? ORDER BY rowid LIMIT 1",
                                (seller_id,)).fetchone()
             name = row["display_name"] if row else None
+            cfg = conn.execute("SELECT theme, kiosk_enabled, service_mode FROM pos_settings WHERE seller_id = ?", (seller_id,)).fetchone()
+            if cfg:
+                theme, kiosk, mode = cfg["theme"] or "olive", bool(cfg["kiosk_enabled"]), cfg["service_mode"] or "postpay"
         finally:
             conn.close()
-    return {"store_name": name or seller_id}
+    return {"store_name": name or seller_id, "store_theme": theme, "kiosk_enabled": kiosk, "service_mode": mode}
 
 
 def _buyer_badges(request: Request) -> dict:
@@ -103,6 +107,8 @@ _buyer_templates = Jinja2Templates(directory=str(_APPS_DIR / "buyer" / "template
 # The restaurant POS (staff session, same as the owner web).
 _pos_templates = Jinja2Templates(directory=str(_APPS_DIR / "pos" / "templates"),
                                  context_processors=[_csrf_context(session.seller_cookie), _store_name])
+# The customer kiosk: its CSRF token comes from the kiosk cookie, so the route passes it itself.
+_kiosk_templates = Jinja2Templates(directory=str(_APPS_DIR / "kiosk" / "templates"), context_processors=[_store_name])
 
 # The buyer web shop of the earlier platform version (tag legacy-platform-20261013). The product is
 # now the owner's web + a store POS; buyers never visit. The routes stay because C's rehearsal
@@ -119,7 +125,7 @@ BRAND_NAME = "오이OO"
 _product_emoji = product_emoji
 
 
-for _templates in (_seller_templates, _buyer_templates, _pos_templates):
+for _templates in (_seller_templates, _buyer_templates, _pos_templates, _kiosk_templates):
     _templates.env.globals["brand_name"] = BRAND_NAME
     _templates.env.globals["product_emoji"] = _product_emoji
     _templates.env.filters["mask_name"] = mask_name
@@ -910,6 +916,7 @@ def create_app(settings: MerchantSettings | None = None, *, context_factory: Cal
     routes_store.register(app, deps)
     routes_pos.register(app, deps, _pos_templates)
     routes_owner.register(app, deps)
+    routes_kiosk.register(app, deps, _kiosk_templates)
     return app
 
 

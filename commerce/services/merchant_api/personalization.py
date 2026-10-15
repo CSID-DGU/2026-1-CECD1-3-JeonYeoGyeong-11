@@ -24,7 +24,7 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _run(context) -> None:
+def _run(context, on_done=None) -> None:
     results: dict[str, Any] = {}
     error = None
     try:
@@ -48,19 +48,25 @@ def _run(context) -> None:
         error = "not_connected"
     except Exception as exc:  # shown on the screen; never crashes the job thread
         error = "%s: %s" % (type(exc).__name__, exc)
+    record = {"state": "error" if error else "done", "error": error, "results": results, "finished_at": _now()}
     with _lock:
-        _last[context.seller_id] = {"state": "error" if error else "done", "error": error,
-                                    "results": results, "finished_at": _now()}
+        _last[context.seller_id] = record
+    if on_done is not None:
+        try:
+            on_done(dict(record))
+        except Exception:  # the record is a convenience for the screen; the run itself is done
+            pass
 
 
-def start(context) -> str:
-    """'started', or 'busy' when a personalization or FL round is already running."""
+def start(context, on_done=None) -> str:
+    """'started', or 'busy' when a personalization or FL round is already running.
+    `on_done(record)` runs on the job thread when the run ends (the closing screen keeps it)."""
     with _lock:
         if _last.get(context.seller_id, {}).get("state") == "running":
             return "busy"
         _last[context.seller_id] = {"state": "running", "started_at": _now(), "results": {}, "error": None}
     try:
-        context.jobs.submit(lambda: _run(context))
+        context.jobs.submit(lambda: _run(context, on_done))
     except JobBusyError:
         with _lock:
             _last.pop(context.seller_id, None)

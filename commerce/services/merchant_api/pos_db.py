@@ -118,6 +118,14 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     _add_column(conn, "pos_settings", "time_limit", "INTEGER NOT NULL DEFAULT 0")
     _add_column(conn, "pos_tickets", "table_name", "TEXT")
     _add_column(conn, "pos_tickets", "call_no", "INTEGER")
+    # Each store runs its own way (D: 2026-10-14 meeting): a colour theme per account, a kiosk
+    # for the counter-service stores, and which device took an order (POS or kiosk).
+    _add_column(conn, "pos_settings", "theme", "TEXT NOT NULL DEFAULT 'olive'")
+    _add_column(conn, "pos_settings", "kiosk_enabled", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "pos_tickets", "channel", "TEXT NOT NULL DEFAULT 'pos'")
+    # What the store's PC learned from that day's records once the day was closed (the
+    # closing is the store's end of a learning day).
+    _add_column(conn, "pos_closings", "learning_json", "TEXT")
 
 
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:

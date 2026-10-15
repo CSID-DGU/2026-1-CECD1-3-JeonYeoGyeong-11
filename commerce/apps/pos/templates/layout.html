@@ -1,41 +1,97 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="{{ store_theme }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>{{ store_name }} POS · {{ brand_name }}</title>
+  <title>{{ store_name }} POS</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/floorplan.css">
+  <link rel="stylesheet" href="/static/pos.css">
+  <link rel="stylesheet" href="/static/device.css">
 </head>
-<body class="pos-body">
-  <header class="pos-top">
-    <a class="pos-brand" href="/pos/{{ seller_id }}/"><img src="/static/logo.svg" alt=""><span>{{ store_name }}</span><em>POS</em></a>
-    <nav class="pos-nav" aria-label="POS 메뉴">
-      <a href="/pos/{{ seller_id }}/" class="{{ 'active' if screen in ('floor', 'ticket') }}">🍽 테이블</a>
-      <a href="/pos/{{ seller_id }}/kitchen" class="{{ 'active' if screen == 'kitchen' }}">👩‍🍳 주방</a>
-      <a href="/pos/{{ seller_id }}/close" class="{{ 'active' if screen == 'close' }}">🧾 마감</a>
-    </nav>
-    <div class="pos-meta">
-      <span class="pos-clock" id="pos-clock"></span>
-      <a class="pos-owner" href="/seller/{{ seller_id }}/today">사장님 화면 →</a>
+<body class="pos-body" data-device="pos" data-store="{{ store_name }}">
+<div class="dev-stage">
+  <div class="scene">
+    <div class="pos-drawer" data-hint="현금 서랍 · 현금을 받으면 열려요">
+      <div class="box"><div class="tray"><i></i><i></i><i></i><i></i><b></b><b></b><b></b></div><div class="front"></div></div>
+      <span class="d-label">CASH DRAWER</span>
     </div>
-  </header>
-  <main class="pos-main">
-    {% block content %}{% endblock %}
-  </main>
-  <div class="pos-toast" id="pos-toast" role="status" aria-live="polite" hidden></div>
-  <script>
-  (function () {
-    var c = document.getElementById('pos-clock');
-    function tick() { var d = new Date(); c.textContent = d.toLocaleDateString('ko-KR', {month: 'long', day: 'numeric', weekday: 'short'}) + ' ' + d.toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit'}); }
-    tick(); setInterval(tick, 15000);
-  })();
-  window.posToast = function (msg, bad) {
-    var t = document.getElementById('pos-toast'); t.textContent = msg; t.className = 'pos-toast' + (bad ? ' bad' : ''); t.hidden = false;
-    clearTimeout(window._posToastTimer); window._posToastTimer = setTimeout(function () { t.hidden = true; }, 2600);
-  };
-  </script>
-  {% block scripts %}{% endblock %}
+    <div class="pos-terminal">
+      <div class="pos-head">
+        <div class="pos-screen">
+          <div class="pos-screen-content" id="screen">
+            <header class="pos-top">
+              <a class="pos-brand" href="/pos/{{ seller_id }}/"><span>{{ store_name }}</span><em>POS</em></a>
+              <nav class="pos-nav" aria-label="POS 메뉴">
+                <a href="/pos/{{ seller_id }}/" class="{{ 'active' if screen in ('floor', 'ticket', 'receipt') }}">테이블</a>
+                <a href="/pos/{{ seller_id }}/kitchen" class="{{ 'active' if screen == 'kitchen' }}">주방</a>
+                <a href="/pos/{{ seller_id }}/close" class="{{ 'active' if screen == 'close' }}">마감</a>
+              </nav>
+              <div class="pos-meta">
+                <span>담당 <b>{{ staff.display_name if staff else '' }}</b></span>
+                <span class="pos-clock" id="pos-clock"></span>
+                <a class="pos-owner" href="/seller/{{ seller_id }}/today">사장님 화면</a>
+              </div>
+            </header>
+            <main class="pos-main{{ ' scroll' if screen in ('close',) }}">
+              {% block content %}{% endblock %}
+            </main>
+            <div class="pos-toast" id="pos-toast" role="status" aria-live="polite" hidden></div>
+            <div class="dev-boot" hidden>
+              <div class="b-logo">OI-POS<small>STORE TERMINAL 15</small></div>
+              <ul><li>시스템 점검</li><li>영수증 프린터 연결</li><li>카드 단말 연결 (데모)</li><li>{{ store_name }} 메뉴 불러오기</li></ul>
+              <div class="bar"><i></i></div>
+            </div>
+            <div class="dev-off" hidden><span>전원이 꺼져 있어요 · 전원 버튼이나 화면을 누르세요</span></div>
+          </div>
+          <div class="pos-screen-glare"></div>
+        </div>
+        <div class="pos-chin"><span class="pos-logo">OI-POS 15</span><span class="leds"><i class="led led-power" data-hint="전원 표시등"></i></span></div>
+        <div class="pos-power" data-hint="전원 버튼"></div>
+        <div class="pos-reader" data-hint="카드 리더기 · 카드는 위 홈에 꽂고, 휴대폰은 아래 패드에 대요">
+          <div class="slot"></div><div class="pos-card"></div><div class="nfc"></div><div class="pos-phone"></div><i class="led r-led"></i><div class="r-label">IC · 터치</div>
+        </div>
+      </div>
+      <div class="pos-rear">
+        <div class="pos-cdisplay" data-hint="손님이 보는 화면 · 누르면 다시 앞면으로"><div class="cd-screen"></div></div>
+        <span class="pos-logo">CUSTOMER DISPLAY 10"</span>
+      </div>
+      <div class="pos-neck"></div>
+      <div class="pos-base"></div>
+    </div>
+    <div class="pos-printer" data-hint="영수증 프린터 · 나온 종이를 누르면 뜯고, 본체를 누르면 다시 뽑아요">
+      <div class="body"><span class="p-label">RECEIPT<br>80mm</span><span class="feed">FEED</span><i class="led p-led"></i><div class="cutter"></div><div class="lid"></div><span class="p-logo">OI-RP80</span></div>
+      <div class="pos-paper"><div class="paper-inner"></div></div>
+    </div>
+  </div>
+</div>
+<div class="dev-bar">
+  <button type="button" id="dev-focus" aria-pressed="false">화면만 보기</button>
+  <button type="button" id="dev-flip" aria-pressed="false">고객 화면</button>
+  <button type="button" id="dev-print">영수증 재출력</button>
+  <button type="button" id="dev-sound" aria-pressed="false">소리 끄기</button>
+  <button type="button" data-power>전원</button>
+</div>
+<p class="dev-note">실물 POS를 흉내 낸 화면이에요. 카드 승인, 영수증 출력, 현금 서랍은 모두 연출이고 실제 결제는 없어요. 기기 부품에 마우스를 올리면 설명이 떠요.</p>
+<div class="dev-modal" id="dev-print-modal" hidden>
+  <div class="sheet"><div class="print-sheet"></div>
+    <div class="actions"><button type="button" id="dev-print-again">다시 출력</button><button type="button" class="primary" id="dev-print-close">닫기</button></div>
+  </div>
+</div>
+<script>
+(function () {
+  var c = document.getElementById('pos-clock');
+  function tick() { var d = new Date(); c.textContent = d.toLocaleDateString('ko-KR', {month: 'long', day: 'numeric', weekday: 'short'}) + ' ' + d.toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit'}); }
+  tick(); setInterval(tick, 15000);
+})();
+window.posToast = function (msg, bad) {
+  var t = document.getElementById('pos-toast'); t.textContent = msg; t.className = 'pos-toast' + (bad ? ' bad' : ''); t.hidden = false;
+  clearTimeout(window._posToastTimer); window._posToastTimer = setTimeout(function () { t.hidden = true; }, 2600);
+};
+</script>
+<script src="/static/device.js"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

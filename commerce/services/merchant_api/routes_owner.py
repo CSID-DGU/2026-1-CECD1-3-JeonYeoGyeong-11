@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from commerce.packages.contracts.errors import ContractError
 from commerce.services.merchant_api import (fulfillment, model_status, orders_service, personalization, pos_layout,
-                                            pos_service as pos, sales, session, social_db)
+                                            pos_service as pos, sales, session, shop_db, social_db)
 from commerce.services.merchant_api.orders_service import build_recommendation_request
 from commerce.services.merchant_api.routes_sns import ScreenDeps
 
@@ -141,7 +141,8 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
                     counts[it["item_id_local"]] = counts.get(it["item_id_local"], 0) + it["quantity"]
         return T.TemplateResponse(request, "menu.html", {
             "seller_id": seller_id, "active_tab": "menu", "staff": staff, "items": items, "sections": pos.sections(items),
-            "inactive": inactive, "counts": counts, "sold30": sold, "saved": request.query_params.get("saved")})
+            "inactive": inactive, "counts": counts, "sold30": sold, "saved": request.query_params.get("saved"),
+            "photos": shop_db.photos(conn, seller_id)})
 
     @app.post("/seller/{seller_id}/menu")
     def owner_menu_add(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller_form),
@@ -184,11 +185,20 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
         rec = orders_service.get_recommendations_for_display(conn, seller_id=seller_id, customer_id_local=member_id, top_n=5,
                                                             runtime=request.app.state.merchant.runtime)
         catalog = {i["item_id_local"]: i for i in orders_service.list_catalog_for_display(conn, seller_id=seller_id)}
+        ranks = pos.popularity(conn, seller_id)
+        photos = shop_db.photos(conn, seller_id)
+        ordered = {r["item_id_local"] for r in conn.execute(
+            "SELECT DISTINCT l.item_id_local FROM pos_lines l JOIN pos_tickets t USING (seller_id, ticket_id) "
+            "WHERE l.seller_id = ? AND t.member_id = ? AND t.status = 'paid' AND l.voided_at IS NULL", (seller_id, member_id))}
+        picks = [dict(catalog[e["item_id_local"]], pop_rank=ranks.get(e["item_id_local"], {}).get("rank"),
+                      first_time=e["item_id_local"] not in ordered, photo=photos.get(e["item_id_local"], [None])[0])
+                 for e in rec["items"] if e["item_id_local"] in catalog]
         return T.TemplateResponse(request, "guest.html", {
             "seller_id": seller_id, "active_tab": "guests", "staff": staff, "member": m,
             "history": pos.member_history(conn, seller_id, member_id), "favourites": pos.favourite_items(conn, seller_id, member_id),
-            "rec": [catalog[e["item_id_local"]] for e in rec["items"] if e["item_id_local"] in catalog],
-            "rec_label": orders_service.recommendation_label(rec), "rec_model": rec.get("model_version")})
+            "rec": picks, "rec_label": orders_service.recommendation_label(rec), "rec_model": rec.get("model_version"),
+            "menu_count": len([i for i in catalog.values() if i["listing_status"] == "active"]),
+            "differs": sum(1 for p in picks if (p["pop_rank"] or 99) > 5), "new_picks": sum(1 for p in picks if p["first_time"])})
 
     @app.get("/seller/{seller_id}/fl")
     def owner_fl(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller)):
@@ -204,20 +214,32 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
             "seller_id": seller_id, "active_tab": "fl", "staff": staff, "releases": release_info(context.model_dir),
             "encoder": model_status.installed_models(context.model_dir)["encoder"], "kept": kept,
             "delivery": orders_service.delivery_summary(conn, seller_id=seller_id), "fl_enabled": bool(fl_cfg),
-            "personalization": personalization.last_run(seller_id), "notice": request.query_params.get("p")})
+            "personalization": personalization.last_run(seller_id), "notice": request.query_params.get("p"),
+            "closings": pos.closings(conn, seller_id, 7), "pending": pos.events_since_last_closing(conn, seller_id)})
+
+    @app.get("/seller/{seller_id}/fl/round")
+    def owner_fl_round(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller)):
+        """A full-screen picture of one round for a demo screen: a concept drawing with this store's
+        own counts only (no other store's data is on this PC)."""
+        return T.TemplateResponse(request, "fl_round.html", {
+            "seller_id": seller_id, "staff": staff, "pending": pos.events_since_last_closing(conn, seller_id),
+            "releases": release_info(request.app.state.merchant.model_dir), "closings": pos.closings(conn, seller_id, 3)})
 
     @app.get("/seller/{seller_id}/settings")
     def owner_settings(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller)):
         return T.TemplateResponse(request, "settings.html", {
             "seller_id": seller_id, "active_tab": "settings", "staff": staff, "pos": pos.settings(conn, seller_id),
-            "store": social_db.get_store_settings(conn, seller_id), "saved": request.query_params.get("saved")})
+            "store": social_db.get_store_settings(conn, seller_id), "saved": request.query_params.get("saved"),
+            "themes": pos.THEMES})
 
     @app.post("/seller/{seller_id}/settings")
     def owner_settings_save(seller_id: str, conn=Depends(d.get_conn), staff=Depends(d.require_seller_form),
                             point_rate: int = Form(5), open_hours: str = Form(""), store_intro: str = Form(""),
-                            service_mode: str = Form("postpay"), takeout_enabled: str = Form(""), time_limit: int = Form(0)):
+                            service_mode: str = Form("postpay"), takeout_enabled: str = Form(""), time_limit: int = Form(0),
+                            theme: str = Form("olive"), kiosk_enabled: str = Form("")):
         pos.save_settings(conn, seller_id, point_rate=point_rate, open_hours=open_hours, service_mode=service_mode,
-                          takeout_enabled=bool(takeout_enabled), time_limit=time_limit)
+                          takeout_enabled=bool(takeout_enabled), time_limit=time_limit, theme=theme,
+                          kiosk_enabled=bool(kiosk_enabled))
         current = social_db.get_store_settings(conn, seller_id)
         with conn:
             social_db.save_store_settings(conn, seller_id, current["group_discount_pct"], current["group_min_target"], store_intro)
