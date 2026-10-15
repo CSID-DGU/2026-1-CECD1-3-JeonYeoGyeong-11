@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from fastapi import Depends, FastAPI, Form, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel  # ships with fastapi; no separate lock entry needed
@@ -77,6 +77,8 @@ def _store_name(request: Request) -> dict:
 
 
 _logo_cache: dict[Path, tuple[float, Optional[str]]] = {}
+# tab-icon tiles: each theme's --brand-700 from tokens.css
+_FAVICON_TILE = {"olive": "#34521d", "charcoal": "#33332f", "navy": "#243d5c", "terracotta": "#733624", "teal": "#1c4b48", "plum": "#4f2a42"}
 
 
 def _store_logo(merchant_db_path: Path) -> Optional[str]:
@@ -482,6 +484,20 @@ def create_app(settings: MerchantSettings | None = None, *, context_factory: Cal
         if target and (target.startswith(f"/seller/{seller_id}/") or target.startswith(f"/pos/{seller_id}/")) and "//" not in target[1:]:
             return target
         return f"/seller/{seller_id}/today"
+
+    @app.get("/favicon/{seller_id}.svg")
+    def store_favicon(seller_id: str, request: Request):
+        """The browser-tab icon: the store's logo mark in white on a tile of its screen colour
+        (the mark itself is drawn in currentColor, which a tab would show as black)."""
+        info = _store_name(request)
+        logo = info["store_logo"]
+        if not logo:
+            return RedirectResponse("/static/logo.svg", status_code=302)
+        inner = logo[logo.index(">") + 1: logo.rindex("</svg>")]
+        tile = _FAVICON_TILE.get(info["store_theme"], _FAVICON_TILE["olive"])
+        body = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="%s"/>'
+                '<g transform="translate(6 6) scale(.75)" color="#fff">%s</g></svg>' % (tile, inner))
+        return Response(body, media_type="image/svg+xml", headers={"Cache-Control": "no-cache"})
 
     @app.get("/seller/{seller_id}/login")
     def seller_login_form(seller_id: str, request: Request, next: Optional[str] = None):
