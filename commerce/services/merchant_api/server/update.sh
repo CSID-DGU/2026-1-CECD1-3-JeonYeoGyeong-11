@@ -13,7 +13,7 @@ echo "code: $(git log --oneline -1)"
 uv pip install -q --index-strategy unsafe-best-match --python "$ROOT/venv/bin/python" -r commerce/requirements-lock.txt
 cp commerce/services/merchant_api/server/run.sh commerce/services/merchant_api/server/update.sh "$ROOT/" && chmod +x "$ROOT"/run.sh "$ROOT"/update.sh
 if [ "${1:-}" = "--fresh-data" ]; then
-  tmux kill-session -t oioo 2>/dev/null || true
+  for w in stores gateway; do tmux kill-window -t "oioo:$w" 2>/dev/null || true; done  # the tunnel window stays: same public address
   sleep 1
   for n in 1 2 3 4 5 6; do
     rm -f commerce/deploy/var/merchant_$n/orders.sqlite* commerce/deploy/var/merchant_$n/features.sqlite* commerce/deploy/var/merchant_$n/media/menu-*.jpg
