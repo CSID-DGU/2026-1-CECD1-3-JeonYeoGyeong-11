@@ -147,7 +147,7 @@ window.KIOSK_MENU = {{ dict(menu | map(attribute='item_id') | zip(menu) ) | tojs
 <script>
 (function () {
   var items = {};
-  {% for m in menu %}items[{{ m.item_id | tojson }}] = {{ {"id": m.item_id, "title": m.title, "price": m.price, "section": m.section, "sold_out": m.sold_out, "description": m.description, "photo": photos.get(m.item_id, [None])[0]} | tojson }};
+  {% for m in menu %}items[{{ m.item_id | tojson }}] = {{ {"id": m.item_id, "title": m.title, "price": m.price, "section": m.section, "sold_out": m.sold_out, "description": m.description, "photo": photos.get(m.item_id, [None])[0], "options": m.options} | tojson }};
   {% endfor %}
   window.KIOSK.items = items;
 })();

@@ -435,6 +435,34 @@ class KioskTest(unittest.TestCase):
         self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders", json={}, headers={"X-CSRF-Token": token}).status_code, 409)
 
 
+class MenuOptionsTest(unittest.TestCase):
+    """Option groups on a menu: picks move the line's price and its memo, defaults go unsaid,
+    and a choice the menu does not offer is refused."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conn = _db(Path(tmp.name))
+        self.addCleanup(self.conn.close)
+        from commerce.services.merchant_api import pos_options
+        pos.set_item_options(self.conn, S, "m-kimchi", pos_options.groups_for("bunsik", "떡볶이", "떡볶이"))
+
+    def test_picks_change_price_and_memo(self):
+        t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
+        pos.add_line(self.conn, S, t, "m-kimchi", 2, options={"맵기": "매운맛", "추가": ["치즈"], "양": "곱빼기"})
+        pos.add_line(self.conn, S, t, "m-kimchi", 1, "덜 짜게")  # defaults: 보통/없음/보통
+        v = pos.view(self.conn, S, t)
+        lines = [l for l in v["lines"] if l["item_id_local"] == "m-kimchi"]
+        self.assertEqual([(l["unit_price"], l["quantity"], l["memo"]) for l in lines],
+                         [(9000 + 1000 + 1000, 2, "매운맛 · 치즈 +1,000 · 곱빼기 +1,000"), (9000, 1, "덜 짜게")])
+        self.assertEqual(v["subtotal"], 11000 * 2 + 9000)
+        self.assertEqual(pos.menu(self.conn, S)[0]["options"][0]["name"], "맵기") if pos.menu(self.conn, S)[0]["item_id"] == "m-kimchi" else None
+        with self.assertRaises(ContractError):
+            pos.add_line(self.conn, S, t, "m-kimchi", 1, options={"맵기": "엄청"})
+        with self.assertRaises(ContractError):
+            pos.add_line(self.conn, S, t, "m-kimchi", 1, options={"없는 그룹": "x"})
+
+
 class StoreSuggestionsTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

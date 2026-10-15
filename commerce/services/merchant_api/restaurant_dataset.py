@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from commerce.services.merchant_api import pos_options
 from commerce.services.merchant_api import (accounts_db, accounts_service, fulfillment, orders_db, orders_service, pos_db,
                                             pos_layout, pos_service as pos, shop_db, social_db)
 from commerce.services.merchant_api.platform_dataset import export_seller_input
@@ -371,6 +372,17 @@ class Member:
     consent: bool = True        # agreed that their purchases may train the model (most do, not all)
 
 
+def _pick_options(groups: list, rng: random.Random) -> dict:
+    """What a guest at the kiosk might pick: mostly the defaults, sometimes one upgrade or an extra."""
+    picks = {}
+    for g in groups:
+        if g["kind"] == "single" and rng.random() < 0.3:
+            picks[g["name"]] = rng.choice(g["choices"])["label"]
+        elif g["kind"] == "multi" and rng.random() < 0.25:
+            picks[g["name"]] = [rng.choice(g["choices"])["label"]]
+    return picks
+
+
 def _members(store: Restaurant, rng: random.Random) -> list[Member]:
     by_section: dict[str, list[str]] = {}
     for item_id, _t, _p, section, _d in store.menu:
@@ -449,6 +461,9 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
         _backdate_listing(conn, seller_id, item_id, listed)
     added["photos"] = install_menu_photos(conn, seller_id, store, media_folder)
     install_logo(store, media_folder)
+    for item_id, title, _price, section, _desc in store.menu:
+        pos.set_item_options(conn, seller_id, item_id, pos_options.groups_for(store.key, section, title))
+    option_groups = {item_id: pos_options.groups_for(store.key, section, title) for item_id, title, _p, section, _d in store.menu}
 
     rng = random.Random("restaurant-" + store.key)
     members = _members(store, rng)
@@ -506,9 +521,9 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
             pos.open_ticket(conn, seller_id, table_no=table, guests=guests, at=_iso(opened), ticket_id=ticket_id,
                             kind="takeout" if takeout else "dine_in", channel=channel)
             for j, (item, qty) in enumerate(lines):
-                memo = drng.choice(pos.MEMOS) if drng.random() < 0.08 else None
+                memo = drng.choice(pos.MEMOS) if drng.random() < 0.04 else None
                 pos.add_line(conn, seller_id, ticket_id, item, qty, memo, at=_iso(opened + dt.timedelta(minutes=1)),
-                             line_id=pos._id(ticket_id, "line", str(j)))
+                             line_id=pos._id(ticket_id, "line", str(j)), options=_pick_options(option_groups.get(item, []), drng))
             if member:
                 pos.attach_member(conn, seller_id, ticket_id, member.phone, at=_iso(opened))
                 pos.set_consent(conn, seller_id, ticket_id, member.consent, at=_iso(opened))

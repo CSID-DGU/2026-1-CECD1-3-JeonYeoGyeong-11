@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from typing import Any, Iterable, Optional
 
 from commerce.packages.contracts.errors import ContractError
-from commerce.services.merchant_api import fulfillment, orders_db, orders_service, pos_layout
+from commerce.services.merchant_api import fulfillment, orders_db, orders_service, pos_layout, pos_options
 from commerce.services.merchant_api.pos_db import row, rows
 
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -102,6 +102,7 @@ def save_settings(conn, seller_id: str, *, point_rate: int, open_hours: str, ser
 def menu(conn, seller_id: str) -> list[dict[str, Any]]:
     """Active menu items with their section (category_path's last part), price and sold-out flag."""
     stock = fulfillment.stock_levels(conn, seller_id)
+    options = item_options(conn, seller_id)
     out = []
     for item in orders_service.list_catalog_for_display(conn, seller_id=seller_id):
         if item["listing_status"] != "active":
@@ -110,8 +111,23 @@ def menu(conn, seller_id: str) -> list[dict[str, Any]]:
         out.append({"item_id": item["item_id_local"], "title": item["title_text"], "price": item["display_price_minor"],
                     "section": path[-1], "description": item.get("description_text"),
                     "category_path": path, "sold_out": stock.get(item["item_id_local"]) == 0,
-                    "stock": stock.get(item["item_id_local"])})
+                    "stock": stock.get(item["item_id_local"]), "options": options.get(item["item_id_local"], [])})
     return out
+
+
+def item_options(conn, seller_id: str) -> dict[str, list[dict[str, Any]]]:
+    """Option groups per menu (pos_options.py describes the shape)."""
+    return {r["item_id_local"]: json.loads(r["options_json"])
+            for r in rows(conn, "SELECT item_id_local, options_json FROM pos_item_options WHERE seller_id = ?", (seller_id,))}
+
+
+def set_item_options(conn, seller_id: str, item_id: str, groups: list[dict[str, Any]]) -> None:
+    with conn:
+        if groups:
+            conn.execute("INSERT OR REPLACE INTO pos_item_options (seller_id, item_id_local, options_json) VALUES (?, ?, ?)",
+                         (seller_id, item_id, json.dumps(groups, ensure_ascii=False)))
+        else:
+            conn.execute("DELETE FROM pos_item_options WHERE seller_id = ? AND item_id_local = ?", (seller_id, item_id))
 
 
 def sections(items: Iterable[dict[str, Any]]) -> list[str]:
@@ -210,8 +226,10 @@ def move_table(conn, seller_id: str, ticket_id: str, table_no: int) -> None:
 
 
 def add_line(conn, seller_id: str, ticket_id: str, item_id: str, quantity: int = 1, memo: Optional[str] = None,
-             at: Optional[str] = None, line_id: Optional[str] = None) -> None:
-    """Add an item; the same item with the same memo that is not yet in the kitchen just grows."""
+             at: Optional[str] = None, line_id: Optional[str] = None, options: Any = None) -> None:
+    """Add an item; the same item with the same memo that is not yet in the kitchen just grows.
+    `options` are the guest's picks from the menu's option groups: they move the unit price and
+    their non-default labels lead the memo, so the kitchen ticket reads "매운맛 · 치즈 +1,000 · 덜 맵게"."""
     _open(conn, seller_id, ticket_id)
     item = next((m for m in menu(conn, seller_id) if m["item_id"] == item_id), None)
     if item is None:
@@ -219,19 +237,22 @@ def add_line(conn, seller_id: str, ticket_id: str, item_id: str, quantity: int =
     if item["sold_out"]:
         raise ContractError("INVALID_TYPE", "/stock")
     quantity = max(1, min(int(quantity), 99))
-    memo = (memo or "").strip()[:40] or None
+    delta, words, picks = pos_options.resolve(item["options"], options)
+    free = (memo or "").strip()[:40]
+    memo = " · ".join(words + ([free] if free else []))[:120] or None
+    picks_json = json.dumps(picks, ensure_ascii=False) if picks else None
     same = row(conn, "SELECT line_id, quantity FROM pos_lines WHERE seller_id = ? AND ticket_id = ? AND item_id_local = ? "
-                     "AND sent_at IS NULL AND voided_at IS NULL AND COALESCE(memo, '') = ?",
-               (seller_id, ticket_id, item_id, memo or ""))
+                     "AND sent_at IS NULL AND voided_at IS NULL AND COALESCE(memo, '') = ? AND unit_price = ?",
+               (seller_id, ticket_id, item_id, memo or "", item["price"] + delta))
     with conn:
         if same:
             conn.execute("UPDATE pos_lines SET quantity = ? WHERE seller_id = ? AND ticket_id = ? AND line_id = ?",
                          (min(99, same["quantity"] + quantity), seller_id, ticket_id, same["line_id"]))
         else:
-            conn.execute("INSERT INTO pos_lines (seller_id, ticket_id, line_id, item_id_local, title, unit_price, quantity, memo, created_at) "
-                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         (seller_id, ticket_id, line_id or uuid.uuid4().hex, item_id, item["title"], item["price"],
-                          quantity, memo, at or _now()))
+            conn.execute("INSERT INTO pos_lines (seller_id, ticket_id, line_id, item_id_local, title, unit_price, quantity, memo, created_at, options_json) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (seller_id, ticket_id, line_id or uuid.uuid4().hex, item_id, item["title"], item["price"] + delta,
+                          quantity, memo, at or _now(), picks_json))
 
 
 def set_line_quantity(conn, seller_id: str, ticket_id: str, line_id: str, quantity: int, at: Optional[str] = None) -> None:

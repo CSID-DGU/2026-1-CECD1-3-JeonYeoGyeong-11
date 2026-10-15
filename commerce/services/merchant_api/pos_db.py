@@ -87,6 +87,12 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             PRIMARY KEY (seller_id, member_id),
             UNIQUE (seller_id, phone_hash)
         );
+        CREATE TABLE IF NOT EXISTS pos_item_options (
+            seller_id TEXT NOT NULL,
+            item_id_local TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            PRIMARY KEY (seller_id, item_id_local)
+        );
         CREATE TABLE IF NOT EXISTS pos_floor (
             seller_id TEXT NOT NULL,
             item_no INTEGER NOT NULL,
@@ -129,6 +135,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     # a member joins for points; their purchases feed the recommendation model only after they said yes
     _add_column(conn, "pos_members", "learning_consent", "INTEGER NOT NULL DEFAULT 0")
     _add_column(conn, "pos_members", "consent_at", "TEXT")
+    _add_column(conn, "pos_lines", "options_json", "TEXT")  # the guest's option picks, as the kiosk sent them
 
 
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:

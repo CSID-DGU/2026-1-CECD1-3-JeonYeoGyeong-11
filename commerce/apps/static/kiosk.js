@@ -67,18 +67,43 @@
   var sheetQty = 1, sheetMemo = '';
   function openItem(id) {
     var m = K.items[id]; if (!m || m.sold_out) return;
-    sheetQty = 1; sheetMemo = '';
+    sheetQty = 1;
+    var groups = m.options || [], picks = {};
+    groups.forEach(function (g) {
+      var d = g.choices.filter(function (c) { return c.default; })[0];
+      picks[g.name] = g.kind === 'single' ? (d ? [d.label] : []) : [];
+    });
+    function unit() {
+      var sum = m.price;
+      groups.forEach(function (g) { g.choices.forEach(function (c) { if (picks[g.name].indexOf(c.label) >= 0) sum += c.delta; }); });
+      return sum;
+    }
+    function groupHtml(g, gi) {
+      return '<div class="k-opt"><div class="k-opt-h"><b>' + esc(g.name) + '</b><span>' + (g.kind === 'single' ? (g.required ? '하나 선택' : '하나 선택 · 선택사항') : '여러 개 선택 가능') + '</span></div><div class="k-chips">' +
+        g.choices.map(function (c) {
+          var on = picks[g.name].indexOf(c.label) >= 0;
+          return '<button type="button" class="' + (on ? 'active' : '') + '" data-g="' + gi + '" data-c="' + esc(c.label) + '">' + esc(c.label) + (c.delta ? '<small>+' + c.delta.toLocaleString('ko-KR') + '</small>' : '') + '</button>';
+        }).join('') + '</div></div>';
+    }
     var body = $('sheet-item-body');
     body.innerHTML = '<div class="k-hero">' + img(m.photo) + '<div><h3>' + esc(m.title) + '</h3><p>' + esc(m.description || '') + '</p><div class="k-price">' + won(m.price) + '</div></div></div>' +
+      groups.map(groupHtml).join('') +
       '<div class="k-qty"><button type="button" data-q="-1">−</button><b id="sheet-q">1</b><button type="button" data-q="1">＋</button></div>' +
-      '<div><div style="font-weight:700;font-size:14px;margin-bottom:6px">요청사항</div><div class="k-chips" id="sheet-memos"><button type="button" class="active" data-memo="">없음</button>' +
-      K.memos.map(function (x) { return '<button type="button" data-memo="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div></div>' +
       '<div class="actions"><button type="button" class="kbtn light" id="sheet-close">닫기</button><button type="button" class="kbtn" id="sheet-add">담기 · ' + won(m.price) + '</button></div>';
-    body.querySelectorAll('[data-q]').forEach(function (b) { b.onclick = function () { sheetQty = Math.max(1, Math.min(20, sheetQty + Number(b.dataset.q))); $('sheet-q').textContent = sheetQty; $('sheet-add').textContent = '담기 · ' + won(m.price * sheetQty); }; });
-    body.querySelectorAll('[data-memo]').forEach(function (b) { b.onclick = function () { sheetMemo = b.dataset.memo; body.querySelectorAll('[data-memo]').forEach(function (x) { x.classList.toggle('active', x === b); }); }; });
+    function refresh() { $('sheet-q').textContent = sheetQty; $('sheet-add').textContent = '담기 · ' + won(unit() * sheetQty); }
+    body.querySelectorAll('[data-q]').forEach(function (b) { b.onclick = function () { sheetQty = Math.max(1, Math.min(20, sheetQty + Number(b.dataset.q))); refresh(); }; });
+    body.querySelectorAll('[data-g]').forEach(function (b) {
+      b.onclick = function () {
+        var g = groups[Number(b.dataset.g)], label = b.dataset.c, cur = picks[g.name];
+        if (g.kind === 'single') { picks[g.name] = (cur[0] === label && !g.required) ? [] : [label]; }
+        else { var i = cur.indexOf(label); if (i >= 0) cur.splice(i, 1); else cur.push(label); }
+        b.parentNode.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', picks[g.name].indexOf(x.dataset.c) >= 0); });
+        refresh();
+      };
+    });
     $('sheet-close').onclick = function () { $('sheet-item').hidden = true; };
     $('sheet-add').onclick = function () {
-      api('/' + order.ticket_id + '/lines', {item_id: id, quantity: sheetQty, memo: sheetMemo}).then(function (j) { if (j) { $('sheet-item').hidden = true; render(); toast(m.title + ' ' + sheetQty + '개를 담았습니다'); } });
+      api('/' + order.ticket_id + '/lines', {item_id: id, quantity: sheetQty, options: picks}).then(function (j) { if (j) { $('sheet-item').hidden = true; render(); toast(m.title + ' ' + sheetQty + '개를 담았습니다'); } });
     };
     $('sheet-item').hidden = false;
   }
