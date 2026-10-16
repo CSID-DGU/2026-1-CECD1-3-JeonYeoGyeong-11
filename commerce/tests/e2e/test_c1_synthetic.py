@@ -173,8 +173,11 @@ class LoopFailures(_LoopCase):
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        asyncio.run(asyncio.wait_for(run(), 10))
+        with self.assertLogs("commerce.packages.fl_client.lifecycle", "WARNING") as logs:
+            asyncio.run(asyncio.wait_for(run(), 10))
         self.assertEqual(client.last_outcome, "error:ValueError")
+        self.assertIn("ValueError", logs.output[0])
+        self.assertNotIn("from B", "".join(logs.output))  # the type only, never the message
 
     def test_stop_closes_the_http_client_even_if_the_task_fails(self):
         client = self.client("seller-a")

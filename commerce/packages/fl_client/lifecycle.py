@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from commerce.packages.fl_client.transport import CoordinatorTransport
 # Failures that pass on their own: a busy job thread or the network. A round that failed this
 # way before its upload started is tried again; any other failure would only repeat the training.
 TRANSIENT = (JobBusyError, httpx.HTTPError, OSError)
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,7 @@ class FLClient:
         self.jobs = jobs
         self.config = config
         self.installed: str | None = None  # model_version this client last installed
-        self.joined: set[str] = set()  # round_ids already handled, whatever the outcome
+        self.joined: set[str] = set()  # round_ids sent or given up (not after a transient early failure)
         self.last_outcome: str | None = None  # short, non-sensitive status for logs and tests
         self._task: asyncio.Task | None = None
         self._http: httpx.Client | None = None
@@ -93,8 +95,9 @@ class FLClient:
         while True:
             try:
                 await asyncio.to_thread(self.tick)
-            except Exception as exc:  # any failure, B's included, is logged and retried on the next poll
+            except Exception as exc:  # any failure, B's included: noted, and the next poll goes on
                 self.last_outcome = "error:%s" % type(exc).__name__
+                _log.warning("FL client poll failed: %s", type(exc).__name__)  # the type only, no payload
             await asyncio.sleep(self.config.poll_seconds)
 
     def tick(self) -> None:
