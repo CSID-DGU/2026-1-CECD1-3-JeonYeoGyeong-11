@@ -1,9 +1,12 @@
 """Coordinator state over the round core: one variant, one registry, at most one open round.
 
 HTTP-free, so tests and the demo runner drive it directly. Opening a round is an
-operator action: commerce.deploy.fl_demo opens a fixed number (D0025); there is no
-scheduler in the first scope. The cohort is
+operator action: commerce.deploy.fl_demo opens a fixed number (D0025), or
+scheduler.AutoCohort opens one with the sellers that are present (D0029). The cohort is
 fixed when the round opens and never changes during it (D0017).
+
+Presence (D0029): every `/rounds/current` call records the seller and the time in memory
+only. It never reaches the ledger, a file or a log, so a restart forgets it.
 
 FL_MODE picks the round: synthetic_plaintext runs SyntheticRound (npz deltas, D0025);
 protected runs ProtectedRound (pairwise masking, D0026): keys, then one peers message,
@@ -113,6 +116,8 @@ class Coordinator:
         self.registry, self.ledger, self.mode, self._now = registry, ledger, mode, now
         self._round: SyntheticRound | ProtectedRound | None = None
         self._declared: dict[str, Payload] = {}
+        self._seen: dict[str, datetime] = {}  # D0029 presence, memory only
+        self.closed_at: datetime | None = None  # when the last round stopped running
         self._lock = threading.RLock()
 
     # --- operator side ---------------------------------------------------------
@@ -163,11 +168,29 @@ class Coordinator:
                            deadline=config["deadline"], cohort_size=len(cohort), seed=settings.seed, **base)
         return dict(config)
 
+    @_locked
+    def present(self, within_seconds: float) -> tuple[str, ...]:
+        """Sellers that asked for a round in the last `within_seconds`, sorted (D0029)."""
+        now = self._now()
+        return tuple(sorted(s for s, t in self._seen.items() if (now - t).total_seconds() <= within_seconds))
+
+    @_locked
+    def running(self) -> bool:
+        self._sync()
+        return _running(self._round)
+
+    @_locked
+    def base_summed(self) -> bool:
+        """Whether the latest base already gave a protected sum in this run (D0026)."""
+        latest = self.registry.latest()
+        return self.mode == "protected" and latest is not None and self.ledger.summed(latest["weights_sha256"])
+
     # --- seller side -----------------------------------------------------------
 
     @_locked
     def current_config(self, seller_id: str) -> Payload | None:
         """The open round's config for a cohort member, else None (no active round for this seller)."""
+        self._seen[seller_id] = self._now()
         self._sync()
         if not _running(self._round) or seller_id not in self._round.cohort:
             return None
@@ -274,3 +297,4 @@ class Coordinator:
                 fields["result_model_version"] = rnd.release["model_version"]
             self.ledger.record(rnd.round_id, **fields)
             self._declared = {}
+            self.closed_at = self._now()
