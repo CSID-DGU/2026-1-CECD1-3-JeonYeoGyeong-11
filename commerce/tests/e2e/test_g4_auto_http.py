@@ -1,0 +1,113 @@
+"""g4: the automatic cohort (D0029) over the coordinator HTTP and the seller FL client.
+
+Six generated-tensor stores run the client loop's tick against an in-process coordinator
+with FL_AUTO_COHORT on. A closed store never polls, so the five open ones are the cohort.
+A store whose connection drops after the round opened makes the round fail at its deadline;
+the five that sent go again and their sum is the new base. The step is called by the test
+so the order is fixed; the app's own loop is checked to start and stop with the app.
+"""
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from commerce.packages.fl_client import rounds
+from commerce.packages.fl_client.attestation import load_attestation, write_attestation
+from commerce.packages.fl_client.lifecycle import FLClient, FLClientConfig
+from commerce.packages.fl_client.transport import CoordinatorTransport
+from commerce.services.fl_coordinator import auth
+from commerce.services.fl_coordinator.main import CoordinatorSettings, create_app
+from commerce.services.fl_coordinator.round_core import ModelRegistry
+from commerce.services.fl_coordinator.scheduler import AutoSettings
+from commerce.services.fl_coordinator.service import RoundSettings
+from commerce.services.merchant_api.jobs import SellerJobs
+from commerce.tests.e2e import dummy_round as dummy
+
+STORES = tuple("seller-a%d" % n for n in range(1, 7))
+VARIANT = "text_only"
+AUTO = AutoSettings(join_seconds=0, presence_seconds=30, gap_seconds=0)
+
+
+class _AutoHttpCase(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.manifest = dummy.dummy_manifest()
+        self.settings = CoordinatorSettings(self.root / "registry", self.root / "auth.json", self.root / "rounds",
+                                            auto_cohort=True, auto_step_seconds=3600)  # the test steps itself
+        ModelRegistry(self.settings.registry_dir).register("model-0", self.manifest, dummy.base_tensors(self.manifest))
+        self.tokens = {store: auth.issue(self.settings.auth_file, store) for store in STORES}
+        self.http = TestClient(create_app(self.settings, auto_settings=AUTO,
+                                          round_settings=RoundSettings(deadline_seconds=3)))
+        self.addCleanup(self.http.close)
+        self.coordinator, self.auto = self.http.app.state.coordinator, self.http.app.state.auto
+
+    def client(self, store):
+        runtime = dummy.DummyRuntime(store, self.manifest, 0.01 * (STORES.index(store) + 1), model_variant=VARIANT)
+        jobs = SellerJobs()
+        self.addCleanup(jobs.close)
+        path = self.root / ("%s.attest.json" % store)
+        write_attestation(path, store, runtime.expected_digest(), "g4-auto-test")
+        client = FLClient(runtime, jobs, FLClientConfig(
+            enabled=True, mode="protected", model_variant=VARIANT, coordinator_url="http://unused",
+            token=self.tokens[store], synthetic_attestation=path, poll_seconds=0.05))
+        client._transport = CoordinatorTransport(self.http, self.tokens[store])
+        client._attestation = load_attestation(path)  # skip start()'s socket
+        return client
+
+    def tick(self, clients):
+        """One poll of every client at once, as separate store processes would."""
+        def one(client):
+            try:
+                client.tick()
+            except Exception as exc:  # the client loop logs and retries on the next poll
+                client.last_outcome = "error:%s" % type(exc).__name__
+            return client.last_outcome
+        with ThreadPoolExecutor(len(clients)) as pool:
+            return list(pool.map(one, clients))
+
+    def states(self):
+        return sorted(e["state"] for e in (self.coordinator.ledger.get(p.stem)
+                                           for p in (self.root / "rounds").glob("*.json")))
+
+
+class AutoCohortOverHttp(_AutoHttpCase):
+    def test_a_closed_store_is_left_out_and_the_open_five_give_a_sum(self):
+        clients = [self.client(s) for s in STORES[:5]]  # the sixth store is closed today
+        self.tick(clients)  # install the base, ask for a round: present
+        self.assertEqual(self.auto.step(), "opened:5")
+        self.tick(clients)
+        self.assertEqual(self.states(), ["aggregated"])
+        self.assertEqual({c.last_outcome for c in clients}, {"round:aggregated_on_time", "round:accepted_on_time"})
+
+    def test_a_dropped_connection_fails_the_round_and_the_five_that_sent_go_again(self):
+        clients = [self.client(s) for s in STORES]
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:6")
+        self.tick(clients[:5])  # the sixth lost its connection: no key; the others wait out the deadline
+        self.assertEqual(self.states(), ["discarded"])
+        self.assertEqual(self.auto.step(), "retried:5")
+        self.tick(clients[:5])
+        self.assertEqual(self.states(), ["aggregated", "discarded"])
+        new = self.coordinator.registry.latest()["model_version"]
+        late = self.client(STORES[5])  # back online: installs the new base, no round for it
+        self.tick([late])
+        self.assertEqual(late.installed, new)
+        self.assertEqual(self.states(), ["aggregated", "discarded"])
+
+    def test_the_app_starts_and_stops_its_auto_loop(self):
+        with TestClient(create_app(self.settings, auto_settings=AUTO)) as http:
+            self.assertIsNotNone(http.app.state.auto)
+            self.assertEqual(http.get("/healthz").json()["ready"], True)
+        off = CoordinatorSettings(self.root / "registry", self.root / "auth.json", self.root / "rounds")
+        self.assertIsNone(TestClient(create_app(off)).app.state.auto)
+        with self.assertRaises(ValueError):
+            CoordinatorSettings(self.root / "registry", self.root / "auth.json", self.root / "rounds",
+                                mode="synthetic_plaintext", auto_cohort=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
