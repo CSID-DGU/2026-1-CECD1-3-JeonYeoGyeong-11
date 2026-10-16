@@ -15,11 +15,15 @@ from pathlib import Path
 
 import httpx
 
-from commerce.packages.contracts.errors import FeatureNotImplemented
+from commerce.packages.contracts.errors import FeatureNotImplemented, JobBusyError
 from commerce.packages.contracts.ports import RecommenderRuntime, SellerJobExecutor
 from commerce.packages.contracts.types import ModelVariant
 from commerce.packages.fl_client import attestation, rounds
 from commerce.packages.fl_client.transport import CoordinatorTransport
+
+# Failures that pass on their own: a busy job thread or the network. A round that failed this
+# way before its upload started is tried again; any other failure would only repeat the training.
+TRANSIENT = (JobBusyError, httpx.HTTPError, OSError)
 
 
 @dataclass(frozen=True)
@@ -113,7 +117,7 @@ class FLClient:
         except attestation.SyntheticInputRefused:
             self.last_outcome = "refused:not_attested_synthetic_input"
             return
-        except BaseException:
+        except TRANSIENT:
             if not submitting:  # nothing reached the coordinator: try this round again on the next poll
                 self.joined.discard(round_id)
             raise

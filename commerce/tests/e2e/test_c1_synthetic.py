@@ -127,6 +127,20 @@ class LoopFailures(_LoopCase):
             client.tick()
         self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "aggregated")
 
+    def test_a_failure_that_would_repeat_is_not_retried(self):
+        client = self.client("seller-a")
+
+        def train_fails(*args, **kwargs):
+            client.runtime.calls.append("train_round")
+            raise ValueError("from B")
+        client.runtime.train_round = train_fails
+        config = self.open()
+        with self.assertRaises(ValueError):
+            client.tick()
+        self.assertIn(config["round_id"], client.joined)
+        client.tick()
+        self.assertEqual(client.runtime.calls.count("train_round"), 1)
+
     def test_a_failure_after_the_upload_started_is_not_sent_again(self):
         client = self.client("seller-a")
         submit = client._transport.submit
