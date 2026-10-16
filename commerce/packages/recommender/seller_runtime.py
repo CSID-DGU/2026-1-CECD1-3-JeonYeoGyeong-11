@@ -15,12 +15,16 @@ seller's job thread calls train_round and install_release through C's client.
 - Training: train_round copies the base named by round_config, reads the snapshot
   local_data_ref pinned, and returns the shared delta. One customer in ten is held
   out for the validation loss, chosen by seller and run seed, never by round_id.
+  The training draws (batch order, negatives) come from seller, run seed and
+  round_id, so a run that keeps one seed still samples anew every round.
 - Personalization (D0019, model.md §8): a copy of the serving base learns only
   query_proj and scorer and is kept only if its validation loss beats the base's.
   It lives in models/personal/{variant}/{base_version}/{revision}/ and is used only
   with that base; a new base serves without it until personalized again.
 - compare_local pins one snapshot, one candidate set and both variants' handles,
-  then fills T-G, R-G, T-P, R-P or says why an arm is unavailable.
+  then fills T-G, R-G, T-P, R-P or says why an arm is unavailable. The handles are
+  the comparison pair pinned in models/comparison.json (pin_comparison, comparison.md
+  §5) or, for a variant without a pin, the serving base.
 - Warm-up (warm=True, which open_runtime sets): a background thread computes the
   catalog's z, the whole-ledger relations and each installed base's e for the
   current epoch, after opening and after every new event, catalog version or
@@ -78,12 +82,13 @@ FALLBACK_MODEL_VERSION = "popularity.local"  # recommendation.model_version when
 VALIDATION_SHARE = 10  # one customer in ten (model.md §6)
 WEIGHT_DECAY = 0.01
 CLIP_NORM = 1.0
-# Personalization starting values; the same for both variants (model.md §8.1). Keys of
-# personal_config override them; any other key is an error. "seed" drives the training
+# Personalization settings, the same for both variants (model.md §8.1). lr and steps were
+# chosen on validation loss at held-out sellers (evaluation/personal_sweep.py, model.md §8).
+# Keys of personal_config override them; any other key is an error. "seed" drives the training
 # randomness only: the validation customers come from PERSONAL_SPLIT_SEED, fixed per
 # seller, so no config can pick the customers its own result is judged on.
 PERSONAL_SPLIT_SEED = 0
-DEFAULT_PERSONAL = {"steps": 40, "batch_size": 64, "lr": 1e-3, "n_neg": 200, "seed": 0,
+DEFAULT_PERSONAL = {"steps": 40, "batch_size": 64, "lr": 3e-4, "n_neg": 200, "seed": 0,
                     "min_train_examples": 20, "min_val_examples": 5}
 ARMS = (("T-G", "text_only", "global"), ("R-G", "text_relation", "global"),
         ("T-P", "text_only", "personalized"), ("R-P", "text_relation", "personalized"))
@@ -205,6 +210,14 @@ def is_validation_customer(seller_id: str, run_seed: int, customer: str) -> bool
     return int(digest[:8], 16) % VALIDATION_SHARE == 0
 
 
+def round_train_seed(seller_id: str, run_seed: int, round_id: str) -> int:
+    """Seed of one round's training draws. The lab varied them per round and seller
+    (fl_lab: seed * 100000 + round * 1000 + seller); a coordinator that keeps one seed
+    for the run (it must, for the validation split) would otherwise replay the same
+    batches and negatives every round."""
+    return int(_sha256(canonical_json(["train", seller_id, run_seed, round_id]))[:8], 16)
+
+
 class SellerRuntime:
     def __init__(self, seller_id: str, feature_db_path: str | Path, model_dir: str | Path, *,
                  text=None, encoder_dir: str | Path | None = None,
@@ -230,6 +243,7 @@ class SellerRuntime:
         self._catalog_cache: Catalog | None = None
         self._prepared: Prepared | None = None
         self._e_cache: dict[tuple[str, str, int], torch.Tensor] = {}
+        self._pinned: dict[tuple[str, str], ModelHandle] = {}  # comparison bases other than the serving one
         self._compute = threading.RLock()  # one z / relation / e computation at a time
         self._clock = clock  # the warm-up's "now": live requests use as_of = now
         for variant in VARIANTS:
@@ -463,8 +477,14 @@ class SellerRuntime:
             if e is None:
                 e = handle.model.encode_items(data)  # personalization never changes e (model.md §7)
                 with self._state:
-                    self._e_cache = {k: v for k, v in self._e_cache.items() if k[0] != arch.variant}
-                    self._e_cache[key] = e
+                    # Per variant: this epoch's e of at most two bases, the serving one and a pinned
+                    # comparison base, so compare_local next to predict_local does not recompute both.
+                    kept = {k: v for k, v in self._e_cache.items() if k[0] != arch.variant or k[2] == epoch}
+                    same = [k for k in kept if k[0] == arch.variant]
+                    for k in same[:-1]:
+                        del kept[k]
+                    kept[key] = e
+                    self._e_cache = kept
         return e
 
     @torch.no_grad()
@@ -474,7 +494,10 @@ class SellerRuntime:
         whole = len(before) == len(snap.baskets)
         if whole:
             prepared = self._prepare(snap, arch.config.relation)
-            catalog, visits, relations = prepared.catalog, prepared.visits, prepared.relations
+            # The cache keeps a snapshot's relations once any relation request built them;
+            # only a relation variant reads them.
+            catalog, visits = prepared.catalog, prepared.visits
+            relations = prepared.relations if arch.config.relation else None
         else:
             catalog = self._catalog(snap)
             visits = _visits(before, set(catalog.items))
@@ -686,7 +709,8 @@ class SellerRuntime:
             load_shared(model, handle.tensors)  # a training copy; the serving model stays as it is
             config = TrainConfig(steps=steps, batch_size=round_config["batch_size"],
                                  n_negatives=round_config["n_neg"], lr=float(round_config["learning_rate"]),
-                                 weight_decay=WEIGHT_DECAY, clip_norm=CLIP_NORM, seed=round_config["seed"])
+                                 weight_decay=WEIGHT_DECAY, clip_norm=CLIP_NORM,
+                                 seed=round_train_seed(self.seller_id, round_config["seed"], round_config["round_id"]))
             log = train(model, train_parts, config)
             after = shared_tensors(model)
             delta = {name: (after[name] - handle.tensors[name]).astype(np.float32) for name in handle.tensors}
@@ -833,13 +857,68 @@ class SellerRuntime:
 
     # ------------------------------------------------------------------ comparison
 
+    # ------------------------------------------------------------------ comparison pair
+
+    def _pin_path(self) -> Path:
+        return self.model_dir / "comparison.json"
+
+    def comparison_pin(self) -> dict[str, str]:
+        """variant -> base version compare_local uses; a variant missing here uses its serving base."""
+        path = self._pin_path()
+        if not path.is_file():
+            return {}
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def pin_comparison(self, *, text_only: str | None = None, text_relation: str | None = None) -> None:
+        """Fix the base pair compare_local uses (comparison.md §5: a pair chosen beforehand, not the
+        latest). Each version must be a base this seller installed; None leaves that variant on its
+        serving base, and both None removes the pin. Local, survives a restart."""
+        pair = {v: version for v, version in (("text_only", text_only), ("text_relation", text_relation))
+                if version is not None}
+        for variant, version in pair.items():
+            if not (self._base_dir(variant) / version / "release.json").is_file():
+                raise ContractError("NOT_FOUND", "/%s" % variant)
+            self._pinned_base(variant, version, strict=True)
+        path = self._pin_path()
+        with self._state:
+            if not pair:
+                path.unlink(missing_ok=True)
+                return
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_name("comparison.%s" % uuid.uuid4().hex)
+            temp.write_bytes(canonical_json(pair))
+            os.replace(temp, path)
+
+    def _pinned_base(self, variant: ModelVariant, version: str, *, strict: bool = False) -> ModelHandle | None:
+        with self._state:
+            handle = self._pinned.get((variant, version))
+        if handle is not None:
+            return handle
+        try:
+            handle = self._read_base(variant, version)
+        except Exception as error:
+            if strict:
+                raise ContractError("MANIFEST_MISMATCH", "/%s" % variant) from error
+            self.load_errors["%s.comparison" % variant] = "%s: %s" % (type(error).__name__, error)
+            return None
+        with self._state:
+            self._pinned = {k: v for k, v in self._pinned.items() if k[0] != variant}
+            self._pinned[(variant, version)] = handle
+        return handle
+
     def compare_local(self, request: Payload) -> ComparisonResult:
         """T-G, R-G, T-P, R-P on one pinned snapshot, candidate set and handle set (interfaces.md §4.1)."""
         check_payload("recommendation_request.v1", request)
         if request["seller_id"] != self.seller_id:
             raise ContractError("FORBIDDEN", "/seller_id")
+        pin = self.comparison_pin()
         with self._state:
             pinned = {v: (self._handles.get(v), self._personal.get(v)) for v in VARIANTS}
+        for variant, version in pin.items():
+            base, _ = pinned[variant]
+            if base is None or base.model_version != version:
+                base = self._pinned_base(variant, version)  # None: the arm says model_not_ready
+                pinned[variant] = (base, self._load_personal(variant, base))
         snap = self.store.snapshot()
         candidates = self._candidates(request, snap)
         top_n = request["top_n"] if request["top_n"] is not None else DEFAULT_TOP_N

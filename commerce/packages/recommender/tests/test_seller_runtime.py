@@ -21,7 +21,7 @@ from commerce.packages.recommender import seller_runtime
 from commerce.packages.recommender.feature_store import FeatureStore
 from commerce.packages.recommender.harex import HarexConfig
 from commerce.packages.recommender.seller_runtime import (
-    FALLBACK_MODEL_VERSION, SellerRuntime, is_validation_customer, planned_steps,
+    FALLBACK_MODEL_VERSION, SellerRuntime, is_validation_customer, planned_steps, round_train_seed,
 )
 from commerce.packages.recommender.serving import (
     SERVICE_ENCODER, build_manifest, build_model, canonical_npz, read_npz, shared_tensors,
@@ -201,6 +201,18 @@ class ServingTest(Base):
         out = self.runtime.predict_local(request("cust-00", START), model_variant="text_relation")
         self.assertEqual(out["fallback_reason"], "no_seller_history")
         self.assertEqual([i["item_id_local"] for i in out["items"]], ["item-%02d" % i for i in range(1, 11)])
+
+    def test_text_only_after_text_relation_on_the_same_snapshot(self):
+        # The relation request leaves the snapshot's relations in the shared cache; the
+        # text-only model must not be handed them (a T variant takes no relations).
+        self.fill()
+        self.install(variant="text_relation", version="base-1")
+        self.install(variant="text_only", version="base-t1")
+        when = START + timedelta(days=60)
+        r = self.runtime.predict_local(request("cust-03", when), model_variant="text_relation")
+        t = self.runtime.predict_local(request("cust-03", when), model_variant="text_only")
+        self.assertEqual((r["model_version"], t["model_version"]), ("base-1", "base-t1"))
+        self.assertIsNone(t["fallback_reason"])
 
     def test_the_model_ranks_known_customers_and_falls_back_for_new_ones(self):
         self.fill()
@@ -428,6 +440,28 @@ class TrainRoundTest(Base):
             self.assertTrue(result.metrics["grad_norm_mean"] is not None)
             after = self.runtime.export_shared_state(model_variant=variant)
             self.assertTrue(all(np.array_equal(before[k], after[k]) for k in before))
+
+    def test_one_run_seed_samples_anew_each_round_but_keeps_its_validation_customers(self):
+        ref = self.runtime.get_local_data_ref()
+        seen = []
+        real = self.runtime.training_parts
+
+        def spy(epoch, variant, run_seed):
+            seen.append(run_seed)
+            return real(epoch, variant, run_seed)
+
+        self.runtime.training_parts = spy
+
+        def delta(round_id):
+            config = round_config(self.runtime, "text_only", round_id=round_id)
+            return self.runtime.train_round(ref, config, model_variant="text_only").shared_delta
+
+        first, again, second = delta("round-0001"), delta("round-0001"), delta("round-0002")
+        self.assertTrue(all(np.array_equal(first[k], again[k]) for k in first))
+        self.assertFalse(all(np.array_equal(first[k], second[k]) for k in first))
+        self.assertEqual(seen, [7, 7, 7])
+        self.assertNotEqual(round_train_seed(SELLER, 7, "round-0001"), round_train_seed(SELLER, 7, "round-0002"))
+        self.assertNotEqual(round_train_seed(SELLER, 7, "round-0001"), round_train_seed("other", 7, "round-0001"))
 
     def test_a_round_must_name_the_installed_base(self):
         ref = self.runtime.get_local_data_ref()
@@ -692,6 +726,15 @@ class BundleTest(Base):
         self.assertEqual(served["model_version"], "lab-R-1")
         self.assertFalse(served["is_cold_start"])
         self.assertTrue((out / "provenance.json").is_file())
+        self.assertNotIn("continued_from", json.loads((out / "provenance.json").read_text(encoding="utf-8")))
+        # A run continued with fl_lab --init-from names the run it continued, not the path it read.
+        resumed = dict(record, resumed={"from": "/home/lab/runs/fl_100/20260928T221732Z_R_lm_basket_s0_1/shared_weights.pt",
+                                        "start_round": 500})
+        (run / "record.json").write_text(json.dumps(resumed), encoding="utf-8")
+        bundle(run, self.root / "release-c", "lab-R-1c", FakeText.text_artifact_hash, architectures=TINY)
+        provenance = json.loads((self.root / "release-c" / "provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual(provenance["continued_from"],
+                         {"run": "20260928T221732Z_R_lm_basket_s0_1", "start_round": 500})
         wrong = dict(record, encoder=dict(record["encoder"], preprocessing_version="0" * 64))
         (run / "record.json").write_text(json.dumps(wrong), encoding="utf-8")
         with self.assertRaises(SystemExit):
@@ -796,6 +839,39 @@ class PersonalizationTest(Base):
         self.assertEqual(result.feature_snapshot_id, "fe-%d" % self.runtime.store.feature_epoch)
         expected = hashlib.sha256(json_bytes(sorted("item-%02d" % i for i in range(1, N_ITEMS + 1)))).hexdigest()
         self.assertEqual(result.candidate_set_hash, expected)
+
+    def test_a_pinned_pair_is_compared_while_the_serving_base_moves_on(self):
+        result = self.personalize()  # on base-r1
+        self.runtime.pin_comparison(text_only="base-t1", text_relation="base-r1")
+        req = request("cust-05", self.late, top_n=5)
+        before = self.runtime.compare_local(req)
+        self.install(variant="text_relation", version="base-r2", seed=4)
+        self.assertEqual(self.runtime.predict_local(req, mode="global")["model_version"], "base-r2")
+        tg, rg, tp, rp = self.runtime.compare_local(req).arms
+        self.assertEqual((tg.base_model_version, rg.base_model_version), ("base-t1", "base-r1"))
+        self.assertEqual(rg.recommendation["model_version"], "base-r1")
+        self.assertEqual(rg.recommendation, before.arms[1].recommendation)
+        self.assertEqual((rp.available, rp.personalization_revision), (True, result.personalization_revision))
+        self.assertEqual(rp.recommendation, before.arms[3].recommendation)
+        # A restart keeps the pin; removing it makes compare follow the serving bases again.
+        self.assertEqual(self.open().compare_local(req).arms[1].base_model_version, "base-r1")
+        self.runtime.pin_comparison()
+        unpinned = self.runtime.compare_local(req).arms
+        self.assertEqual(unpinned[1].base_model_version, "base-r2")
+        self.assertEqual(unpinned[3].unavailable_reason, "personalization_not_ready")
+
+    def test_only_installed_readable_bases_are_compared(self):
+        with self.assertRaises(ContractError) as caught:
+            self.runtime.pin_comparison(text_relation="base-r9")
+        self.assertEqual(caught.exception.code, "NOT_FOUND")
+        self.assertEqual(self.runtime.comparison_pin(), {})
+        self.runtime.pin_comparison(text_relation="base-r1")
+        self.install(variant="text_relation", version="base-r2", seed=4)
+        (self.root / "models" / "base" / "text_relation" / "base-r1" / "weights.npz").write_bytes(b"not weights")
+        reopened = self.open()  # nothing of base-r1 left in memory
+        rg = reopened.compare_local(request("cust-05", self.late)).arms[1]
+        self.assertEqual((rg.available, rg.unavailable_reason), (False, "model_not_ready"))
+        self.assertIn("text_relation.comparison", reopened.load_errors)
 
     def test_compare_without_models_says_not_ready(self):
         fresh = SellerRuntime(SELLER, self.root / "other.sqlite", self.root / "other-models", text=self.text,

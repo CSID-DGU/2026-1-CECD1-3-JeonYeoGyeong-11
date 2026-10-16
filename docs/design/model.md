@@ -32,7 +32,7 @@
 
 마커는 기본적으로 일반 문자열로 토큰화한다. 임의 special token을 추가한 뒤 미학습 embedding을 frozen 상태로 쓰지 않는다. 서로 다른 상품명이 원문에서 고유해도 토큰 절단 후 같은 입력이 될 수 있다.
 
-text_artifact_hash = 파일별 SHA-256 목록과 인코더 설정(model ID/revision, tokenizer 설정, pooling, max_length, 출력 정규화)의 정규 JSON에 대한 SHA-256. 파일 목록은 상대 경로순 정렬한다. tokenizer와 가중치·config를 함께 식별한다. preprocessing_version은 텍스트 builder·관계 정의·고정 상수의 artifact 해시다. 판매자 이벤트로 fit한 사전·통계를 포함하지 않는다.
+text_artifact_hash = 파일별 SHA-256 목록과 인코더 설정(model ID/revision, tokenizer 설정, pooling, max_length, 출력 정규화)의 정규 JSON에 대한 SHA-256. 파일 목록은 상대 경로순 정렬한다. tokenizer와 가중치·config를 함께 식별한다. preprocessing_version은 텍스트 builder와 관계 특징이 내는 출력의 이름이다(§7). 판매자 이벤트로 fit한 사전·통계를 포함하지 않는다.
 
 ## 3. 공통 함수와 입력 경로
 
@@ -125,7 +125,7 @@ target 방문의 상품 집합에서 양성 1개를 고르고 배치 공유 음�
 
 local_steps=40, batch_size=64, max_local_epochs=6은 시작 후보다. 실제 step은 min(local_steps, ceil(n_train/batch_size) × max_local_epochs); max_local_epochs=0은 상한 없음, local_steps=0은 학습 없음이다. 부분 배치는 실제 크기로 계산하므로 소비 예제 수가 항상 2,560이라고 하지 않는다. 빈 학습셋이면 completed=false이고 제출 집계에 넣지 않는다.
 
-optimizer는 라운드마다 새 AdamW, 초기 lr=0.001·weight_decay=0.01·clip norm=1. 실제 채택 config를 기록한다. 검증 고객 9:1 분할은 train 안에서 한 번 만들고 seller·run seed로 고정한다. **val_split seed에는 round_id를 넣지 않는다.** 너무 적어 유효 검증셋이 없으면 loss_mean=null, 조기 종료 판단에서 제외하고 사유는 로컬에 남긴다.
+optimizer는 라운드마다 새 AdamW, 초기 lr=0.001·weight_decay=0.01·clip norm=1. 실제 채택 config를 기록한다. 검증 고객 9:1 분할은 train 안에서 한 번 만들고 seller·run seed로 고정한다. **val_split seed에는 round_id를 넣지 않는다.** 반대로 라운드 학습의 난수(배치 순서·음성 샘플)는 seller·run seed·round_id로 정해서, 한 실행이 seed를 고정해도 라운드마다 새로 뽑는다(실험실 `fl_lab`도 라운드·판매자마다 바꿨다). 검증 손실의 음성은 run seed로 고정해 라운드끼리 비교한다. 너무 적어 유효 검증셋이 없으면 loss_mean=null, 조기 종료 판단에서 제외하고 사유는 로컬에 남긴다.
 
 metrics = loss_mean(고정 로컬 검증 손실 또는 null), grad_norm_mean(유한값 또는 null). seller·round·completed는 delta_manifest가 소유한다. 합성 모드의 전송은 round_submission.v1, 최종 모드는 보호 집계 안에서 합산한다.
 
@@ -154,6 +154,14 @@ b2는 frozen 해시 불변, 공유 층 gradient, export에 local/frozen/상품�
 3. 결과는 판매자 로컬에만 둔다. 어떤 FL export나 중앙 release에도 넣지 않고, 공통 가중치를 덮어쓰지 않는다.
 4. 개인화 결과는 만든 base에만 붙인다. base가 바뀌면 옛 결과를 쓰지 않고 새 base에서 다시 만든다.
 5. 데이터가 없거나 검증을 통과하지 못하면 공통 base로 서비스하고, 비교에서 P칸을 G 결과로 채우지 않는다.
+
+**개인화 설정(2026-10-08).** lr 0.0003, 40 step, batch 64, 음성 200이고 두 variant에 같이 쓴다(`seller_runtime.DEFAULT_PERSONAL`).
+- 고른 방법: Instacart 보류 판매자 10곳에 첫 release를 base로 두고, 1차로 lr {0.001, 0.003, 0.01} × step {40, 120}, 2차로 더 작은 쪽 lr {0.0003, 0.001} × step {10, 20, 40}을 personalize_local과 같은 분할·검증 기준으로 돌렸다(`evaluation/personal_sweep.py`). 두 variant의 검증 손실 개선 평균이 가장 큰 설정을 골랐다.
+- 결과: text_relation은 8/10곳에서 채택되고 검증 손실이 평균 1.4% 줄었다. text_only는 5/10곳에서 채택되고 평균으로는 0.4% 늘었다. 그래서 채택되지 않은 곳은 base로 서비스한다.
+- lr을 키우거나 step을 늘리면 과적합해서 채택이 줄고 검증 손실도 나빠졌다(lr 0.01은 0~1/10곳).
+- 각 고객의 마지막 방문(선택에 쓰지 않음)에서 채택된 개인화를 쓰면 HR@10은 text_relation +0.6pt, text_only −0.1pt였다.
+- 최소 데이터 기준(학습 예제 20, 검증 예제 5)은 시작값 그대로다.
+- 이 10곳은 설정을 고르는 데 썼다(각 고객의 마지막 방문 전까지 전부가 원장). 그래서 A-few 결과를 같은 10곳의 test 구간으로 보고하면 test 구간을 보고 고른 셈이 된다(evaluation.md §4.1). A-few는 다른 보류 판매자로 보고하거나, 같은 곳이면 이 점을 결과에 적는다.
 
 recommendation.model_version은 실제 서빙 가중치의 opaque ID다. C의 round_config.model_version은 항상 공통 base ID다. A는 서빙 ID를 해석해 모델 URL을 만들지 않는다.
 

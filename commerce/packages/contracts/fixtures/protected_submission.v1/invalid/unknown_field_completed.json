@@ -1,0 +1,10 @@
+{
+  "schema_version": "protected_submission.v1",
+  "transport_mode": "protected",
+  "round_id": "round-0007",
+  "seller_id": "seller-990001",
+  "peers_hash": "7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d",
+  "payload_sha256": "e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2",
+  "payload_nbytes": 1139216,
+  "completed": true
+}

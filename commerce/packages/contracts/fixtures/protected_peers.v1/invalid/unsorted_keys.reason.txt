@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+Every seller must see the same order, seller_id ascending.

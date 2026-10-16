@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+Two sellers with one key would cancel the wrong masks.
