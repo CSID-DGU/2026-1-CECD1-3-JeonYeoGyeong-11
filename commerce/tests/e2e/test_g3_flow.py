@@ -5,8 +5,10 @@ the new base, and a fourth seller with its own catalog (not in the cohort) score
 The input is B's g3 scenario (recommender/scenario.py) at CI size: TINY_ARCHITECTURES and
 FakeText. The coordinator runs in-process over HTTP (TestClient); the same flow as separate
 processes is commerce.deploy.fl_demo (D0025). Generated synthetic input only; no protection (g4).
-Ported from B's rehearsal (issue #35), with its fixed settings, under which personalization
-is known to pass validation at this size.
+Ported from B's rehearsal (issue #35), with its fixed settings. On base-0 personalization
+passes validation at this size. After the round, whether the rebuilt copy beats the new base
+depends on the round's numbers, which differ between PCs (thread count, CPU), so step 4
+checks the rebuild on the new base and B's validation rule, not that it always installs.
 """
 import tempfile
 import unittest
@@ -118,7 +120,15 @@ class G3Flow(unittest.TestCase):
         self.assertEqual(compare.arms[3].unavailable_reason, "personalization_not_ready")
         again = self.runtimes[a].personalize_local(self.runtimes[a].get_local_data_ref(), PERSONAL,
                                                    model_variant=VARIANT)
-        self.assertEqual((again.status, again.base_model_version), ("installed", latest), again.reason)
+        self.assertEqual(again.base_model_version, latest)  # rebuilt on the new base, not the old one
+        if again.status == "installed":
+            self.assertTrue(self.predict(a)["model_version"].startswith("personal."))
+        else:  # B keeps a copy only if it beats the base on validation (model.md §8)
+            self.assertEqual((again.status, again.reason), ("rejected", "validation_rejected"))
+            with self.assertRaises(ContractError) as caught:
+                self.predict(a, mode="personalized")
+            self.assertEqual(caught.exception.code, "NOT_FOUND")
+            self.assertEqual(self.predict(a)["model_version"], latest)
 
         # 5 the fourth seller scores only its own catalog with the new base
         new = self.data.sellers[sc.NEW_SELLER]

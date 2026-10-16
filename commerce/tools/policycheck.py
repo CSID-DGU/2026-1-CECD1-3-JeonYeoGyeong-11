@@ -77,11 +77,12 @@ def _check_fl_defaults(fail) -> int:
 FL_DEMO = REPO_ROOT / "commerce/deploy/fl_demo.py"
 
 
-def _is_test(path: pathlib.Path) -> bool:
-    return "tests" in path.parts or path.name.startswith("test_")
+def _is_test(path: pathlib.Path, root: pathlib.Path = REPO_ROOT) -> bool:
+    """A test file inside the repository; folders above the repository do not count."""
+    return "tests" in path.relative_to(root).parts or path.name.startswith("test_")
 
 
-def _check_fl_enablers(fail) -> int:
+def _check_fl_enablers(fail, root: pathlib.Path = REPO_ROOT) -> int:
     """FLClientConfig에 상수 enabled=True나 synthetic_attestation을 넘기는 곳은 fl_demo.py뿐이다.
 
     synthetic_plaintext는 확인 파일(synthetic_attestation)이 있어야만 학습·제출한다. 그래서 그
@@ -90,8 +91,9 @@ def _check_fl_enablers(fail) -> int:
     판매자 앱의 환경변수 경로(FL_ENABLED)는 확인 파일을 넘기지 않으므로 켜도 시작이 거부된다.
     """
     checked = 0
-    for path in sorted((REPO_ROOT / "commerce").rglob("*.py")):
-        if _is_test(path):
+    fl_demo = root / FL_DEMO.relative_to(REPO_ROOT)
+    for path in sorted((root / "commerce").rglob("*.py")):
+        if _is_test(path, root):
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -107,9 +109,9 @@ def _check_fl_enablers(fail) -> int:
             if not turns_on:
                 continue
             checked += 1
-            where = "%s:%d" % (path.relative_to(REPO_ROOT).as_posix(), node.lineno)
+            where = "%s:%d" % (path.relative_to(root).as_posix(), node.lineno)
             mode = keywords.get("mode")
-            if path != FL_DEMO:
+            if path != fl_demo:
                 fail(where, "FL을 켜는 FLClientConfig는 commerce/deploy/fl_demo.py에만 둔다(D0025)")
             elif not (isinstance(mode, ast.Constant) and mode.value == "synthetic_plaintext"
                       and ("synthetic_attestation" in keywords or "install_only" in keywords)):
