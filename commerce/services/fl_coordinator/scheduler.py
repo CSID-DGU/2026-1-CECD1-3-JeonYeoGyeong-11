@@ -6,6 +6,12 @@ the cohort, one or more. The cohort is fixed from then on (D0017). A base that a
 gave a protected sum is never opened again (D0026), and a new round waits `gap_seconds`
 after the last one stopped.
 
+A failed send (D0029): when the deadline discards a round with some members missing, the
+members that did send are tried once more right away on the same base, in a new round
+with new keys, if there are RETRY_MIN (five) of them. Fewer than five: no retry. One
+retry per base. The discarded round dropped its masked vectors and refuses late ones, so
+the two cohorts never give two sums.
+
 `step()` is one decision and returns a short outcome with counts only, never a seller ID,
 so it can go to a log. The loop that calls it lives in main.py; tests call it with an
 injected clock.
@@ -15,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from commerce.packages.fl_client.secure_mask import RETRY_MIN
 from commerce.services.fl_coordinator.service import Coordinator, RoundSettings
 
 
@@ -34,11 +41,16 @@ class AutoCohort:
                  settings: AutoSettings = AutoSettings()):
         self.coordinator, self.round_settings, self.settings = coordinator, round_settings, settings
         self._window: datetime | None = None  # when the join window opened
+        self._handled: set[str] = set()  # failed round_ids already looked at
+        self._retried: set[str] = set()  # base weights that already had their retry
 
     def step(self) -> str:
         coordinator, settings = self.coordinator, self.settings
         if coordinator.running():
             return "running"
+        retry = self._retry()
+        if retry is not None:
+            return retry
         now = coordinator._now()
         if coordinator.closed_at is not None and (now - coordinator.closed_at).total_seconds() < settings.gap_seconds:
             return "gap"
@@ -56,3 +68,17 @@ class AutoCohort:
         self._window = None
         coordinator.open_round(present, self.round_settings)
         return "opened:%d" % len(present)
+
+    def _retry(self) -> str | None:
+        failure = self.coordinator.last_failure()
+        if failure is None or failure[0] in self._handled:
+            return None
+        round_id, sent = failure
+        self._handled.add(round_id)
+        base = self.coordinator.registry.latest()["weights_sha256"]
+        if len(sent) < RETRY_MIN or base in self._retried:
+            return "dropped:%d" % len(sent)
+        self._retried.add(base)
+        self._window = None
+        self.coordinator.open_round(sent, self.round_settings)
+        return "retried:%d" % len(sent)

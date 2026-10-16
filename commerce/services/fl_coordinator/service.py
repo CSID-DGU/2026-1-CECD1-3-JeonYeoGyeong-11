@@ -180,6 +180,16 @@ class Coordinator:
         return _running(self._round)
 
     @_locked
+    def last_failure(self) -> tuple[str, tuple[str, ...]] | None:
+        """(round_id, members that sent) of the last round if its deadline discarded it with some missing."""
+        self._sync()
+        rnd = self._round
+        if (not isinstance(rnd, ProtectedRound) or rnd.state != "discarded" or rnd.responded is None
+                or len(rnd.responded) == len(rnd.cohort)):
+            return None
+        return rnd.round_id, rnd.responded
+
+    @_locked
     def base_summed(self) -> bool:
         """Whether the latest base already gave a protected sum in this run (D0026)."""
         latest = self.registry.latest()

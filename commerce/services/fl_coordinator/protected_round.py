@@ -8,6 +8,10 @@ because without dropout recovery it would be meaningless, and it is never publis
 because a subset sum must not leak (G4). Past the deadline the round is discarded and the
 last model stays. Only the mean delta and the metric sums leave this object.
 
+D0029: a round discarded at its deadline keeps `responded`, the members that finished the
+step the round had reached (key, or masked vector once the peers were out), so the
+scheduler can try them once more in a new round. The masked vectors are gone either way.
+
 HTTP-free like SyntheticRound; service.Coordinator runs it when FL_MODE=protected and the
 HTTP routes are in main.py (architecture.md §3).
 """
@@ -78,6 +82,7 @@ class ProtectedRound:
         self.state = "keys"
         self.release: Payload | None = None
         self.metrics: dict | None = None
+        self.responded: tuple[str, ...] | None = None  # set only when the deadline discards the round
 
     @property
     def round_id(self) -> str:
@@ -184,6 +189,7 @@ class ProtectedRound:
 
     def expire(self) -> None:
         if self.state in ("keys", "masked") and self._now() > self._deadline:
+            self.responded = tuple(sorted(self._slots if self.state == "masked" else self._keys))
             self._discard()
 
     def _validate(self, seller_id: str, envelope: Payload, payload: bytes) -> np.ndarray:

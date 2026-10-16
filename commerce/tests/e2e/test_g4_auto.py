@@ -3,7 +3,9 @@
 Sellers become present by asking for a round; the first one opens a join window and the
 round opens with everyone present when it closes, one seller or more. Nothing opens with
 nobody present, on a base that already gave a sum, or inside the gap after a round.
-Presence stays in memory: the ledger holds no seller ID.
+A failed send: the members that sent are retried once if there are five, never with fewer,
+and the discarded round refuses what comes late. Presence stays in memory: the ledger
+holds no seller ID.
 """
 import json
 import tempfile
@@ -13,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from commerce.packages.contracts.errors import ContractError
 from commerce.packages.fl_client.secure_mask import MaskingSession
 from commerce.services.fl_coordinator.round_core import ModelRegistry
 from commerce.services.fl_coordinator.scheduler import AutoCohort, AutoSettings
@@ -58,19 +61,31 @@ class _AutoCase(unittest.TestCase):
             self.poll(stores)
         return self.auto.step()
 
-    def finish(self, stores):
-        """Every listed store sends its key and a small masked delta (a zero one would keep the base)."""
+    def finish(self, stores, *, masked=None):
+        """Listed stores send their keys, then `masked` of them (default all) a small masked delta.
+
+        A zero delta would keep the base, so the delta is small and nonzero. Returns the last
+        ack, or the peers message when no masked vector is sent.
+        """
         config = self.poll(stores[:1])[stores[0]]
+        self.round_id = config["round_id"]
         sessions = {s: MaskingSession(s, config["round_id"]) for s in stores}
         peers = None
         for store, session in sessions.items():
             peers = self.coordinator.register_key(store, config["round_id"], session.key_message())
+        self.sessions, self.peers = sessions, peers
         delta = {spec["name"]: np.full(spec["shape"], 0.001, np.float32) for spec in self.manifest["tensors"]}
-        for store, session in sessions.items():
-            envelope, payload = session.submit(peers, self.manifest, delta, {})
+        ack = peers
+        if peers is None:  # a key is missing, so nobody can mask
+            return None
+        for store in (stores if masked is None else masked):
+            envelope, payload = sessions[store].submit(peers, self.manifest, delta, {})
             self.coordinator.declare(store, config["round_id"], envelope)
             ack = self.coordinator.upload(store, config["round_id"], payload)
         return ack
+
+    def miss_deadline(self):
+        self.clock.tick(301)
 
 
 class OpeningWithPresentStores(_AutoCase):
@@ -134,6 +149,55 @@ class NotReopening(_AutoCase):
             text = path.read_text(encoding="utf-8")
             self.assertFalse(any(store in text for store in STORES))
             self.assertEqual(json.loads(text)["cohort_size"], 5)
+
+
+class FailedSend(_AutoCase):
+    def test_one_of_six_never_sends_its_key_and_the_other_five_go_again(self):
+        self.assertEqual(self.open_with(STORES), "opened:6")
+        self.finish(STORES[:5])  # the sixth lost its connection before its key
+        self.miss_deadline()
+        self.assertEqual(self.auto.step(), "retried:5")
+        config = self.poll(STORES)
+        self.assertEqual([s for s in STORES if config[s] is not None], list(STORES[:5]))
+        self.assertEqual(self.finish(STORES[:5])["disposition"], "aggregated_on_time")
+        states = sorted(e["state"] for e in map(lambda p: json.loads(p.read_bytes()), (self.root / "rounds").glob("*.json")))
+        self.assertEqual(states, ["aggregated", "discarded"])
+
+    def test_a_missing_masked_vector_counts_only_the_ones_that_sent_it(self):
+        self.assertEqual(self.open_with(STORES), "opened:6")
+        self.finish(STORES, masked=STORES[:4])  # every key, but two masked vectors never arrive
+        self.miss_deadline()
+        self.assertEqual(self.auto.step(), "dropped:4")
+        self.assertEqual(self.auto.step(), "gap")  # no retry with fewer than five
+
+    def test_fewer_than_five_senders_get_no_retry(self):
+        self.assertEqual(self.open_with(STORES[:5]), "opened:5")
+        self.finish(STORES[:4])
+        self.miss_deadline()
+        self.assertEqual(self.auto.step(), "dropped:4")
+        self.assertFalse(self.coordinator.running())
+
+    def test_a_base_gets_one_retry(self):
+        self.open_with(STORES)
+        self.finish(STORES[:5])
+        self.miss_deadline()
+        self.assertEqual(self.auto.step(), "retried:5")
+        self.finish(STORES[:5], masked=STORES[:4])  # the retry fails as well
+        self.miss_deadline()
+        self.assertEqual(self.auto.step(), "dropped:4")
+
+    def test_the_discarded_round_refuses_a_late_masked_vector(self):
+        self.open_with(STORES)
+        self.finish(STORES, masked=STORES[:5])
+        late_round = self.round_id
+        delta = {spec["name"]: np.full(spec["shape"], 0.001, np.float32) for spec in self.manifest["tensors"]}
+        envelope, payload = self.sessions[STORES[5]].submit(self.peers, self.manifest, delta, {})
+        self.miss_deadline()
+        self.assertEqual(self.auto.step(), "retried:5")
+        with self.assertRaises(ContractError) as caught:
+            self.coordinator.declare(STORES[5], late_round, envelope)
+            self.coordinator.upload(STORES[5], late_round, payload)
+        self.assertEqual(caught.exception.code, "ROUND_DISCARDED")
 
 
 if __name__ == "__main__":
