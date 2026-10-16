@@ -12,6 +12,8 @@ REMAINING = (
     " processes; passed 9/9 locally on 2026-10-12 with B's snapshot_digest and A's sqlite fix applied)",
     "no customer transaction on the central side beyond the coordinator: central_api and temp files, with A and B"
     " (fl_demo --rehearse R9 covers the coordinator's files and request log)",
+    "the three people's agreement on D0029 (automatic cohort, no five-seller floor: a one- or two-seller round"
+    " exposes that seller's update; five only for the retry after a failed send), and A turning on close_snapshot",
     "real-data protected rounds enabled only after the items above",
 )
 
