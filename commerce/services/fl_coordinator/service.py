@@ -123,6 +123,13 @@ class Coordinator:
                            deadline=config["deadline"], cohort_size=len(cohort))
         return dict(config)
 
+    @_locked
+    def round_state(self, round_id: str) -> str | None:
+        """The ledger state of a round after applying its deadline; None for an unknown round."""
+        self._sync()
+        entry = self.ledger.get(round_id)
+        return entry["state"] if entry is not None else None
+
     # --- seller side -----------------------------------------------------------
 
     @_locked

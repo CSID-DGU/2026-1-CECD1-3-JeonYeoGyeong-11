@@ -183,10 +183,20 @@ def run(args) -> int:
         for number in range(1, args.rounds + 1):
             config = coordinator.open_round(sc.COHORT, settings)
             print("round %d open: %s on %s" % (number, config["round_id"], config["model_version"]), flush=True)
-            while coordinator.ledger.get(config["round_id"])["state"] == "open":
+            give_up = time.monotonic() + args.deadline + 30  # the coordinator discards at the deadline
+            state = coordinator.round_state(config["round_id"])
+            while state == "open":
+                if time.monotonic() > give_up or any(p.poll() is not None for p in processes):
+                    state = "stalled"  # a seller process ended or nothing moves: stop opening rounds
+                    break
                 time.sleep(0.5)
+                state = coordinator.round_state(config["round_id"])
+            results.append(state)
+            if state == "stalled":
+                print("round %d stalled: a seller process ended or the round outlived its deadline" % number,
+                      flush=True)
+                break
             entry = coordinator.ledger.get(config["round_id"])
-            results.append(entry["state"])
             print("round %d %s%s" % (number, entry["state"], " -> " + entry["result_model_version"]
                                      if entry.get("result_model_version") else ""), flush=True)
             latest = coordinator.registry.latest()["model_version"]
