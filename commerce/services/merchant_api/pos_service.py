@@ -154,12 +154,22 @@ def _open(conn, seller_id: str, ticket_id: str) -> dict[str, Any]:
 
 
 def open_ticket(conn, seller_id: str, *, table_no: Optional[int], guests: int = 1, at: Optional[str] = None,
-                ticket_id: Optional[str] = None, kind: Optional[str] = None, channel: str = "pos") -> dict[str, Any]:
+                ticket_id: Optional[str] = None, kind: Optional[str] = None, channel: str = "pos",
+                reuse_empty: bool = False) -> dict[str, Any]:
     """The table's open check, or a new one. Without a table it is a counter order: takeout, or
-    (kind dine_in) eaten in the store at no particular table; it gets the day's call number."""
+    (kind dine_in) eaten in the store at no particular table; it gets the day's call number.
+    `reuse_empty`: hand back an untouched open counter order of the same kind and channel instead
+    of opening another (a floor button hit twice, or a browser going back to it)."""
     settings(conn, seller_id)
     table_name = call_no = None
     at = at or _now()
+    if table_no is None and reuse_empty:
+        empty = row(conn, "SELECT * FROM pos_tickets t WHERE seller_id = ? AND status = 'open' AND table_no IS NULL AND kind = ? "
+                          "AND channel = ? AND member_id IS NULL AND NOT EXISTS (SELECT 1 FROM pos_lines l WHERE l.seller_id = t.seller_id "
+                          "AND l.ticket_id = t.ticket_id) ORDER BY opened_at DESC LIMIT 1",
+                    (seller_id, kind if kind in KINDS else "takeout", channel if channel in CHANNELS else "pos"))
+        if empty:
+            return empty
     if table_no is not None:
         t = pos_layout.table(conn, seller_id, int(table_no))
         if t is None:
@@ -186,8 +196,9 @@ def abandon_kiosk_orders(conn, seller_id: str, minutes: int = 10, now: Optional[
     """A kiosk order nobody finished (walked away before paying) is closed after `minutes`, so
     the floor and the kitchen never show it. Nothing of it reaches B."""
     cutoff = (_parse(now or _now()) - dt.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S")
-    stale = rows(conn, "SELECT ticket_id FROM pos_tickets WHERE seller_id = ? AND status = 'open' AND channel = 'kiosk' "
-                       "AND opened_at < ? AND ticket_id NOT IN (SELECT ticket_id FROM pos_payments WHERE seller_id = ? AND refunded_at IS NULL)",
+    stale = rows(conn, "SELECT t.ticket_id FROM pos_tickets t WHERE t.seller_id = ? AND t.status = 'open' AND t.channel = 'kiosk' "
+                       "AND COALESCE((SELECT MAX(l.created_at) FROM pos_lines l WHERE l.seller_id = t.seller_id AND l.ticket_id = t.ticket_id), t.opened_at) < ? "
+                       "AND t.ticket_id NOT IN (SELECT ticket_id FROM pos_payments WHERE seller_id = ? AND refunded_at IS NULL)",
                  (seller_id, cutoff, seller_id))
     with conn:
         for t in stale:
@@ -239,7 +250,7 @@ def add_line(conn, seller_id: str, ticket_id: str, item_id: str, quantity: int =
     quantity = max(1, min(int(quantity), 99))
     delta, words, picks = pos_options.resolve(item["options"], options)
     free = (memo or "").strip()[:40]
-    memo = " · ".join(words + ([free] if free else []))[:120] or None
+    memo = " · ".join(words + ([free] if free else [])) or None
     picks_json = json.dumps(picks, ensure_ascii=False) if picks else None
     same = row(conn, "SELECT line_id, quantity FROM pos_lines WHERE seller_id = ? AND ticket_id = ? AND item_id_local = ? "
                      "AND sent_at IS NULL AND voided_at IS NULL AND COALESCE(memo, '') = ? AND unit_price = ?",
@@ -307,7 +318,7 @@ def set_line_memo(conn, seller_id: str, ticket_id: str, line_id: str, memo: Opti
         except ContractError:
             words = []
     free = (memo or "").strip()[:40]
-    text = " · ".join(words + ([free] if free else []))[:120] or None
+    text = " · ".join(words + ([free] if free else [])) or None
     with conn:
         conn.execute("UPDATE pos_lines SET memo = ? WHERE seller_id = ? AND ticket_id = ? AND line_id = ?", (text, seller_id, ticket_id, line_id))
 
@@ -333,7 +344,8 @@ def set_discount(conn, seller_id: str, ticket_id: str, *, amount: int = 0, perce
     subtotal = _subtotal(conn, seller_id, ticket_id)
     discount = amount if amount else round(subtotal * max(0, min(percent, 100)) / 100, -1)
     discount = max(0, min(int(discount), subtotal))
-    if _paid(conn, seller_id, ticket_id) > subtotal - discount:
+    paid = _paid(conn, seller_id, ticket_id)
+    if paid and paid >= subtotal - discount:
         raise ContractError("INVALID_TYPE", "/discount")
     with conn:
         conn.execute("UPDATE pos_tickets SET discount_minor = ? WHERE seller_id = ? AND ticket_id = ?", (discount, seller_id, t["ticket_id"]))
@@ -465,8 +477,8 @@ def pay(conn, seller_id: str, ticket_id: str, *, method: str, amount: Optional[i
     v = view(conn, seller_id, ticket_id)
     if v["status"] != "open":
         raise ContractError("ILLEGAL_STATE_TRANSITION", "/status")
-    if v["unsent"] and not v["paid"]:
-        send_to_kitchen(conn, seller_id, ticket_id, at)  # counter-service shops pay first: the order goes in with the payment
+    if v["unsent"]:
+        send_to_kitchen(conn, seller_id, ticket_id, at)  # paying is ordering: nothing charged stays out of the kitchen
         v = view(conn, seller_id, ticket_id)
     if v["total"] <= 0:
         raise ContractError("MISSING_REQUIRED_FIELD", "/lines")
@@ -484,6 +496,11 @@ def pay(conn, seller_id: str, ticket_id: str, *, method: str, amount: Optional[i
             raise ContractError("INVALID_TYPE", "/points")
     payment_id = payment_id or uuid.uuid4().hex
     with conn:
+        conn.execute("BEGIN IMMEDIATE")  # two devices settling the same check (POS and kiosk) take turns here
+        if row(conn, "SELECT status FROM pos_tickets WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))["status"] != "open":
+            raise ContractError("ILLEGAL_STATE_TRANSITION", "/status")
+        if _paid(conn, seller_id, ticket_id) + amount > v["total"]:
+            raise ContractError("INVALID_TYPE", "/amount")  # the other device got there first
         conn.execute("INSERT INTO pos_payments (seller_id, payment_id, ticket_id, method, amount, received, change_due, approval_no, paid_at) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (seller_id, payment_id, ticket_id, method, amount, received if method == "cash" else None, change,
@@ -493,7 +510,7 @@ def pay(conn, seller_id: str, ticket_id: str, *, method: str, amount: Optional[i
                          (amount, seller_id, v["member"]["member_id"]))
             conn.execute("UPDATE pos_tickets SET points_used = points_used + ? WHERE seller_id = ? AND ticket_id = ?",
                          (amount, seller_id, ticket_id))
-    if amount == v["due"]:
+    if _paid(conn, seller_id, ticket_id) >= v["total"]:
         _settle(conn, seller_id, ticket_id, at or _now(), runtime, backdated=at is not None)
     out = view(conn, seller_id, ticket_id)
     out["change"] = change
@@ -502,10 +519,9 @@ def pay(conn, seller_id: str, ticket_id: str, *, method: str, amount: Optional[i
 
 def _settle(conn, seller_id: str, ticket_id: str, paid_at: str, runtime, backdated: bool = False) -> None:
     v = view(conn, seller_id, ticket_id)
+    if v["status"] != "open":
+        return  # already settled by the other device
     day = business_date(paid_at)
-    seq = conn.execute("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = ? AND receipt_no LIKE ?",
-                       (seller_id, day.replace("-", "") + "-%")).fetchone()[0] + 1
-    receipt_no = "%s-%04d" % (day.replace("-", ""), seq)
     earned = 0
     if v["member"]:
         earned = int((v["total"] - v["points_used"]) * v["point_rate"] / 100)
@@ -534,6 +550,12 @@ def _settle(conn, seller_id: str, ticket_id: str, paid_at: str, runtime, backdat
         orders_service.transition_order(conn, seller_id=seller_id, order_id=order["order_id"], action="complete",
                                         expected_status_version=2, runtime=runtime)
     with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if row(conn, "SELECT status FROM pos_tickets WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))["status"] != "open":
+            return
+        last = conn.execute("SELECT MAX(receipt_no) FROM pos_tickets WHERE seller_id = ? AND receipt_no LIKE ?",
+                            (seller_id, day.replace("-", "") + "-%")).fetchone()[0]
+        receipt_no = "%s-%04d" % (day.replace("-", ""), (int(last.rsplit("-", 1)[1]) if last else 0) + 1)
         conn.execute("UPDATE pos_tickets SET status = 'paid', paid_at = ?, receipt_no = ?, points_earned = ?, order_id = ? "
                      "WHERE seller_id = ? AND ticket_id = ?", (paid_at, receipt_no, earned, order["order_id"], seller_id, ticket_id))
         if v["member"]:
@@ -575,8 +597,13 @@ def refund(conn, seller_id: str, ticket_id: str, at: Optional[str] = None) -> No
                      (now, seller_id, ticket_id))
         conn.execute("UPDATE pos_tickets SET status = 'refunded', note = '결제 취소' WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))
         if t["member_id"]:
-            conn.execute("UPDATE pos_members SET points = MAX(0, points - ? + ?) WHERE seller_id = ? AND member_id = ?",
+            conn.execute("UPDATE pos_members SET points = MAX(0, points - ? + ?), visits = MAX(0, visits - 1) WHERE seller_id = ? AND member_id = ?",
                          (t["points_earned"], t["points_used"], seller_id, t["member_id"]))
+        order = orders_db.fetch_order(conn, seller_id, t["order_id"]) if t.get("order_id") else None
+        for it in (order or {}).get("items", []):  # what left the shelf comes back
+            conn.execute("UPDATE item_stock SET stock = stock + ? WHERE seller_id = ? AND item_id_local = ? AND stock IS NOT NULL",
+                         (it["quantity"], seller_id, it["item_id_local"]))
+    forget_sales(seller_id)
 
 
 # --- screens' read side --------------------------------------------------------------------
@@ -676,14 +703,29 @@ def day_summary(conn, seller_id: str, day: str) -> dict[str, Any]:
             "closed": closing}
 
 
+def closing_day(conn, seller_id: str, now: Optional[dt.datetime] = None) -> str:
+    """The business day a closing pressed now belongs to: today, except in the small hours when
+    today has no sales yet and yesterday was never closed (a late shop closing after midnight)."""
+    now = (now or dt.datetime.now(dt.timezone.utc)).astimezone(KST)
+    today = now.date().isoformat()
+    if now.hour < 6:
+        yesterday = (now.date() - dt.timedelta(days=1)).isoformat()
+        if not paid_tickets(conn, seller_id, today) and paid_tickets(conn, seller_id, yesterday) \
+                and row(conn, "SELECT 1 FROM pos_closings WHERE seller_id = ? AND business_date = ?", (seller_id, yesterday)) is None:
+            return yesterday
+    return today
+
+
 def close_day(conn, seller_id: str, day: str, at: Optional[str] = None) -> dict[str, Any]:
-    """Day closing (마감): record the totals once; open checks must be settled or voided first."""
+    """Day closing (마감): record the totals once; open checks must be settled or voided first.
+    Closing the same day again refreshes the totals and keeps what the PC learned after it."""
     if row(conn, "SELECT 1 FROM pos_tickets WHERE seller_id = ? AND status = 'open'", (seller_id,)):
         raise ContractError("ILLEGAL_STATE_TRANSITION", "/open_tickets")
     s = day_summary(conn, seller_id, day)
     s.pop("closed", None)
     with conn:
-        conn.execute("INSERT OR REPLACE INTO pos_closings (seller_id, business_date, closed_at, summary_json) VALUES (?, ?, ?, ?)",
+        conn.execute("INSERT INTO pos_closings (seller_id, business_date, closed_at, summary_json) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT (seller_id, business_date) DO UPDATE SET closed_at = excluded.closed_at, summary_json = excluded.summary_json",
                      (seller_id, day, at or _now(), json.dumps(s, ensure_ascii=False)))
     return s
 
@@ -803,21 +845,22 @@ def cart_suggestions(conn, seller_id: str, cart: Iterable[str], limit: int = 4, 
     out: list[dict[str, Any]] = []
     if cart:
         together: Counter = Counter()
-        support: Counter = Counter()
+        with_each: Counter = Counter()  # (menu, cart item) -> baskets holding both
         for b in _completed_baskets(conn, seller_id):
             items = set(b["items"])
             hit = items & set(cart)
             if not hit:
                 continue
-            support.update(hit)
             for other in items - set(cart):
                 together[other] += 1
+                for c in hit:
+                    with_each[(other, c)] += 1
         titles = {i: m["title"] for i, m in on_sale.items()}
         for item, n in together.most_common():
             if item in skip or item not in on_sale or n < 3:
                 continue
-            anchor = max(cart, key=lambda c: support[c])
-            out.append(dict(on_sale[item], times=n, with_title=titles.get(anchor, "")))
+            anchor = max(cart, key=lambda c: with_each[(item, c)])
+            out.append(dict(on_sale[item], times=with_each[(item, anchor)], with_title=titles.get(anchor, "")))
             if len(out) >= limit:
                 break
     if len(out) < limit:

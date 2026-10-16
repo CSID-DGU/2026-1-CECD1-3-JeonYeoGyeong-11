@@ -49,6 +49,7 @@
     });
   });
   function restart() {
+    clearInterval(countTimer);
     if (order && order.status === 'open') api('/' + order.ticket_id + '/cancel', {});
     order = null; rec = null; digits = '010'; showPhone(); $('k-member-box').innerHTML = '';
     show('start');

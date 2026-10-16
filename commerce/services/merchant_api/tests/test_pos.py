@@ -471,6 +471,71 @@ class MenuOptionsTest(unittest.TestCase):
             pos.add_line(self.conn, S, t, "m-kimchi", 1, options={"없는 그룹": "x"})
 
 
+class ReviewFixesTest(unittest.TestCase):
+    """Edge cases the review turned up: a discount cannot strand a part-paid check, a refund gives
+    the visit and the stock back, re-closing a day keeps what was learned, a kiosk order goes
+    stale by its last activity, a floor counter order is not opened twice."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conn = _db(Path(tmp.name))
+        self.addCleanup(self.conn.close)
+        self.runtime = FakeRecommenderRuntime(S)
+
+    def test_discount_cannot_swallow_a_part_payment(self):
+        t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
+        pos.add_line(self.conn, S, t, "m-kimchi")  # 9,000
+        pos.pay(self.conn, S, t, method="card", amount=7000, runtime=self.runtime)
+        with self.assertRaises(ContractError):
+            pos.set_discount(self.conn, S, t, amount=2000)
+        pos.set_discount(self.conn, S, t, amount=1000)
+        self.assertEqual(pos.view(self.conn, S, t)["due"], 1000)
+
+    def test_refund_returns_visit_and_stock(self):
+        from commerce.services.merchant_api import fulfillment
+        fulfillment.set_stock(self.conn, S, "m-kimchi", 5)
+        t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
+        pos.add_line(self.conn, S, t, "m-kimchi", 2)
+        m = pos.attach_member(self.conn, S, t, "01055556666")
+        pos.pay(self.conn, S, t, method="card", runtime=self.runtime)
+        self.assertEqual((fulfillment.stock_levels(self.conn, S)["m-kimchi"], pos.member(self.conn, S, m["member_id"])["visits"]), (3, 1))
+        pos.refund(self.conn, S, t)
+        self.assertEqual((fulfillment.stock_levels(self.conn, S)["m-kimchi"], pos.member(self.conn, S, m["member_id"])["visits"]), (5, 0))
+
+    def test_reclosing_keeps_the_learning_record(self):
+        day = pos.business_date(pos._now())
+        pos.close_day(self.conn, S, day)
+        pos.record_learning(self.conn, S, day, {"state": "done"})
+        pos.close_day(self.conn, S, day)
+        self.assertEqual(pos.closings(self.conn, S)[0]["learning"], {"state": "done"})
+
+    def test_kiosk_order_goes_stale_by_last_activity(self):
+        t = pos.open_ticket(self.conn, S, table_no=None, channel="kiosk", at="2026-01-01T00:00:00.000000Z")["ticket_id"]
+        pos.add_line(self.conn, S, t, "m-kimchi", at="2026-01-01T00:09:00.000000Z")
+        self.assertEqual(pos.abandon_kiosk_orders(self.conn, S, now="2026-01-01T00:15:00.000000Z"), 0)
+        self.assertEqual(pos.abandon_kiosk_orders(self.conn, S, now="2026-01-01T00:20:00.000000Z"), 1)
+
+    def test_floor_counter_order_is_not_opened_twice(self):
+        a = pos.open_ticket(self.conn, S, table_no=None, kind="takeout", reuse_empty=True)["ticket_id"]
+        b = pos.open_ticket(self.conn, S, table_no=None, kind="takeout", reuse_empty=True)["ticket_id"]
+        self.assertEqual(a, b)
+        pos.add_line(self.conn, S, a, "m-kimchi")
+        c = pos.open_ticket(self.conn, S, table_no=None, kind="takeout", reuse_empty=True)["ticket_id"]
+        self.assertNotEqual(a, c)
+
+    def test_unsent_lines_reach_the_kitchen_with_the_last_payment(self):
+        t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
+        pos.add_line(self.conn, S, t, "m-kimchi")
+        pos.send_to_kitchen(self.conn, S, t)
+        pos.pay(self.conn, S, t, method="card", amount=4000, runtime=self.runtime)
+        pos.add_line(self.conn, S, t, "m-cola")
+        pos.pay(self.conn, S, t, method="card", runtime=self.runtime)
+        v = pos.view(self.conn, S, t)
+        self.assertEqual(v["status"], "paid")
+        self.assertTrue(all(l["sent_at"] for l in v["lines"]))
+
+
 class StoreSuggestionsTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

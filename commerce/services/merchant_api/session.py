@@ -67,9 +67,9 @@ def _b64decode(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + padding)
 
 
-def sign(payload: dict[str, Any]) -> str:
+def sign(payload: dict[str, Any], max_age_seconds: Optional[float] = None) -> str:
     # nonce: two logins of the same account get different cookies, hence different CSRF tokens.
-    body = {**payload, "exp": time.time() + _MAX_AGE_SECONDS, "nonce": secrets.token_hex(8)}
+    body = {**payload, "exp": time.time() + (max_age_seconds or _MAX_AGE_SECONDS), "nonce": secrets.token_hex(8)}
     body_b64 = _b64encode(json.dumps(body, separators=(",", ":")).encode("utf-8"))
     signature = hmac.new(_SECRET, body_b64.encode("ascii"), hashlib.sha256).digest()
     return "%s.%s" % (body_b64, _b64encode(signature))

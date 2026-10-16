@@ -45,8 +45,8 @@
       </div>
     </div>
   </div>
-  <form method="post" action="/pos/{{ seller_id }}/close" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
-    <button class="key accent big" type="submit" {{ 'disabled' if open_tables }}>{{ '다시 마감하고 학습' if summary.closed else '오늘 마감하기' }}</button>
+  <form method="post" action="/pos/{{ seller_id }}/close" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><input type="hidden" name="day" value="{{ summary.day }}">
+    <button class="key accent big" type="submit" {{ 'disabled' if open_tables }}>{{ '다시 마감하고 학습' if summary.closed else summary.day + ' 마감하기' }}</button>
     {% if open_tables %}<span class="muted" style="font-size:13px">진행 중인 주문 {{ open_tables }}건</span>{% endif %}
   </form>
 </div>

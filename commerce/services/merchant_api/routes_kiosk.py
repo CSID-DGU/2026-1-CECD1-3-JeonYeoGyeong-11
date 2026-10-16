@@ -93,7 +93,8 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
         photos = shop_db.photos(conn, seller_id)
         token = None
         if device is None:  # a staff member opened it: this browser is the store's kiosk from now on
-            token = session.sign({"seller_id": seller_id, "role": "kiosk", "by": person.get("username")})
+            token = session.sign({"seller_id": seller_id, "role": "kiosk", "by": person.get("username")},
+                                 max_age_seconds=KIOSK_COOKIE_DAYS * 24 * 3600)  # as long as the cookie itself
         # the page's CSRF token must match the cookie the JSON calls will carry: the new kiosk cookie when one is set now
         csrf = session.csrf_token(token) if token else csrf_for(seller_id, request)
         response = templates.TemplateResponse(request, "kiosk.html", {

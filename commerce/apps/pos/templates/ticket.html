@@ -313,7 +313,7 @@
   // leaving a table before ordering anything frees it (a tap by mistake would otherwise keep it taken)
   document.querySelector('.check-back').addEventListener('click', function (e) {
     var t = S.ticket;
-    if (t.lines.length || t.member || t.paid) return;
+    if (t.lines.length || t.member || t.paid || t.channel === 'kiosk') return;
     e.preventDefault();
     var go = this.href;
     fetch(base + '/void', {method: 'POST', credentials: 'same-origin', keepalive: true,

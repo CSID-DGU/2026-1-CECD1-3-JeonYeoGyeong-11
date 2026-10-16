@@ -10,7 +10,7 @@ import datetime as dt
 import json
 from typing import Any, Optional
 
-from fastapi import Body, Depends, FastAPI, Request
+from fastapi import Body, Depends, FastAPI, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -109,7 +109,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
 
     @app.get("/pos/{seller_id}/takeout")
     def pos_takeout(seller_id: str, conn=Depends(d.get_conn), staff=Depends(d.require_seller), kind: str = "takeout"):
-        t = pos.open_ticket(conn, seller_id, table_no=None, kind="dine_in" if kind == "dine_in" else "takeout")
+        t = pos.open_ticket(conn, seller_id, table_no=None, kind="dine_in" if kind == "dine_in" else "takeout", reuse_empty=True)
         return RedirectResponse(f"/pos/{seller_id}/tickets/{t['ticket_id']}", status_code=303)
 
     @app.get("/pos/{seller_id}/tickets/{ticket_id}")
@@ -142,7 +142,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
     @app.get("/pos/{seller_id}/close")
     def pos_close_screen(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller),
                          day: Optional[str] = None):
-        day = day or _today()
+        day = day or pos.closing_day(conn, seller_id)
         summary = pos.day_summary(conn, seller_id, day)
         learning = (summary["closed"] or {}).get("learning_json")
         return templates.TemplateResponse(request, "close.html", {
@@ -153,16 +153,23 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
             "error": request.query_params.get("e"), "pending": pos.events_since_last_closing(conn, seller_id)})
 
     @app.post("/pos/{seller_id}/close")
-    def pos_close(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller_form)):
+    def pos_close(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller_form),
+                  day: str = Form("")):
         """Closing the day is the store's end of a learning day (team decision, 2026-10-14): the
         totals are kept, and the store's PC learns from the day's checks right after, on the
         background job runner. Nothing leaves the PC here; a round takes the learned weights
-        later, one closing day at a time."""
-        day = _today()
+        later, one closing day at a time. The day is the one the screen showed (after midnight
+        that is still the day the sales belong to)."""
+        try:
+            day = dt.date.fromisoformat(day).isoformat() if day else pos.closing_day(conn, seller_id)
+        except ValueError:
+            day = pos.closing_day(conn, seller_id)
+        if day > _today():
+            day = _today()
         try:
             pos.close_day(conn, seller_id, day)
         except ContractError:
-            return RedirectResponse(f"/pos/{seller_id}/close?e=open", status_code=303)
+            return RedirectResponse(f"/pos/{seller_id}/close?day={day}&e=open", status_code=303)
         context = request.app.state.merchant
         db_path, sid = context.merchant_db_path, seller_id
 
@@ -174,7 +181,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
             finally:
                 c.close()
         started = personalization.start(context, on_done=keep)
-        return RedirectResponse(f"/pos/{seller_id}/close?learn={started}", status_code=303)
+        return RedirectResponse(f"/pos/{seller_id}/close?day={day}&learn={started}", status_code=303)
 
     # --- JSON calls from the order screen ----------------------------------------------
 
