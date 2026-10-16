@@ -10,7 +10,6 @@ import unittest
 REMAINING = (
     "coordinator HTTP paths and FL_MODE=protected wired to ProtectedRound (the service still fails closed)",
     "seller FLClient round loop for protected rounds (keys -> peers -> masked submission)",
-    "delta size re-measured on the first trained release and a large seller before fixing the clip (D0026)",
     "no customer transaction in central HTTP/log/temp/DB, checked with A and B on the service path",
     "one protected round per base model: two rounds on the same base whose cohorts differ by one seller"
     " would give that seller's delta by difference",
