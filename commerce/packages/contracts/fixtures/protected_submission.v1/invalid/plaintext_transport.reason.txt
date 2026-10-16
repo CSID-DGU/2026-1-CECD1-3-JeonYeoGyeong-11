@@ -1,0 +1,2 @@
+INVALID_ENUM_VALUE
+A protected submission is never sent as plaintext.

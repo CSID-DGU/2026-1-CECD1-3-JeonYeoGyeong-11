@@ -20,3 +20,8 @@ A가 제공한 B runtime과 동일한 jobs 객체를 사용한다. `await start(
   - round_config의 manifest·architecture가 B의 manifest와 다르면 학습하지 않는다.
   - 설정한 variant를 B 호출에 그대로 넘긴다.
 - `rounds.install_latest`: latest → manifest·weights 검증 → B `install_release`. 라운드 참가 이력이 없는 신규 판매자도 같다.
+- `secure_mask.MaskingSession`: D0026 보호 라운드의 판매자 쪽. 아직 `start()`에 연결하지 않았고 g4가 생성 tensor로 실행한다.
+  - 라운드마다 새 X25519 키를 만들고, 상대마다 HKDF-SHA256으로 키를 유도해 ChaCha20 키스트림을 마스크로 쓴다(`cryptography`).
+  - delta를 manifest 순서로 펼쳐 `[-clip, clip]`·소수 20비트로 양자화하고, 지표 4칸(loss·grad norm의 합과 유효 수, 64·소수 10비트)을 붙인다.
+  - peers 목록에서 자기 공개키가 바뀌었으면 `FORBIDDEN`으로 제출하지 않는다. 마스크를 만든 뒤 비밀키를 버리고, 재시도에는 같은 바이트를 돌려준다.
+  - 양자화 함수(`encode`, `decode_sum`, `check_no_wrap`)는 coordinator도 같은 것을 쓴다.
