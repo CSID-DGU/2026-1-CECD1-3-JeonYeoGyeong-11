@@ -119,7 +119,7 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
   - 실수로 실데이터를 평문 경로에 연결하는 것을 막는다. 판매자 호스트에서 확인 파일을 고쳐 쓸 수 있는 사람은 막지 못한다.
   - 보호 FL이 아니며 결과는 합성 데이터의 비보호 FL로 표시한다(D0020·D0021).
 
-근거: run_local의 FL 꺼짐 고정은 유지하면서 FL을 켜는 길을 한 파일로 좁혀 검사로 고정한다. 출처 표시 필드가 아니라 학습할 내용 자체를 생성 결과와 대조해야 interfaces.md §7의 "`source`만으로 판정하지 않는다"를 만족한다. 제안·결정: C(zzziwoo0120) 2026-10-06, A·B·C 동의는 이 결정의 MR에 사람별 댓글로 남긴다(D0028). [인터페이스](interfaces.md) §7, [아키텍처](architecture.md) §3.
+근거: run_local의 FL 꺼짐 고정은 유지하면서 FL을 켜는 길을 한 파일로 좁혀 검사로 고정한다. 출처 표시 필드가 아니라 학습할 내용 자체를 생성 결과와 대조해야 interfaces.md §7의 "`source`만으로 판정하지 않는다"를 만족한다. 제안·결정: C(zzziwoo0120) 2026-10-06, A·B·C 사람 각자가 이 결정의 MR에서 Approve를 누른다(D0028). [인터페이스](interfaces.md) §7, [아키텍처](architecture.md) §3.
 
 ## D0026 · 보호 집계는 이탈 복구 없는 pairwise masking
 
