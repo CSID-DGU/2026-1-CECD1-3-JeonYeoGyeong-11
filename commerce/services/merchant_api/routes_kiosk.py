@@ -98,7 +98,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
         csrf = session.csrf_token(token) if token else csrf_for(seller_id, request)
         response = templates.TemplateResponse(request, "kiosk.html", {
             "seller_id": seller_id, "settings": cfg, "menu": items, "sections": pos.sections(items), "photos": photos,
-            "memos": pos.MEMOS, "methods": PAY_METHODS, "enabled": cfg["kiosk_enabled"], "is_staff": person is not None,
+            "methods": PAY_METHODS, "enabled": cfg["kiosk_enabled"], "is_staff": person is not None,
             "csrf_token": csrf or ""})
         if token:
             response.set_cookie(session.kiosk_cookie(seller_id), token, max_age=KIOSK_COOKIE_DAYS * 24 * 3600,
@@ -154,7 +154,6 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
     @app.post("/kiosk/{seller_id}/api/orders/{ticket_id}/consent")
     def kiosk_consent(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(default={}), conn=Depends(d.get_conn),
                       device=Depends(require_api)):
-        own_order(conn, seller_id, ticket_id)
         return mutate(seller_id, ticket_id, request, conn, lambda: pos.set_consent(conn, seller_id, ticket_id, bool(payload.get("agree"))),
                       lambda m: {"consent": m["consent"]})
 

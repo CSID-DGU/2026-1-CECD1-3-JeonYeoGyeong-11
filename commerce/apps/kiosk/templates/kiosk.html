@@ -140,7 +140,7 @@
   </div>
 </div>
 <script>
-window.KIOSK = {{ {"seller": seller_id, "csrf": csrf_token or '', "store": store_name, "enabled": enabled, "memos": memos | list, "point_rate": settings.point_rate,
+window.KIOSK = {{ {"seller": seller_id, "csrf": csrf_token or '', "store": store_name, "enabled": enabled, "point_rate": settings.point_rate,
                   "menu": menu | map(attribute='item_id') | list} | tojson }};
 window.KIOSK_MENU = {{ dict(menu | map(attribute='item_id') | zip(menu) ) | tojson if false else '{}' }};
 </script>

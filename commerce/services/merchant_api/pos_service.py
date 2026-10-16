@@ -255,6 +255,22 @@ def add_line(conn, seller_id: str, ticket_id: str, item_id: str, quantity: int =
                           quantity, memo, at or _now(), picks_json))
 
 
+def _line_request(conn, seller_id: str, line: dict[str, Any]) -> tuple[Any, Optional[str]]:
+    """Split a line's memo into its option picks (as stored) and the free-text request after them."""
+    picks = json.loads(line["options_json"]) if line.get("options_json") else None
+    memo = line.get("memo") or ""
+    if picks:
+        item = next((m for m in menu(conn, seller_id) if m["item_id"] == line["item_id_local"]), None)
+        try:
+            _, words, _ = pos_options.resolve(item["options"] if item else [], picks)
+        except ContractError:
+            words = []
+        prefix = " · ".join(words)
+        if prefix and memo.startswith(prefix):
+            memo = memo[len(prefix):].lstrip(" ·")
+    return picks, memo or None
+
+
 def set_line_quantity(conn, seller_id: str, ticket_id: str, line_id: str, quantity: int, at: Optional[str] = None) -> None:
     """0 removes a line not yet sent, or voids one the kitchen already has (shown struck through)."""
     _open(conn, seller_id, ticket_id)
@@ -270,19 +286,30 @@ def set_line_quantity(conn, seller_id: str, ticket_id: str, line_id: str, quanti
                 conn.execute("DELETE FROM pos_lines WHERE seller_id = ? AND ticket_id = ? AND line_id = ?", (seller_id, ticket_id, line_id))
         elif line["sent_at"] and quantity > line["quantity"]:
             # More of something already cooking is a new kitchen order, not an edit of the old one.
-            add_line(conn, seller_id, ticket_id, line["item_id_local"], quantity - line["quantity"], line["memo"], at)
+            picks, free = _line_request(conn, seller_id, line)
+            add_line(conn, seller_id, ticket_id, line["item_id_local"], quantity - line["quantity"], free, at, options=picks)
         else:
             conn.execute("UPDATE pos_lines SET quantity = ? WHERE seller_id = ? AND ticket_id = ? AND line_id = ?",
                          (min(99, quantity), seller_id, ticket_id, line_id))
 
 
 def set_line_memo(conn, seller_id: str, ticket_id: str, line_id: str, memo: Optional[str]) -> None:
+    """Change the free-text request of a line not yet in the kitchen; its option picks stay in front."""
     _open(conn, seller_id, ticket_id)
+    line = row(conn, "SELECT * FROM pos_lines WHERE seller_id = ? AND ticket_id = ? AND line_id = ?", (seller_id, ticket_id, line_id))
+    if line is None or line["voided_at"] or line["sent_at"]:
+        raise ContractError("ILLEGAL_STATE_TRANSITION", "/line_id")  # gone, or already in the kitchen
+    words: list[str] = []
+    if line["options_json"]:
+        item = next((m for m in menu(conn, seller_id) if m["item_id"] == line["item_id_local"]), None)
+        try:
+            _, words, _ = pos_options.resolve(item["options"] if item else [], json.loads(line["options_json"]))
+        except ContractError:
+            words = []
+    free = (memo or "").strip()[:40]
+    text = " · ".join(words + ([free] if free else []))[:120] or None
     with conn:
-        cur = conn.execute("UPDATE pos_lines SET memo = ? WHERE seller_id = ? AND ticket_id = ? AND line_id = ? AND sent_at IS NULL",
-                           ((memo or "").strip()[:40] or None, seller_id, ticket_id, line_id))
-    if cur.rowcount != 1:
-        raise ContractError("ILLEGAL_STATE_TRANSITION", "/line_id")  # already in the kitchen
+        conn.execute("UPDATE pos_lines SET memo = ? WHERE seller_id = ? AND ticket_id = ? AND line_id = ?", (text, seller_id, ticket_id, line_id))
 
 
 def send_to_kitchen(conn, seller_id: str, ticket_id: str, at: Optional[str] = None) -> int:
@@ -491,11 +518,12 @@ def _settle(conn, seller_id: str, ticket_id: str, paid_at: str, runtime, backdat
         items.setdefault(key, {"item_id_local": l["item_id_local"], "quantity": 0, "unit_price_minor": l["unit_price"]})
         items[key]["quantity"] += l["quantity"]
     merged: dict[str, dict[str, Any]] = {}
-    for it in items.values():  # an order holds each item once
-        if it["item_id_local"] in merged:
-            merged[it["item_id_local"]]["quantity"] += it["quantity"]
-        else:
-            merged[it["item_id_local"]] = dict(it)
+    for it in items.values():  # an order holds each item once; lines with different options average out
+        m = merged.setdefault(it["item_id_local"], {"item_id_local": it["item_id_local"], "quantity": 0, "amount": 0})
+        m["quantity"] += it["quantity"]
+        m["amount"] += it["quantity"] * it["unit_price_minor"]
+    for m in merged.values():
+        m["unit_price_minor"] = m.pop("amount") // m["quantity"]
     # only a member who agreed is a known customer to the model; everyone else is a one-off guest
     customer = v["member_id"] if v["member"] and v["member"]["consent"] else ("guest-" + ticket_id[:16])
     key = "pos-" + ticket_id
@@ -516,6 +544,7 @@ def _settle(conn, seller_id: str, ticket_id: str, paid_at: str, runtime, backdat
                          (it["quantity"], seller_id, it["item_id_local"]))
         if backdated:  # a sale with given times (demo data): the order and its event carry them
             backdate(conn, seller_id, order["order_id"], v["opened_at"], paid_at)
+    forget_sales(seller_id)
 
 
 def backdate(conn, seller_id: str, order_id: str, created_at: str, completed_at: str) -> None:
@@ -729,15 +758,35 @@ def menu_pairs(conn, seller_id: str, limit: int = 8, min_count: int = 3) -> list
     return out[:limit]
 
 
+_SALES_TTL = 60.0
+_sales_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
+def _completed_baskets(conn, seller_id: str) -> list[dict[str, Any]]:
+    """Completed orders as (completed_at, item set, quantities), read once a minute per store:
+    every order-screen call ranks menus against them, and the full order list is thousands long."""
+    import time
+    hit = _sales_cache.get(seller_id)
+    if hit and hit[0] > time.monotonic():
+        return hit[1]
+    baskets = [{"at": o.get("completed_at") or "", "items": {i["item_id_local"]: i["quantity"] for i in o["items"]}}
+               for o in orders_db.list_orders(conn, seller_id) if o["status"] == "completed"]
+    _sales_cache[seller_id] = (time.monotonic() + _SALES_TTL, baskets)
+    return baskets
+
+
+def forget_sales(seller_id: str) -> None:
+    _sales_cache.pop(seller_id, None)
+
+
 def popularity(conn, seller_id: str, days: int = 30) -> dict[str, dict[str, int]]:
     """Each menu's rank by units sold in the last `days` days (1 = best seller), from completed
     orders. The screens put this next to the model's picks so what the model changed is visible."""
     since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
     c: Counter = Counter()
-    for o in orders_db.list_orders(conn, seller_id):
-        if o["status"] == "completed" and (o.get("completed_at") or "") >= since:
-            for i in o["items"]:
-                c[i["item_id_local"]] += i["quantity"]
+    for b in _completed_baskets(conn, seller_id):
+        if b["at"] >= since:
+            c.update(b["items"])
     out = {}
     for rank, (item, n) in enumerate(c.most_common(), start=1):
         out[item] = {"rank": rank, "count": n}
@@ -755,10 +804,8 @@ def cart_suggestions(conn, seller_id: str, cart: Iterable[str], limit: int = 4, 
     if cart:
         together: Counter = Counter()
         support: Counter = Counter()
-        for o in orders_db.list_orders(conn, seller_id):
-            if o["status"] != "completed":
-                continue
-            items = {i["item_id_local"] for i in o["items"]}
+        for b in _completed_baskets(conn, seller_id):
+            items = set(b["items"])
             hit = items & set(cart)
             if not hit:
                 continue

@@ -64,7 +64,7 @@
     });
   });
   document.querySelectorAll('.k-card').forEach(function (c) { c.addEventListener('click', function () { openItem(c.dataset.id); }); });
-  var sheetQty = 1, sheetMemo = '';
+  var sheetQty = 1;
   function openItem(id) {
     var m = K.items[id]; if (!m || m.sold_out) return;
     sheetQty = 1;
@@ -223,7 +223,7 @@
       var ls = lines();
       dev.print('<div class="receipt" style="padding:10px 8px;font-size:9px;gap:5px"><header><h1 style="font-size:11px">' + esc(K.store) + '</h1><p>주문표 · ' + (kind === 'takeout' ? '포장' : '매장') + '</p></header>' +
         '<div style="text-align:center;font:800 26px/1.1 var(--font)">' + esc(String(no || '-')) + '</div>' +
-        '<table class="rc-lines">' + ls.map(function (l) { return '<tr><td>' + esc(l.title) + '</td><td class="num">' + l.quantity + '</td></tr>'; }).join('') + '</table>' +
+        '<table class="rc-lines">' + ls.map(function (l) { return '<tr><td>' + esc(l.title) + (l.memo ? '<br><small>' + esc(l.memo) + '</small>' : '') + '</td><td class="num">' + l.quantity + '</td></tr>'; }).join('') + '</table>' +
         '<dl class="rc-sum"><dt>합계</dt><dd>' + won(order.total) + '</dd></dl></div>', {height: Math.min(170, 90 + ls.length * 12)});
     }
     var left = 10; clearInterval(countTimer);

@@ -457,6 +457,14 @@ class MenuOptionsTest(unittest.TestCase):
                          [(9000 + 1000 + 1000, 2, "매운맛 · 치즈 +1,000 · 곱빼기 +1,000"), (9000, 1, "덜 짜게")])
         self.assertEqual(v["subtotal"], 11000 * 2 + 9000)
         self.assertEqual(pos.menu(self.conn, S)[0]["options"][0]["name"], "맵기") if pos.menu(self.conn, S)[0]["item_id"] == "m-kimchi" else None
+        # the staff's request edit keeps the option words in front; more of a sent line keeps its options and price
+        line = lines[0]
+        pos.set_line_memo(self.conn, S, t, line["line_id"], "빨리 부탁")
+        pos.send_to_kitchen(self.conn, S, t)
+        pos.set_line_quantity(self.conn, S, t, line["line_id"], 3)
+        after = [l for l in pos.view(self.conn, S, t)["lines"] if l["item_id_local"] == "m-kimchi"]
+        self.assertEqual([(l["unit_price"], l["quantity"], l["memo"]) for l in after][0], (11000, 2, "매운맛 · 치즈 +1,000 · 곱빼기 +1,000 · 빨리 부탁"))
+        self.assertEqual([(l["unit_price"], l["quantity"], l["memo"]) for l in after][-1], (11000, 1, "매운맛 · 치즈 +1,000 · 곱빼기 +1,000 · 빨리 부탁"))
         with self.assertRaises(ContractError):
             pos.add_line(self.conn, S, t, "m-kimchi", 1, options={"맵기": "엄청"})
         with self.assertRaises(ContractError):
