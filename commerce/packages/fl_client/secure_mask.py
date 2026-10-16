@@ -32,7 +32,8 @@ FRAC_BITS = 20
 METRIC_CLIP = 64
 METRIC_FRAC_BITS = 10
 METRIC_SLOTS = 4  # loss sum, loss count, grad norm sum, grad norm count
-MIN_COHORT = 5  # interfaces.md §6
+METRIC_MIN = 5  # a metric mean needs this many sellers behind it (interfaces.md §7)
+RETRY_MIN = 5  # D0029: a round retried after a failed send needs this many senders
 _RING = 2 ** 32
 _HALF = 2 ** 31
 
@@ -121,7 +122,7 @@ def encode(vector: np.ndarray, metrics: Mapping, clip: float) -> np.ndarray:
 def decode_sum(total: np.ndarray, sellers: int, count: int) -> tuple[np.ndarray, dict]:
     """(mean delta as float32, metric means over the sellers that had one) from the summed ring vector.
 
-    A metric mean over fewer than MIN_COHORT sellers stays None: over one seller it is that
+    A metric mean over fewer than METRIC_MIN sellers stays None: over one seller it is that
     seller's own value, which the centre must not read (interfaces.md §7). The counts stay.
     """
     signed = total.astype(np.int64)
@@ -129,8 +130,8 @@ def decode_sum(total: np.ndarray, sellers: int, count: int) -> tuple[np.ndarray,
     mean = (signed[:count].astype(np.float64) / 2 ** FRAC_BITS / sellers).astype(np.float32)
     loss_sum, loss_n, grad_sum, grad_n = signed[count:count + METRIC_SLOTS].astype(np.float64) / 2 ** METRIC_FRAC_BITS
     loss_n, grad_n = int(round(loss_n)), int(round(grad_n))
-    metrics = {"loss_mean": loss_sum / loss_n if loss_n >= MIN_COHORT else None,
-               "grad_norm_mean": grad_sum / grad_n if grad_n >= MIN_COHORT else None,
+    metrics = {"loss_mean": loss_sum / loss_n if loss_n >= METRIC_MIN else None,
+               "grad_norm_mean": grad_sum / grad_n if grad_n >= METRIC_MIN else None,
                "loss_count": loss_n, "grad_norm_count": grad_n}
     return mean, metrics
 
