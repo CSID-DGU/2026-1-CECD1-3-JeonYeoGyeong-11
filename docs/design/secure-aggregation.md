@@ -1,6 +1,6 @@
 # 보호 집계 선정 기록
 
-갱신: 2026-10-10 · 소유: C · 실행 기준 [D0017·D0021](decisions.md)
+갱신: 2026-10-12 · 소유: C · 실행 기준 [D0017·D0021](decisions.md)
 상태: 조사·측정 기록이다. 채택 결론은 [결정 요약](decisions.md) D0026이다(2026-10-10). 아래 수치는 단일 프로세스 프로토타입의 측정이고 보호 검증(G4)의 증거가 아니다.
 
 ## 1. 요구와 범위
@@ -122,6 +122,28 @@ def mask(self, vec, peers, round_id, model_version):
   - clip은 고정값이 아니라 라운드 설정에서 정한다: `clip = 2 × local_steps × learning_rate`. 모델 시작값(`local_steps=40`, `lr=1e-3`)이면 0.08이고, 이번 측정 설정이면 0.04다. 측정한 최대값의 약 3배이며, 감기지 않는 최대 인원도 수만 명이다.
   - coordinator가 이 값을 보호 라운드 메시지에 넣고, 판매자는 그 값으로 자른다. 학습 설정을 바꾸면 clip도 따라 바뀐다.
 - 측정의 한계: random init base와 작은 합성 시나리오의 두 라운드다. 학습된 release, 큰 판매자, 다른 optimizer 설정에서는 다시 잰다. 측정 스크립트는 저장소 밖에 두었다.
+- **재측정 (2026-10-12, D0026의 G4 전 확인):**
+  - 조건: base는 실제 MiniLM R_lm 모델로 FedAvg 10라운드를 돈 release(fl_demo 2026-10-07, 가중치 최대 4.22)다. 판매자는 g3 cohort 3곳(구매 210건씩)과 같은 생성기로 만든 큰 합성 판매자 1곳(고객 300명 × 방문 12회, 구매 3,600건)이다. B가 잰 Instacart 판매자 한 곳(구매 1,856건, #54)보다 크다. 설정은 fl_demo 실제 모델 설정(`local_steps=20`, `max_local_epochs=2`, batch 16, 음성 20)과 [모델 경계](model.md) §6 시작값(`local_steps=40`, `max_local_epochs=6`, batch 64, 음성 200), 둘 다 `lr=1e-3`이다. 판매자마다 설정마다 `train_round` 한 번이며 `round_id="clip-probe"`, `seed=0`이다. 큰 판매자는 `scenario._seller(..., customers=300, visits=12, seed=77, with_new_item=True)`다. 재는 명령은 `python -m commerce.deploy.clip_probe <encoder_dir> <registry_dir 또는 release_dir> [variant]`이고 |delta| 통계만 출력한다.
+
+  | 설정 | clip | 판매자 | \|delta\| 최대 | 99.9% 분위 | 잘린 원소 | 최대 / clip |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | fl_demo | 0.04 | g3 cohort 3곳 | 0.0126~0.0130 | 0.011 | 0 | 0.33 |
+  | fl_demo | 0.04 | 큰 판매자 | 0.0173 | 0.0145 | 0 | 0.43 |
+  | model.md §6 | 0.08 | g3 cohort 3곳 | 0.0111~0.0117 | 0.010 | 0 | 0.15 |
+  | model.md §6 | 0.08 | 큰 판매자 | 0.0263 | 0.0195 | 0 | 0.33 |
+
+  - 결론: 8건 모두 clip에 잘린 원소가 없고, 가장 큰 값도 clip의 43%다. `clip = 2 × local_steps × learning_rate`를 유지한다. 작은 판매자는 epoch 상한 때문에 step이 덜 돌아 §6 설정에서도 delta가 작다.
+  - B의 실험실 release로 다시 잰 결과(같은 날): base는 `ic100-R_lm-r500`(text_relation)과 `ic100-T_lm-r500`(text_only)이다. 둘 다 Instacart 판매자 100곳의 비보호 FL 500라운드이고 가중치 최대는 3.93·3.99다. 판매자와 설정은 위와 같다.
+
+  | release | 설정 | clip | g3 cohort 3곳 최대 | 큰 판매자 최대 | 잘린 원소 | 최대 / clip |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | R_lm | fl_demo | 0.04 | 0.0130~0.0138 | 0.0168 | 0 | 0.42 |
+  | R_lm | model.md §6 | 0.08 | 0.0115~0.0116 | 0.0267 | 0 | 0.33 |
+  | T_lm | fl_demo | 0.04 | 0.0133~0.0137 | 0.0169 | 0 | 0.42 |
+  | T_lm | model.md §6 | 0.08 | 0.0115~0.0119 | 0.0290 | 0 | 0.36 |
+
+  - 결론: 두 base와 두 variant의 24건 모두 잘린 원소가 없다. AdamW는 한 step에 원소마다 대략 `lr`만큼만 움직이므로 delta 크기는 데이터보다 step 수와 lr이 정한다. 라운드마다 새 AdamW라 한 원소는 20 step에 최대 약 1.06 × `local_steps × lr`, 40 step에 약 1.19배까지 갈 수 있고(B가 실제 AdamW로 재현), clip(2배)에 닿는 것은 약 169 step이다. 그래서 실제 Instacart 판매자 측정은 이 확인에 필요하지 않다고 본다. `local_steps`가 150을 넘거나 AdamW의 beta·optimizer가 바뀌면 다시 확인한다.
+  - 한계: 판매자는 모두 합성이다. clip을 넘는 값은 잘려 평균이 조금 치우칠 뿐 개별 값이 드러나지는 않으며, 합의 감김은 coordinator가 라운드를 열 때 막는다. 스크립트는 `commerce/deploy/clip_probe.py`다. 첫 표의 base는 fl_demo가 g3 cohort 3곳의 합성 데이터로 학습한 것이라 같은 base를 쓰려면 그 실행의 registry가 필요하다. B가 같은 release로 따로 잰 큰 판매자 최대값(0.017)은 표의 0.0168과 같다.
 - uint32는 float32와 같은 4바이트다. 전송 한도 8 MiB([인터페이스](interfaces.md) §5)는 마스크 전에도 후에도 같다. 헤더를 제외하면 약 209만 원소가 상한이다.
 
 ## 6. 한계와 결정
