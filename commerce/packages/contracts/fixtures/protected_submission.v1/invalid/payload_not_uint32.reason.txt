@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+The payload is whole uint32 values.
