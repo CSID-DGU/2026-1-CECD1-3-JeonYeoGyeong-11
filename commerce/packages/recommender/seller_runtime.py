@@ -494,7 +494,10 @@ class SellerRuntime:
         whole = len(before) == len(snap.baskets)
         if whole:
             prepared = self._prepare(snap, arch.config.relation)
-            catalog, visits, relations = prepared.catalog, prepared.visits, prepared.relations
+            # The cache keeps a snapshot's relations once any relation request built them;
+            # only a relation variant reads them.
+            catalog, visits = prepared.catalog, prepared.visits
+            relations = prepared.relations if arch.config.relation else None
         else:
             catalog = self._catalog(snap)
             visits = _visits(before, set(catalog.items))
