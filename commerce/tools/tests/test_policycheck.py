@@ -253,5 +253,35 @@ class History(_Repo):
         self.assertTrue(failures[0].startswith("git log"))
 
 
+
+class FlEnablers(unittest.TestCase):
+    """D0025: only commerce/deploy/fl_demo.py may turn FL on, wherever the repository sits."""
+
+    ON = 'FLClientConfig(enabled=True, mode="synthetic_plaintext", synthetic_attestation=path)\n'
+
+    def _check(self, parent, files):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = pathlib.Path(directory.name) / parent / "repo"
+        for path, text in files.items():
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        failures = []
+        checked = policycheck._check_fl_enablers(lambda where, detail: failures.append(where), root=root)
+        return checked, failures
+
+    def test_outside_fl_demo_fails_even_under_a_folder_named_tests(self):
+        for parent in ("work", "tests"):
+            with self.subTest(parent=parent):
+                checked, failures = self._check(parent, {"commerce/services/x/app.py": self.ON})
+                self.assertEqual((checked, failures), (1, ["commerce/services/x/app.py:1"]))
+
+    def test_fl_demo_passes_and_tests_inside_the_repository_are_skipped(self):
+        checked, failures = self._check("tests", {"commerce/deploy/fl_demo.py": self.ON,
+                                                  "commerce/tests/e2e/helper.py": self.ON,
+                                                  "commerce/services/x/test_app.py": self.ON})
+        self.assertEqual((checked, failures), (1, []))
+
 if __name__ == "__main__":
     unittest.main()
