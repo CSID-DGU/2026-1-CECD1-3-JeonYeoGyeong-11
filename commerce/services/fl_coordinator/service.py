@@ -101,7 +101,8 @@ class Coordinator:
         if self.ledger.get(round_id) is not None:
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/round_id")  # never reuse a round_id
         if self.ledger.seed is not None and settings.seed != self.ledger.seed:
-            # B picks validation customers from the seed (model.md §6): a new seed needs a new run.
+            # B picks validation customers from the seed (model.md §6): a new seed needs a new run,
+            # a new ROUND_STATE_DIR and a new REGISTRY_DIR started from a base the old run never trained.
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/seed")
         manifest = self.registry.manifest(latest["model_version"])
         deadline = self._now() + timedelta(seconds=settings.deadline_seconds)
