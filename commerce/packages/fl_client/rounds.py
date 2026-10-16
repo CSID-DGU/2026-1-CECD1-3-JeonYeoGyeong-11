@@ -21,12 +21,14 @@ from commerce.packages.fl_client.transport import CoordinatorTransport
 
 def participate(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport: CoordinatorTransport,
                 model_variant: ModelVariant, *, config: Payload | None = None,
-                check_input: Callable[[str], None] | None = None) -> Payload | None:
+                check_input: Callable[[str], None] | None = None,
+                local_data_ref: str | None = None) -> Payload | None:
     """Train on the open round if this seller is in its cohort; return the ack, or None if there is none.
 
     `config` is the round already fetched by the caller (else it is fetched here).
     `check_input(local_data_ref)` runs before training and raises to stop the round for
-    this seller; the same pinned snapshot is then the one trained on.
+    this seller; the same pinned snapshot is then the one trained on. `local_data_ref` is a
+    snapshot pinned earlier (D0029: at closing); without it the current one is pinned here.
     """
     if config is None:
         config = transport.current_round()
@@ -34,7 +36,8 @@ def participate(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport:
         return None
     manifest = jobs.submit(lambda: runtime.get_shared_manifest(model_variant=model_variant)).result()
     check_round_matches(config, manifest)  # a different variant or base: do not train
-    local_data_ref = jobs.submit(runtime.get_local_data_ref).result()
+    if local_data_ref is None:
+        local_data_ref = jobs.submit(runtime.get_local_data_ref).result()
     if check_input is not None:
         jobs.submit(lambda: check_input(local_data_ref)).result()
     result = jobs.submit(lambda: runtime.train_round(local_data_ref, config, model_variant=model_variant)).result()
@@ -46,7 +49,8 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
                           model_variant: ModelVariant, *, config: Payload,
                           check_input: Callable[[str], None] | None = None, poll_seconds: float = 1.0,
                           sleep: Callable[[float], None] = time.sleep,
-                          now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> Payload | None:
+                          now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                          local_data_ref: str | None = None) -> Payload | None:
     """One protected round for this seller (D0026). Returns the ack, or None when nothing was submitted.
 
     The round's model and the input are checked first; then a fresh X25519 key is sent before
@@ -55,11 +59,13 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
     submits nothing (protected_submission.v1 carries no completed flag) and the round is
     discarded at its deadline. Once the peers message is out, the delta is clipped, quantized
     and masked; the private key is gone after that and only the masked bytes are sent.
+    `local_data_ref` is as in participate().
     """
     round_id = config["round_id"]
     manifest = jobs.submit(lambda: runtime.get_shared_manifest(model_variant=model_variant)).result()
     check_round_matches(config, manifest)  # a different variant or base: do not train
-    local_data_ref = jobs.submit(runtime.get_local_data_ref).result()
+    if local_data_ref is None:
+        local_data_ref = jobs.submit(runtime.get_local_data_ref).result()
     if check_input is not None:
         jobs.submit(lambda: check_input(local_data_ref)).result()
     session = MaskingSession(runtime.seller_id, round_id)

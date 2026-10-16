@@ -5,7 +5,13 @@ with FL_AUTO_COHORT on. A closed store never polls, so the five open ones are th
 A store whose connection drops after the round opened makes the round fail at its deadline;
 the five that sent go again and their sum is the new base. The step is called by the test
 so the order is fixed; the app's own loop is checked to start and stop with the app.
+
+Closing and opening (close_snapshot): a store pins its snapshot at closing and only then
+asks for a round; it trains on what it pinned, drops it after a sum and keeps it after a
+discarded round. A store with nothing pinned is not present.
 """
+import asyncio
+import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -45,7 +51,7 @@ class _AutoHttpCase(unittest.TestCase):
         self.addCleanup(self.http.close)
         self.coordinator, self.auto = self.http.app.state.coordinator, self.http.app.state.auto
 
-    def client(self, store):
+    def client(self, store, *, close=False):
         runtime = dummy.DummyRuntime(store, self.manifest, 0.01 * (STORES.index(store) + 1), model_variant=VARIANT)
         jobs = SellerJobs()
         self.addCleanup(jobs.close)
@@ -53,7 +59,8 @@ class _AutoHttpCase(unittest.TestCase):
         write_attestation(path, store, runtime.expected_digest(), "g4-auto-test")
         client = FLClient(runtime, jobs, FLClientConfig(
             enabled=True, mode="protected", model_variant=VARIANT, coordinator_url="http://unused",
-            token=self.tokens[store], synthetic_attestation=path, poll_seconds=0.05))
+            token=self.tokens[store], synthetic_attestation=path, poll_seconds=0.05,
+            close_snapshot=close, state_dir=self.root / "state" / store if close else None))
         client._transport = CoordinatorTransport(self.http, self.tokens[store])
         client._attestation = load_attestation(path)  # skip start()'s socket
         return client
@@ -107,6 +114,66 @@ class AutoCohortOverHttp(_AutoHttpCase):
         with self.assertRaises(ValueError):
             CoordinatorSettings(self.root / "registry", self.root / "auth.json", self.root / "rounds",
                                 mode="synthetic_plaintext", auto_cohort=True)
+
+
+class ClosingAndOpening(_AutoHttpCase):
+    def closing(self, store):
+        return self.root / "state" / store / "closing.json"
+
+    def test_closing_writes_only_the_snapshot_reference(self):
+        client = self.client(STORES[0], close=True)
+        self.assertEqual(client.close_day(), "synthetic:" + STORES[0])
+        self.assertEqual(set(json.loads(self.closing(STORES[0]).read_text(encoding="utf-8"))),
+                         {"local_data_ref", "saved_at"})
+
+    def test_a_store_with_nothing_pinned_is_not_present(self):
+        clients = [self.client(s, close=True) for s in STORES[:3]]
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "idle")
+
+    def test_the_pinned_snapshot_is_sent_at_opening_and_dropped_after_the_sum(self):
+        clients = [self.client(s, close=True) for s in STORES[:5]]
+        for client in clients:
+            client.close_day()
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:5")
+        self.tick(clients)
+        self.assertEqual(self.states(), ["aggregated"])
+        self.tick(clients)  # the last ack said accepted; the result says the sum is out
+        for store, client in zip(STORES, clients):
+            self.assertIsNone(client.pending)
+            self.assertFalse(self.closing(store).exists())
+            self.assertEqual(client.runtime.calls.count("get_local_data_ref"), 1)  # pinned at closing only
+        self.coordinator._seen.clear()  # forget earlier polls; the clients have nothing left to send
+        self.tick(clients)
+        self.assertEqual(self.coordinator.present(60), ())
+
+    def test_a_discarded_round_keeps_the_snapshot_for_the_retry(self):
+        clients = [self.client(s, close=True) for s in STORES]
+        for client in clients:
+            client.close_day()
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:6")
+        self.tick(clients[:5])  # the sixth dropped
+        self.assertTrue(all(self.closing(s).exists() for s in STORES))
+        self.assertEqual(self.auto.step(), "retried:5")
+        self.tick(clients[:5])
+        self.tick(clients[:5])
+        self.assertEqual(self.states(), ["aggregated", "discarded"])
+        self.assertEqual([self.closing(s).exists() for s in STORES], [False] * 5 + [True])
+
+    def test_opening_reads_what_closing_pinned(self):
+        client = self.client(STORES[0], close=True)
+        client.close_day()
+        reopened = self.client(STORES[0], close=True)
+
+        async def open_and_close():
+            await reopened.start()
+            pending = reopened.pending
+            await reopened.stop()
+            return pending
+        self.assertEqual(asyncio.run(open_and_close()), "synthetic:" + STORES[0])
+        self.assertTrue(self.closing(STORES[0]).exists())  # closing again pins again
 
 
 if __name__ == "__main__":
