@@ -10,8 +10,8 @@ import unittest
 REMAINING = (
     "A and B confirm nothing of a transaction stays central once central_api stores data (CENTRAL_DB_PATH);"
     " fl_demo --rehearse R9 already reads the coordinator's files, A's central log and both temp folders",
-    "the three people's agreement on D0029 (automatic cohort, no five-seller floor: a one- or two-seller round"
-    " exposes that seller's update; five only for the retry after a failed send), and A turning on close_snapshot",
+    "the three people's agreement on D0029 (automatic cohort, three sellers for every protected round, five only"
+    " for the quick retry after a failed send), and A turning on close_snapshot",
     "real-data protected rounds enabled only after the items above",
 )
 

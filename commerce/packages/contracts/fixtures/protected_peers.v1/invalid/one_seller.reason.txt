@@ -1,2 +1,2 @@
 SCHEMA_INVALID
-A protected round has at least three sellers (D0029, amended 2026-10-17).
+One seller has no peer, so the release minus the base is its update (D0029).

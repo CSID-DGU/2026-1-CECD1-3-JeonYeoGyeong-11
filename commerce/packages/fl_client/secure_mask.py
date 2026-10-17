@@ -6,6 +6,9 @@ quantized delta plus four metric slots with one ChaCha20 mask per peer added in 
 The masks of a pair cancel in the sum, so the coordinator learns the sum of all sellers
 and nothing about one of them, as long as it relays the keys honestly (semi-honest
 centre; key substitution, N-1 collusion and model inference are out of scope, D0026).
+That needs MIN_COHORT (three) sellers (D0029): one has no peer, so its vector is plain and
+the release minus the base is its delta; with two, each learns the other's from the mean.
+protected_peers.v1 refuses fewer than three keys, so a seller never masks for such a round.
 
 Standard primitives only (cryptography): X25519 -> HKDF-SHA256 -> ChaCha20 keystream.
 The pair key is unique to (round, model, pair), so the zero ChaCha20 nonce is never reused.

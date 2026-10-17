@@ -1,2 +1,2 @@
 SCHEMA_INVALID
-A round has at least one seller (D0029).
+A protected round has at least three sellers (D0029).
