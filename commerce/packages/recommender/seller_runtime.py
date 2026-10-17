@@ -17,6 +17,9 @@ seller's job thread calls train_round and install_release through C's client.
   out for the validation loss, chosen by seller and run seed, never by round_id.
   The training draws (batch order, negatives) come from seller, run seed and
   round_id, so a run that keeps one seed still samples anew every round.
+- snapshot_digest (D0025, ports.SnapshotDigest): the content hash of the snapshot a
+  local_data_ref pins, which the synthetic FL client checks against the demo runner's
+  attestation before every round.
 - Personalization (D0019, model.md §8): a copy of the serving base learns only
   query_proj and scorer and is kept only if its validation loss beats the base's.
   It lives in models/personal/{variant}/{base_version}/{revision}/ and is used only
@@ -55,7 +58,7 @@ import numpy as np
 import torch
 
 from commerce.packages.contracts.errors import ContractError, FeatureNotImplemented, JobBusyError
-from commerce.packages.contracts.ids import canonical_json, manifest_hash
+from commerce.packages.contracts.ids import canonical_json, manifest_hash, snapshot_digest
 from commerce.packages.contracts.types import (
     ComparisonArm, ComparisonResult, ModelVariant, Payload, PersonalizationResult, ServingMode, TensorMap, TrainingResult,
 )
@@ -643,6 +646,12 @@ class SellerRuntime:
     def get_local_data_ref(self) -> str:
         epoch = self.store.feature_epoch
         return "fs.%d.%s" % (epoch, self._ref_tag(epoch))
+
+    def snapshot_digest(self, local_data_ref: str) -> str:
+        """ids.snapshot_digest over the purchase_event_ids and the latest catalog_item.v1 per item
+        in the snapshot local_data_ref pins (D0025). Read-only, so it takes no job lock."""
+        snap = self.store.snapshot(self._parse_ref(local_data_ref))
+        return snapshot_digest([basket.purchase_event_id for basket in snap.baskets], snap.catalog)
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
