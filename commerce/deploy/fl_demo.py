@@ -205,13 +205,18 @@ def _current_base(root: Path, seller_id: str, variant: str) -> str | None:
     return pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else None
 
 
-def _wait_round(coordinator, round_id: str, deadline_seconds: float, processes: list) -> str:
-    """The round's final ledger state, or "stalled" if a seller process ended or it outlived its deadline."""
+def _wait_round(coordinator, round_id: str, deadline_seconds: float, processes: list, watch=None) -> str:
+    """The round's final ledger state, or "stalled" if a seller process ended or it outlived its deadline.
+
+    `watch()` runs on every poll while the round is open.
+    """
     give_up = time.monotonic() + deadline_seconds + 30  # the coordinator discards at the deadline
     state = coordinator.round_state(round_id)
     while state == "open":
         if time.monotonic() > give_up or any(p.poll() is not None for p in processes):
             return "stalled"
+        if watch is not None:
+            watch()
         time.sleep(0.5)
         state = coordinator.round_state(round_id)
     return state
@@ -381,13 +386,20 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
         changed = api.post("/sellers/%s/catalog-items" % cohort_seller, json={
             "item_id_local": "rehearsal-live-item", "title_text": "리허설 상품", "display_price_minor": 1000})
     guard = coordinator.open_round(cohort, settings)
-    state = _wait_round(coordinator, guard["round_id"], settings.deadline_seconds, processes)
+    keyed: set[str] = set()
+
+    def note_keys() -> None:  # a discarded protected round drops its keys, so look while it is open
+        with coordinator._lock:  # the HTTP handlers add keys under the same lock
+            keyed.update(getattr(coordinator._round, "_keys", {}))
+
+    state = _wait_round(coordinator, guard["round_id"], settings.deadline_seconds, processes,
+                        note_keys if coordinator.mode == "protected" else None)
 
     # A plaintext round: the others submitted and lost their round, the changed seller sent
     # nothing. A protected round stops earlier, at the keys: the changed seller checks its input
     # before it sends a key, so nobody gets the peers and no one submits. The coordinator keeps
     # no list of who sent a key (the ledger has no participant IDs); the rehearsal serves it in
-    # this process, so it reads the round's keys directly. Either way, a round that only ran out
+    # this process, so it reads the open round's keys directly. Either way, a round that only ran out
     # of time would show a missing submission or key from one of the others too.
     def disposition(seller_id: str) -> str:
         try:
@@ -396,7 +408,6 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
             return exc.code
 
     if coordinator.mode == "protected":
-        keyed = set(getattr(coordinator._round, "_keys", {}))
         outcome = {seller_id: "key" if seller_id in keyed else "no_key" for seller_id in cohort}
         declined = outcome[cohort_seller] == "no_key" and all(
             outcome[s] == "key" for s in cohort if s != cohort_seller)
