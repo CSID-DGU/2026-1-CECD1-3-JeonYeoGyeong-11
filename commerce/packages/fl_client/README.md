@@ -2,10 +2,13 @@
 
 진입점: `lifecycle.create_client(runtime, jobs, config)`.
 A가 제공한 B runtime과 동일한 jobs 객체를 사용한다. `await start()` / `await stop()`은 앱 lifespan에서 호출한다.
-현재 기본 enabled=false로 네트워크/학습을 하지 않는다. enabled=true는 두 mode 모두 FeatureNotImplemented로 시작을 거부한다. synthetic_plaintext는 OQ17(신뢰된 합성 입력 확인), protected는 g4 뒤에 연다.
+현재 기본 enabled=false로 네트워크/학습을 하지 않는다. protected는 g4 전까지 FeatureNotImplemented로 시작을 거부한다. synthetic_plaintext는 coordinator URL·토큰·합성 입력 확인 파일이 모두 있어야 시작하며([결정](../../../docs/design/decisions.md) D0025), 판매자 앱의 환경변수 경로에는 확인 파일이 없어 계속 거부된다. 이 설정은 `commerce/deploy/fl_demo.py`만 만든다(policy 게이트).
 작업 순서는 [C 카드](../../../docs/team/tasks/C.md)를 따른다. B 호출은 주입된 jobs에서 실행하고, 실데이터 유래 평문 제출을 허용하지 않는다. 보호 프로토콜 선정과 메시지 계약은 별도 작업이다.
 
-합성 라운드의 판매자 쪽 구성 요소는 있다. 아직 `start()`에 연결하지 않았고 c1이 생성 tensor runtime으로만 실행한다.
+합성 라운드의 판매자 쪽 구성 요소다. `start()`가 synthetic_plaintext에서 폴링 루프(`tick`)로 쓴다: 더 새 release를 먼저 설치하고, 이 판매자의 열린 라운드에 한 번만 참여한다.
+
+- `install_only`: cohort 밖 판매자(신규 판매자 등)용 설치 전용 모드다. 확인 파일 없이 시작하며, 최신 release를 받아 설치만 하고 라운드에는 참여하지 않는다. 학습도 제출도 하지 않는다.
+- `attestation`: 합성 입력 확인 파일(`c.synthetic_attestation.v1`). 학습 직전 B runtime의 `snapshot_digest(local_data_ref)`가 파일의 내용 해시와 다르거나 runtime에 그 메서드가 없으면 `SyntheticInputRefused`로 아무것도 제출하지 않는다. `source` 필드는 보지 않는다.
 
 - `submission.build_submission`: B의 `TrainingResult.shared_delta`만으로 round_submission과 npz를 만든다.
   - tensor 집합·float32·유한값·지표(유한한 비음수 또는 null)를 확인한다.
@@ -18,3 +21,8 @@ A가 제공한 B runtime과 동일한 jobs 객체를 사용한다. `await start(
   - round_config의 manifest·architecture가 B의 manifest와 다르면 학습하지 않는다.
   - 설정한 variant를 B 호출에 그대로 넘긴다.
 - `rounds.install_latest`: latest → manifest·weights 검증 → B `install_release`. 라운드 참가 이력이 없는 신규 판매자도 같다.
+- `secure_mask.MaskingSession`: D0026 보호 라운드의 판매자 쪽. 아직 `start()`에 연결하지 않았고 g4가 생성 tensor로 실행한다.
+  - 라운드마다 새 X25519 키를 만들고, 상대마다 HKDF-SHA256으로 키를 유도해 ChaCha20 키스트림을 마스크로 쓴다(`cryptography`).
+  - delta를 manifest 순서로 펼쳐 `[-clip, clip]`·소수 20비트로 양자화하고, 지표 4칸(loss·grad norm의 합과 유효 수, 64·소수 10비트)을 붙인다.
+  - peers 목록에서 자기 공개키가 바뀌었으면 `FORBIDDEN`으로 제출하지 않는다. 마스크를 만든 뒤 비밀키를 버리고, 재시도에는 같은 바이트를 돌려준다.
+  - 양자화 함수(`encode`, `decode_sum`, `check_no_wrap`)는 coordinator도 같은 것을 쓴다.

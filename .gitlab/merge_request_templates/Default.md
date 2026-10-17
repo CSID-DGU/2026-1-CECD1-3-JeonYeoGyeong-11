@@ -17,7 +17,7 @@
 
 ## 알릴 역할
 
-- @ (계약·공용 환경·lock·CI·검사 도구를 바꿨으면 영향받는 역할. 보호 집계·암호 코드(G4: FL_MODE=protected 보호 집계 코드, cryptography를 쓰는 코드, FL 보호 설정 기본값, g4 selfcheck)면 작성자와 다른 역할의 사람 한 명(C가 쓴 MR이면 A 또는 B)의 확인 댓글도 받는다):
+- @ (계약·공용 환경·lock·CI·검사 도구를 바꿨으면 영향받는 역할. 보호 집계·암호 코드(G4: FL_MODE=protected 보호 집계 코드, cryptography를 쓰는 코드, FL 보호 설정 기본값, g4 selfcheck)면 작성자와 다른 역할의 사람 한 명(C가 쓴 MR이면 A 또는 B)의 Approve도 받는다. D를 바꾸면 사람 각자의 Approve):
 
 ## 체크리스트
 

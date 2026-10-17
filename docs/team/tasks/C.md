@@ -17,7 +17,7 @@ A/B가 독립 구현해도 연결되는 계약과 실행 환경을 제공하고 
 라이브러리 미지원/예산 초과면 근거와 대안을 팀에 보고한다. “메모리만 썼으므로 안전”으로 목표를 낮추지 않는다.
 
 ## c1 산출물
-- Bearer seller 인증(인증 실패 코드는 OQ13 결정 뒤), round config, round_submission/npz 검증, 재시도 멱등성. FL client의 합성 평문 활성화는 OQ17 결정 뒤.
+- Bearer seller 인증(인증 실패 코드는 OQ13 결정 뒤), round config, round_submission/npz 검증, 재시도 멱등성. FL client의 합성 평문 활성화는 합성 입력 확인 파일이 있을 때만이다(D0025).
 - 사전 고정 cohort 전원 완료 또는 전체 폐기. 지각 이월 없음.
 - 실제 npz 전송 길이/해시와 개별 tensor 크기를 구분한 제한.
 - immutable model release, latest/manifest/weights, 신규 판매자 설치.
@@ -42,7 +42,7 @@ B train_round는 round_config의 공통 base에서 시작해야 한다. C는 B�
 중앙이 개별 평문 delta/loss를 읽지 않음, min 참여와 이탈 조건, round/model 일관성, replay/중복 거부, 비밀 폐기, 같은 cohort 결과의 반복 부분 공개 방지, 양자화 오차를 확인한다.
 고객 거래가 중앙 HTTP/log/temp/DB에 없는지도 A/B와 함께 확인한다.
 프로토콜이 보장하지 않는 악성 서버/공모/최종 모델 추론은 결과에 한계를 명시한다.
-보호 집계·암호 코드(G4: FL_MODE=protected 보호 집계 코드, cryptography를 쓰는 코드, FL 보호 설정 기본값, g4 selfcheck)를 바꾸는 MR은 AI 검토에 더해 작성자와 다른 역할의 사람 한 명(C가 쓴 MR이면 A 또는 B)이 MR에 확인 댓글을 남겨야 병합한다([Git 협업](../git-workflow.md) '누가 검토하나').
+보호 집계·암호 코드(G4: FL_MODE=protected 보호 집계 코드, cryptography를 쓰는 코드, FL 보호 설정 기본값, g4 selfcheck)를 바꾸는 MR은 AI 검토에 더해 작성자와 다른 역할의 사람 한 명(C가 쓴 MR이면 A 또는 B)이 확인하고 MR의 Approve를 눌러야 병합한다([Git 협업](../git-workflow.md) '누가 검토하나').
 
 
 공통 시작점: [팀 시작 안내](../start.md). 최초에 담당 카드와 해당 계약을 읽고, 이어갈 때는 관련 diff·검사·남은 작업만 확인한다.

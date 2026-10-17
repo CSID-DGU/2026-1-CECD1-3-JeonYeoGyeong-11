@@ -18,9 +18,12 @@ JSON 필드·타입은 commerce/packages/contracts/schemas/의 같은 이름 파
 | delta_manifest.v1 | 판매자 FL client가 B의 TrainingResult(shared_delta·metrics·completed)로 작성 | 업데이트의 구조·완료 여부 |
 | round_submission.v1 | 판매자 → C | 합성 평문 모드의 manifest·metrics·바이트 설명 |
 | model_release.v1 | C → 판매자 | 설치할 집계 모델 식별자·무결성 |
-| round_submit_ack.v1 | C → 판매자 | 합성 모드 제출 진행·처분 |
+| round_submit_ack.v1 | C → 판매자 | 제출 진행·처분(합성·보호 공통) |
+| protected_key.v1 | 판매자 → C | 보호 라운드 한 번에만 쓰는 X25519 공개키 |
+| protected_peers.v1 | C → 판매자 | cohort 전원의 공개키와 양자화 설정. 정규 JSON SHA-256이 peers_hash |
+| protected_submission.v1 | 판매자 → C | 마스크한 uint32 벡터의 바이트 설명. 개별 delta·loss·completed 없음 |
 
-보호 집계의 전송 메시지는 C가 프로토콜을 선정한 뒤 별도 schema로 확정한다. round_submission을 암호화 없이 실거래 유래 업데이트에 사용하는 것은 금지한다.
+보호 집계의 전송 메시지는 D0026의 `protected_*.v1`이다(§7). round_submission을 암호화 없이 실거래 유래 업데이트에 사용하는 것은 금지한다.
 
 - UTF-8 JSON, Unicode NFC, 모든 객체 additionalProperties=false. 필드 순서는 의미가 없다.
 - ID는 해당 schema의 길이·패턴을 따른다. 고객·주문 ID를 중앙으로 보내지 않는다. 판매자 로컬에서도 고객 ID를 URL·로그에 넣지 않는다.
@@ -138,6 +141,13 @@ model_release는 model_version, manifest_hash, weights_sha256, weights_size_byte
 ## 7. 보호 집계 전제
 
 C의 첫 산출물은 프로토콜/라이브러리/버전, 서버·클라이언트 위협 가정, 참여 하한(이탈 허용은 0, D0021), 양자화/마스킹, 키 수명, 인증, 재시도·중복·실패 처리, 모델 일관성 확인과 테스트 계획이다. 이를 결정 기록과 schema에 반영한 뒤 G4를 구현한다.
+
+D0026의 메시지 순서는 다음과 같다. 세부 동작(경로·재시도 응답)은 C가 `fl_coordinator/README.md`에 적는다.
+
+1. C가 고정 cohort(5명 이상)로 보호 라운드를 연다. 판매자는 라운드마다 새 X25519 키를 만들어 `protected_key.v1`을 보낸다. 같은 키의 재전송은 멱등이고, 다른 키는 DUPLICATE_ROUND_SUBMIT다.
+2. 전원의 키가 모이면 C가 `protected_peers.v1`을 한 번 공개한다. 이후 키 목록은 바뀌지 않는다.
+3. 판매자는 delta를 manifest 순서로 펼쳐 `[-clip, clip]`으로 자르고 소수 20비트로 양자화한다. 뒤에 지표 4칸(loss 합·loss 유효 수·grad norm 합·grad norm 유효 수, `metric_clip` 64·소수 10비트)을 붙인다. 쌍별 마스크를 Z_2^32에서 더해 uint32 little-endian 바이트로 보내고, 설명은 `protected_submission.v1`이다. 판매자는 마스크를 만든 뒤 비밀키를 버린다.
+4. C는 peers_hash·길이·SHA-256을 확인하고, 제출자가 cohort 전원일 때만 합한다. 평균 delta와 지표 합계만 남기고 개별 마스크 벡터는 버린다. deadline까지 한 명이라도 빠지면 합을 계산하지 않고 라운드를 폐기한다. ack는 `round_submit_ack.v1`을 그대로 쓴다.
 
 - 중앙에는 허용된 참여 메타데이터와 집계 결과만 보인다. 개별 평문 delta·loss·로컬 sample count 금지.
 - 로컬 지표가 필요하면 유효값 합계와 유효 여부를 프로토콜 안에서 함께 집계한다. 개인별 값이나 누락 사유를 중앙에 노출하지 않는다.
