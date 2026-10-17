@@ -10,8 +10,12 @@ interval. An interval that holds 0 is written "차이를 확인하지 못했다"
 under GCI's conditions (--protocol gci) get their own table next to the paper's
 HR@10 and never enter the main ones. Runs under different data or loss settings
 (seller count, seller size, menu, negatives) get separate tables, so a small-seller
-run never joins a 1,040-order seed mean. Tables hold aggregates only, so they can
-go into a PR once C has checked them.
+run never joins a 1,040-order seed mean. Runs continued from the fixed ROUNDS
+(fl_lab --init-from, marked "resumed" in the record) share their seeds with the
+runs they continue, so they get their own table next to those runs instead of
+replacing them in a seed mean. Fresh runs at another round count are left out
+and only counted. Tables hold aggregates only, so they can go into an MR; the
+author's MR checklist and the AI review confirm aggregates only (data.md §6).
 """
 import argparse
 import json
@@ -20,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 METRICS = ("ndcg@10", "recall@20", "hr@10")
+ROUNDS = 500  # the fixed FL round count (evaluation.md §5)
 # GCI Table 4, HR@10: (local, glocal FL) per client.
 GCI_PAPER = {"BBQ 1": (0.443, 0.478), "BBQ 2": (0.455, 0.522), "Ulsan Pedal 1": (0.110, 0.147),
              "Ulsan Pedal 2": (0.117, 0.140)}
@@ -46,8 +51,12 @@ def condition_label(cond: tuple) -> str:
 
 
 def per_seller(result: dict, metric: str) -> list[float]:
-    """Per-seller macro values in seller order; every run lists sellers in sorted order."""
-    return [s[metric] for s in result.get("per_seller", [])]
+    """Per-seller macro values in seller order. Records scored with B's temporary scoring list
+    sellers in sorted order; A's metrics module keys them by seller, so they are sorted here."""
+    sellers = result.get("per_seller", [])
+    if isinstance(sellers, dict):
+        sellers = [sellers[k] for k in sorted(sellers)]
+    return [s[metric] for s in sellers]
 
 
 def paired_bootstrap(a: np.ndarray, b: np.ndarray, draws: int = 10000, seed: int = 0) -> tuple[float, float, float]:
@@ -91,8 +100,16 @@ def main(argv=None):
     fl, local, cold = load(args.runs)
     gci_fl = [r for r in fl if r["settings"].get("protocol") == "gci"]
     gci_local = [r for r in local if r["settings"].get("protocol") == "gci"]
+    dh_fl = [r for r in fl if r["settings"].get("protocol") == "dunnhumby"]
+    dh_local = [r for r in local if r["settings"].get("protocol") == "dunnhumby"]
     fl = [r for r in fl if r["settings"].get("protocol", "next_visit") == "next_visit"]
     local = [r for r in local if r["settings"].get("protocol", "next_visit") == "next_visit"]
+    # fl_lab --init-from marks a continued run with "resumed"; one continued from ROUNDS goes beside
+    # the ROUNDS runs of its seeds. A fresh run at another round count fits neither table.
+    longer = [r for r in fl if r.get("resumed", {}).get("start_round") == ROUNDS]
+    main_runs = [r for r in fl if "resumed" not in r and r["settings"].get("rounds", ROUNDS) == ROUNDS]
+    left_out = len(fl) - len(longer) - len(main_runs)
+    fl = main_runs
     out = []
 
     # FL runs by (condition, target, holdout, variant) -> {seed: record}
@@ -205,10 +222,125 @@ def main(argv=None):
                 cell([loc["metrics"]["all"]] if loc else []),
                 cell(r["final_round"]["%s FL A-0" % variant]["cnew"] for r in a0_new)))
         out.append("")
+    if longer:
+        out += longer_table(longer, runs)
+    if left_out:
+        out += ["FL 실행 %d개는 %d라운드 실행도, %d라운드에서 이어 학습한 실행도 아니어서 표에 넣지 않았다.\n"
+                % (left_out, ROUNDS, ROUNDS)]
     for cond in sorted({condition(r["settings"]) for r in gci_fl + gci_local}):
         out += gci_table([r for r in gci_fl if condition(r["settings"]) == cond],
                          [r for r in gci_local if condition(r["settings"]) == cond], cond)
+    for sellers in sorted({r["settings"]["sellers"] for r in dh_fl + dh_local}):
+        out += dh_table([r for r in dh_fl if r["settings"]["sellers"] == sellers],
+                        [r for r in dh_local if r["settings"]["sellers"] == sellers], sellers)
     print("\n".join(out))
+
+
+def seller_ndcg(records, seeds, arm):
+    """Per-seller last-round NDCG@10, averaged over the seeds."""
+    return np.mean([per_seller(records[s]["metrics"]["final_round"][arm]["all"], "ndcg@10") for s in seeds], axis=0)
+
+
+def longer_table(longer, runs):
+    """Runs continued past ROUNDS beside the same seeds at ROUNDS: what training longer adds."""
+    by = {}
+    for record in longer:
+        s = record["settings"]
+        key = (s["rounds"], condition(s), s["target"], s.get("holdout_frac", 0.0), s["variant"])
+        by.setdefault(key, {})[s["seed"]] = record
+    out = []
+    for rounds, cond, target, frac in sorted({k[:4] for k in by}):
+        out += ["### 더 긴 학습 — %s, %s, 같은 seed를 %d라운드에서 %d라운드까지 이어 학습, 판매자 macro\n"
+                % (target, condition_label(cond), ROUNDS, rounds),
+                "| 모델 | seed | NDCG@10 (%d → %d) | 차이 | 판매자 bootstrap 95%% | HR@10 | 첫 구매 NDCG@10 | 최적 라운드 | 수렴 |"
+                % (ROUNDS, rounds),
+                "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for key in sorted(k for k in by if k[:4] == (rounds, cond, target, frac)):
+            variant, new = key[4], by[key]
+            old = runs.get((cond, target, frac, variant), {})
+            seeds = sorted(set(new) & set(old))
+            if not seeds:
+                continue
+            arm = "%s FL" % variant
+            diff, low, high = paired_bootstrap(seller_ndcg(new, seeds, arm), seller_ndcg(old, seeds, arm))
+
+            def change(part, metric):
+                return " → ".join(fmt(np.mean([macro(r[s]["metrics"]["final_round"][arm][part], metric) for s in seeds]))
+                                  for r in (old, new))
+            best = ", ".join(str(new[s]["training"]["best_round"]) for s in seeds)
+            plateau = all(new[s]["training"]["plateaued"] for s in seeds)
+            out.append("| %s | %d | %s | %+.4f | [%+.4f, %+.4f] | %s | %s | %s | %s |" % (
+                variant, len(seeds), change("all", "ndcg@10"), diff, low, high, change("all", "hr@10"),
+                change("explore", "ndcg@10"), best, "예" if plateau else "아니오(더 길게)"))
+        out.append("")
+        # Does the relation gain hold at the longer round count? Same seeds at both counts.
+        ka, kb = (rounds, cond, target, frac, "R_lm"), (rounds, cond, target, frac, "T_lm")
+        oa, ob = runs.get((cond, target, frac, "R_lm"), {}), runs.get((cond, target, frac, "T_lm"), {})
+        seeds = sorted(set(by.get(ka, {})) & set(by.get(kb, {})) & set(oa) & set(ob))
+        if seeds:
+            out += ["| 비교 | 라운드 | seed | NDCG@10 차이 | 판매자 bootstrap 95% |", "| --- | --- | --- | --- | --- |"]
+            for count, ra, rb in ((ROUNDS, oa, ob), (rounds, by[ka], by[kb])):
+                diff, low, high = paired_bootstrap(seller_ndcg(ra, seeds, "R_lm FL"), seller_ndcg(rb, seeds, "T_lm FL"))
+                out.append("| R_lm − T_lm | %d | %d | %+.4f | [%+.4f, %+.4f] |" % (count, len(seeds), diff, low, high))
+            out.append("")
+    return out
+
+
+def dh_table(fl, local, sellers):
+    """The auxiliary Dunnhumby cohort: answers split by whether their text is unique in the store (evaluation.md §4)."""
+    out = ["### Dunnhumby 보조 cohort — 점포 %d곳, 주 기준 분할, 판매자 macro, seed 평균\n" % sellers,
+           "| 모델 | 방식 | seed | NDCG@10 | HR@10 | Recall@20 | 정답 텍스트 고유 NDCG@10 | 같은 텍스트 정답 NDCG@10 |",
+           "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    fl_by, local_by, base = {}, {}, None
+    for r in fl:
+        fl_by.setdefault(r["settings"]["variant"], {})[r["settings"]["seed"]] = r["metrics"]["final_round"]
+    for r in local:
+        for variant, res in r["results"].get("basket", {}).items():
+            local_by.setdefault(variant, {})[r["settings"]["seed"]] = res["metrics"]
+
+    def row(name, mode, results, arm, seeds=True):
+        res = list(results.values())
+
+        def mean(part, metric):
+            return np.mean([macro(x[arm][part], metric) for x in res])
+        return "| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            name, mode, len(res) if seeds else "", fmt(mean("all", "ndcg@10")), fmt(mean("all", "hr@10")),
+            fmt(mean("all", "recall@20")), fmt(mean("text_unique", "ndcg@10")), fmt(mean("text_shared", "ndcg@10")))
+    for variant in sorted(set(fl_by) | set(local_by)):
+        if variant in fl_by:
+            out.append(row(variant, "FL", fl_by[variant], "%s FL" % variant))
+            base = base or next(iter(fl_by[variant].values()))
+        if variant in local_by:
+            arm = "%s (HAREX baseline)" % variant if variant == "T_hx" else variant
+            out.append(row(variant, "local_only", local_by[variant], arm))
+    if base:
+        for name in ("popularity", "P-TopFreq"):
+            out.append(row(name, "기준선", {0: base}, name, seeds=False))
+    out.append("")
+    contrasts = []
+    for a, b in (("R_lm", "T_lm"), ("R_hx", "T_hx")):
+        both = sorted(set(fl_by.get(a, {})) & set(fl_by.get(b, {})))
+        if not both:
+            continue
+        for part, label in (("all", "전체"), ("text_unique", "정답 텍스트 고유")):
+            pa = [fl_by[a][seed]["%s FL" % a][part].get("per_seller", {}) for seed in both]
+            pb = [fl_by[b][seed]["%s FL" % b][part].get("per_seller", {}) for seed in both]
+            stores = sorted(set.intersection(*(set(x) for x in pa + pb)))
+            if not stores:
+                continue
+            va = np.array([np.mean([x[st]["ndcg@10"] for x in pa]) for st in stores])
+            vb = np.array([np.mean([x[st]["ndcg@10"] for x in pb]) for st in stores])
+            mean, low, high = paired_bootstrap(va, vb)
+            judged = "차이를 확인하지 못했다" if low <= 0 <= high else "%s가 높다" % (a if low > 0 else b)
+            contrasts.append("| %s − %s FL (%s) | %d | %+.4f | [%+.4f, %+.4f] | %s |" % (
+                a, b, label, len(both), mean, low, high, judged))
+    if contrasts:
+        out += ["| 비교 | seed | NDCG@10 차이 | 판매자 bootstrap 95% | 판정 |", "| --- | --- | --- | --- | --- |"]
+        out += contrasts + [""]
+    out.append("DH는 상품명이 없어 점포 상품의 약 3분의 2가 다른 상품과 텍스트가 같다(OQ04). 그래서 R이 T보다 높아도 "
+               "관계 덕분인지 상품 구별 덕분인지 가를 수 없어, 정답 텍스트가 고유한 줄을 함께 본다(evaluation.md §4).")
+    out.append("")
+    return out
 
 
 def gci_table(fl, local, cond=MAIN):

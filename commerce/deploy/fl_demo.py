@@ -4,6 +4,7 @@
     python -m commerce.deploy.fl_demo --rounds 2 --keep     # stay up afterwards (Ctrl+C to stop)
     python -m commerce.deploy.fl_demo --rounds 2 --rehearse # whole-flow checks over A's screens and routes
     python -m commerce.deploy.fl_demo --encoder-dir <frozen_text> --release-dir <release>  # real model
+    python -m commerce.deploy.fl_demo --mode protected --rounds 2 --rehearse  # D0026 masking, five sellers
     python -m commerce.deploy.fl_demo --platform-stores 6 --rehearse  # A's six stores (#49) train and serve
 
 run_local keeps FL off. This runner builds a fresh demo root (commerce/deploy/var/fl_demo/<time>/,
@@ -14,12 +15,18 @@ merchant app per seller (A's create_app) with FL_MODE=synthetic_plaintext. It th
 number of rounds over the cohort; the fourth seller is not in the cohort and only installs the
 new base (install_only). With --rehearse that seller is filled through A's demo seed instead and
 the run ends with HTTP checks of the whole flow (see commerce/deploy/README.md). Every seller's FL client refuses to submit if its snapshot no longer matches the
-attestation, for instance after a live order. Generated synthetic input only; no protection.
+attestation, for instance after a live order. Generated synthetic input only.
+
+--mode protected runs the same flow with FL_MODE=protected (D0026): the cohort grows to five
+(two more sellers from the same generator, the protocol's minimum) and every round is pairwise
+masked, so the coordinator only sees the sum. The attestation is still required: protected FL on
+real data is the last G4 step.
 
 With --platform-stores N the sellers are merchant-1..N filled with A's platform dataset through
 A's own code (orders.sqlite, then A's outbox into B), so the stores on A's screens are the ones
 that train; merchant-1..N-1 are the cohort and the last store only installs. The attestation is
 computed from A's export of the same history (generator commerce.services.merchant_api.platform_dataset).
+A protected run needs N = 6, a cohort of five.
 """
 from __future__ import annotations
 
@@ -29,6 +36,7 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -38,16 +46,36 @@ from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 COORDINATOR_PORT = 8250  # apart from run_local's 8200 so both can run
+CENTRAL_PORT = 8249  # A's central app, apart from run_local's 8000
 MERCHANT_BASE_PORT = 8150  # seller i listens on 8150 + i
 GENERATOR = "commerce.packages.recommender.scenario.g3"
 PLATFORM_GENERATOR = "commerce.services.merchant_api.platform_dataset"
+MODES = ("synthetic_plaintext", "protected")
+PROTECTED_EXTRA = ("g3-seller-d", "g3-seller-e")  # a protected cohort has at least five members (D0026)
+DECLINED = "FL client declined round: input differs from its attestation"  # fl_client.lifecycle's warning
+
+
+def _scenario(mode: str):
+    """B's g3 scenario; for protected rounds two more grocery sellers from the same generator."""
+    from commerce.packages.recommender import scenario as sc
+    data = sc.scenario()
+    if mode == "protected":
+        for k, seller in enumerate(PROTECTED_EXTRA, start=len(sc.COHORT)):
+            data.sellers[seller] = sc._seller(seller, sc.GROCERY, "식품", "%s-item" % seller.rsplit("-", 1)[1],
+                                              customers=30, visits=7, seed=10 + k, with_new_item=True)
+    return data
+
+
+def _cohort(mode: str) -> tuple[str, ...]:
+    from commerce.packages.recommender import scenario as sc
+    return sc.COHORT + (PROTECTED_EXTRA if mode == "protected" else ())
 
 
 @dataclass(frozen=True)
 class Inputs:
     """Who takes part and how each store is filled.
 
-    g3 (default): B's small scenario, cohort g3-seller-a..c, g3-seller-new outside it.
+    g3 (default): B's scenario (_scenario), cohort _cohort(mode), g3-seller-new outside it.
     platform: A's platform dataset (#49), merchant-1..N written through A's own code into each
     seller's orders.sqlite; the last store is outside the cohort (A made it the new-seller case).
     """
@@ -55,18 +83,20 @@ class Inputs:
     cohort: tuple[str, ...]
     storefront: str
     platform_stores: int = 0
+    scenario: object = None  # B's g3 scenario; None for the platform dataset
 
     @property
     def platform(self) -> bool:
         return self.platform_stores > 0
 
 
-def inputs(platform_stores: int = 0) -> Inputs:
+def inputs(mode: str = "synthetic_plaintext", platform_stores: int = 0) -> Inputs:
     if platform_stores:
         sellers = tuple("merchant-%d" % i for i in range(1, platform_stores + 1))
         return Inputs(sellers, sellers[:-1], sellers[-1], platform_stores)
     from commerce.packages.recommender import scenario as sc
-    return Inputs(tuple(sc.scenario().sellers), tuple(sc.COHORT), sc.NEW_SELLER)
+    data = _scenario(mode)
+    return Inputs(tuple(data.sellers), _cohort(mode), sc.NEW_SELLER, scenario=data)
 
 
 def _expected_digest(seller) -> str:
@@ -106,6 +136,14 @@ def _seed_storefront(root: Path, seller_id: str) -> None:
                    cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
 
 
+def _platform_input(conn, seller_id: str):
+    """A's export of one platform store, as B's SellerInput (what the attestation hashes)."""
+    from commerce.packages.recommender import scenario as sc
+    from commerce.services.merchant_api import platform_dataset as pd
+    data = pd.export_seller_input(conn, seller_id)
+    return sc.SellerInput(data["seller_id"], tuple(data["catalog"]), tuple(data["events"]), tuple(data["customers"]))
+
+
 def _fill_platform_store(root: Path, seller_id: str, index: int, runtime):
     """Fill one store with A's platform dataset through A's own code; return what B now holds.
 
@@ -114,17 +152,15 @@ def _fill_platform_store(root: Path, seller_id: str, index: int, runtime):
     catalog and purchase events to B's runtime, as the app does at start (interfaces.md §2). The
     returned SellerInput is A's export of the same history, which the attestation is computed from.
     """
-    from commerce.packages.recommender import scenario as sc
     from commerce.services.merchant_api import orders_db, orders_service, platform_dataset as pd
 
     conn = orders_db.connect(root / seller_id / "orders.sqlite")
     try:
         pd.seed_store(conn, seller_id, pd.store_index(index))
         orders_service.deliver_all_pending(conn, seller_id=seller_id, runtime=runtime)
-        data = pd.export_seller_input(conn, seller_id)
+        return _platform_input(conn, seller_id)
     finally:
         conn.close()
-    return sc.SellerInput(data["seller_id"], tuple(data["catalog"]), tuple(data["events"]), tuple(data["customers"]))
 
 
 def prepare(root: Path, *, tiny: bool, encoder_dir: str | None, release_dir: str | None, variant: str,
@@ -147,7 +183,6 @@ def prepare(root: Path, *, tiny: bool, encoder_dir: str | None, release_dir: str
         raise SystemExit("demo root must be new or empty: %s" % root)  # never reuse an existing store
     source = source or inputs()
     make = _runtime_factory(tiny, encoder_dir)
-    scenario = None if source.platform else sc.scenario()
     plan, manifest, tensors = {}, None, None
     for index, seller_id in enumerate(source.sellers, start=1):
         in_cohort = seller_id in source.cohort
@@ -162,12 +197,12 @@ def prepare(root: Path, *, tiny: bool, encoder_dir: str | None, release_dir: str
             if source.platform:
                 seller = _fill_platform_store(root, seller_id, index, runtime)
             else:
-                seller = scenario.sellers[seller_id]
+                seller = source.scenario.sellers[seller_id]
                 sc.load_seller(runtime, seller)
             if in_cohort:
                 expected = _expected_digest(seller)
                 if not hasattr(runtime, "snapshot_digest"):
-                    raise SystemExit("B's runtime has no snapshot_digest yet (D0025); the demo cannot attest its input")
+                    raise SystemExit("B's runtime has no snapshot_digest (D0025); the demo cannot attest its input")
                 if runtime.snapshot_digest(runtime.get_local_data_ref()) != expected:
                     raise SystemExit("seller %s: the store does not hold exactly the generated input" % seller_id)
                 write_attestation(attest, seller_id, expected, PLATFORM_GENERATOR if source.platform else GENERATOR)
@@ -192,15 +227,14 @@ def _tamper(root: Path, seller_id: str, tiny: bool, encoder_dir: str | None, sou
     """Show the OQ17 guard: one purchase the generator did not write, as a live order would be."""
     from commerce.packages.recommender import scenario as sc
     if source.platform:
-        from commerce.services.merchant_api import orders_db, platform_dataset as pd
+        from commerce.services.merchant_api import orders_db
         conn = orders_db.connect(root / seller_id / "orders.sqlite")
         try:
-            data = pd.export_seller_input(conn, seller_id)
+            seller = _platform_input(conn, seller_id)
         finally:
             conn.close()
-        seller = sc.SellerInput(seller_id, tuple(data["catalog"]), tuple(data["events"]), tuple(data["customers"]))
     else:
-        seller = sc.scenario().sellers[seller_id]
+        seller = source.scenario.sellers[seller_id]
     features, models, _ = _paths(root, seller_id)
     runtime = _runtime_factory(tiny, encoder_dir)(seller_id, features, models)
     try:
@@ -213,12 +247,11 @@ def _tamper(root: Path, seller_id: str, tiny: bool, encoder_dir: str | None, sou
     print("tampered: %s got one purchase outside its attestation" % seller_id, flush=True)
 
 
-def _serve_coordinator(root: Path, variant: str):
+def _serve_coordinator(root: Path, variant: str, mode: str):
     import uvicorn
     from commerce.services.fl_coordinator.main import CoordinatorSettings, create_app
     base = root / "fl" / variant
-    app = create_app(CoordinatorSettings(base / "registry", base / "auth.json", base / "rounds",
-                                         mode="synthetic_plaintext"))
+    app = create_app(CoordinatorSettings(base / "registry", base / "auth.json", base / "rounds", mode=mode))
     # The central side's request log goes to a file in the demo root, so R9 can check it holds
     # no customer, order or purchase identifier (G4: nothing of a transaction stays central).
     log = logging.FileHandler(base / "coordinator.log", encoding="utf-8")
@@ -249,9 +282,37 @@ def _wait_health(url: str, service: str, seconds: float = 120.0) -> None:
         time.sleep(0.3)
 
 
+def _temp_dir(folder: Path) -> Path:
+    path = folder / "tmp"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _temp_env(folder: Path) -> dict:
+    temp = str(_temp_dir(folder))
+    return dict(os.environ, TMP=temp, TEMP=temp, TMPDIR=temp)
+
+
 def _current_base(root: Path, seller_id: str, variant: str) -> str | None:
     pointer = _paths(root, seller_id)[1] / "base" / variant / "CURRENT"  # working-agreement §3 layout
     return pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else None
+
+
+def _wait_round(coordinator, round_id: str, deadline_seconds: float, processes: list, watch=None) -> str:
+    """The round's final ledger state, or "stalled" if a seller process ended or it outlived its deadline.
+
+    `watch()` runs on every poll while the round is open.
+    """
+    give_up = time.monotonic() + deadline_seconds + 30  # the coordinator discards at the deadline
+    state = coordinator.round_state(round_id)
+    while state == "open":
+        if time.monotonic() > give_up or any(p.poll() is not None for p in processes):
+            return "stalled"
+        if watch is not None:
+            watch()
+        time.sleep(0.5)
+        state = coordinator.round_state(round_id)
+    return state
 
 
 def run(args) -> int:
@@ -260,28 +321,40 @@ def run(args) -> int:
     root = Path(args.root) if args.root else ROOT / "commerce/deploy/var/fl_demo" / datetime.now(
         timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     tiny = not args.encoder_dir
-    print("demo root: %s (%s model)" % (root, "CI-sized" if tiny else "real"), flush=True)
-    source = inputs(args.platform_stores)
+    print("demo root: %s (%s model, %s)" % (root, "CI-sized" if tiny else "real", args.mode), flush=True)
+    source = inputs(args.mode, args.platform_stores)
     plan = prepare(root, tiny=tiny, encoder_dir=args.encoder_dir, release_dir=args.release_dir, variant=args.variant,
                    storefront_from_a=args.rehearse, source=source)
     if args.tamper:
         _tamper(root, args.tamper, tiny, args.encoder_dir, source)
-    coordinator, server, thread = _serve_coordinator(root, args.variant)
+    # Temp files go under the demo root, central ones apart from each seller's, so R9 can read
+    # what the central side left there.
+    tempfile.tempdir = str(_temp_dir(root / "fl"))
+    coordinator, server, thread = _serve_coordinator(root, args.variant, args.mode)
     coordinator_url = "http://127.0.0.1:%d" % COORDINATOR_PORT
+    central_url = "http://127.0.0.1:%d" % CENTRAL_PORT
     processes: list[subprocess.Popen] = []
     logs: list = []
     try:
         _wait_health(coordinator_url, "coordinator")
+        central_env = dict(_temp_env(root / "central"), PYTHONUNBUFFERED="1")  # log lines reach the file at once
+        log = open(root / "central" / "central.log", "ab")  # A's central app: requests and errors, for R9
+        logs.append(log)
+        processes.append(subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "commerce.services.central_api.main:app", "--host", "127.0.0.1",
+             "--port", str(CENTRAL_PORT)], cwd=ROOT, env=central_env, stdout=log,
+            stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0))
+        _wait_health(central_url, "central")
         for i, (seller_id, info) in enumerate(plan.items(), start=1):
             port = MERCHANT_BASE_PORT + i
             command = [sys.executable, "-m", "commerce.deploy.fl_demo", "merchant", "--root", str(root),
                        "--seller", seller_id, "--port", str(port), "--coordinator", coordinator_url,
-                       "--variant", args.variant]
+                       "--variant", args.variant, "--mode", args.mode]
             if args.encoder_dir:
                 command += ["--encoder-dir", args.encoder_dir]
             if not info["in_cohort"]:
                 command.append("--install-only")
-            env = dict(os.environ, FL_DEMO_TOKEN=info["token"])  # not on the command line
+            env = dict(_temp_env(root / seller_id), FL_DEMO_TOKEN=info["token"])  # not on the command line
             log_path = root / seller_id / "merchant.log"  # errors of this seller's app, for diagnosis
             log_path.parent.mkdir(parents=True, exist_ok=True)
             log = open(log_path, "ab")
@@ -300,10 +373,13 @@ def run(args) -> int:
         for number in range(1, args.rounds + 1):
             config = coordinator.open_round(source.cohort, settings)
             print("round %d open: %s on %s" % (number, config["round_id"], config["model_version"]), flush=True)
-            while coordinator.ledger.get(config["round_id"])["state"] == "open":
-                time.sleep(0.5)
+            state = _wait_round(coordinator, config["round_id"], args.deadline, processes)
+            results.append(state)
+            if state == "stalled":
+                print("round %d stalled: a seller process ended or the round outlived its deadline" % number,
+                      flush=True)
+                break
             entry = coordinator.ledger.get(config["round_id"])
-            results.append(entry["state"])
             print("round %d %s%s" % (number, entry["state"], " -> " + entry["result_model_version"]
                                      if entry.get("result_model_version") else ""), flush=True)
             latest = coordinator.registry.latest()["model_version"]
@@ -316,7 +392,7 @@ def run(args) -> int:
         ok = all(state == "aggregated" for state in results)
         print("FL DEMO %s: rounds=%s" % ("OK" if ok else "INCOMPLETE", ",".join(results)), flush=True)
         if args.rehearse:
-            checks = rehearse(plan, root, coordinator, args.variant, settings, source)
+            checks = rehearse(plan, root, coordinator, args.variant, settings, source, central_url, processes)
             failed = [name for name, passed, _ in checks if not passed]
             print("REHEARSAL %s: checks=%d failed=%s" % ("OK" if not failed else "FAILED", len(checks),
                                                           ",".join(failed) or "none"), flush=True)
@@ -342,7 +418,8 @@ def run(args) -> int:
             log.close()
 
 
-def rehearse(plan: dict, root: Path, coordinator, variant: str, settings, source: Inputs) -> list[tuple[str, bool, str]]:
+def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
+             source: Inputs, central_url: str, processes: list) -> list[tuple[str, bool, str]]:
     """Whole-flow checks over HTTP after the rounds (A screens + B runtime + C coordinator).
 
     The storefront is the seller outside the cohort, filled through A's demo seed. Every
@@ -352,7 +429,7 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings, source
     import re
     import uuid
     import httpx
-    from dataclasses import replace
+    from commerce.packages.contracts.errors import ContractError
     from commerce.services.merchant_api import seed_demo_data as seed
 
     checks: list[tuple[str, bool, str]] = []
@@ -361,7 +438,7 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings, source
         checks.append((name, bool(passed), detail))
         print("%s %s %s" % ("PASS" if passed else "FAIL", name, detail), flush=True)
 
-    store = source.storefront
+    cohort, store = source.cohort, source.storefront
     url = plan[store]["url"]
     if source.platform:  # A's presenter login is a buyer and seller staff in every store
         from commerce.services.merchant_api import orders_db, platform_dataset as pd
@@ -369,7 +446,7 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings, source
         conn = orders_db.connect(root / store / "orders.sqlite")
         try:
             listed = [row for row in (orders_db.fetch_catalog_item(conn, store, item["item_id_local"])
-                                      for item in pd.export_seller_input(conn, store)["catalog"])
+                                      for item in _platform_input(conn, store).catalog)
                       if row and row["payload"]["listing_status"] == "active" and row["display_price_minor"] > 0]
         finally:
             conn.close()
@@ -421,31 +498,67 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings, source
         check("R6 seller compare screen shows the four arms", login.status_code == 303 and compare.status_code == 200
               and arms, "%s/%s" % (login.status_code, compare.status_code))
 
-    cohort_seller = source.cohort[0]
+    cohort_seller = cohort[0]
     with httpx.Client(base_url=plan[cohort_seller]["url"], timeout=60.0) as api:
         changed = api.post("/sellers/%s/catalog-items" % cohort_seller, json={
             "item_id_local": "rehearsal-live-item", "title_text": "리허설 상품", "display_price_minor": 1000})
-    guard = coordinator.open_round(source.cohort, replace(settings, deadline_seconds=20))
-    while coordinator.ledger.get(guard["round_id"])["state"] == "open":
-        time.sleep(0.5)
-    state = coordinator.ledger.get(guard["round_id"])["state"]
-    check("R7 a live catalog change on a cohort seller stops its FL: the round is discarded",
-          changed.status_code == 201 and state == "discarded" and coordinator.registry.latest()["model_version"] == latest,
-          "%s/%s" % (changed.status_code, state))
+    guard = coordinator.open_round(cohort, settings)
+    keyed: set[str] = set()
+
+    def note_keys() -> None:  # a discarded protected round drops its keys, so look while it is open
+        with coordinator._lock:  # the HTTP handlers add keys under the same lock
+            keyed.update(getattr(coordinator._round, "_keys", {}))
+
+    state = _wait_round(coordinator, guard["round_id"], settings.deadline_seconds, processes,
+                        note_keys if coordinator.mode == "protected" else None)
+
+    # A plaintext round: the others submitted and lost their round, the changed seller sent
+    # nothing. A protected round stops earlier, at the keys: the changed seller checks its input
+    # before it sends a key, so nobody gets the peers and no one submits. The coordinator keeps
+    # no list of who sent a key (the ledger has no participant IDs); the rehearsal serves it in
+    # this process, so it reads the open round's keys directly. Either way, a round that only ran out
+    # of time would show a missing submission or key from one of the others too.
+    def disposition(seller_id: str) -> str:
+        try:
+            return coordinator.result(seller_id, guard["round_id"])["disposition"]
+        except ContractError as exc:
+            return exc.code
+
+    if coordinator.mode == "protected":
+        outcome = {seller_id: "key" if seller_id in keyed else "no_key" for seller_id in cohort}
+        declined = outcome[cohort_seller] == "no_key" and all(
+            outcome[s] == "key" for s in cohort if s != cohort_seller)
+    else:
+        outcome = {seller_id: disposition(seller_id) for seller_id in cohort}
+        declined = outcome[cohort_seller] == "NOT_FOUND" and all(
+            outcome[s] == "round_discarded" for s in cohort if s != cohort_seller)
+    # Sending nothing could also be a crash or a stuck job: the seller's own log says it was the input check.
+    refused = [s for s in cohort if DECLINED in (root / s / "merchant.log").read_bytes().decode("utf-8", "replace")]
+    check("R7 a live catalog change on a cohort seller stops its FL: it declines its input, sends nothing"
+          " and the round is discarded",
+          changed.status_code == 201 and state == "discarded" and declined and refused == [cohort_seller]
+          and coordinator.registry.latest()["model_version"] == latest,
+          "%s/%s, %s, declined in log: %s" % (changed.status_code, state, ", ".join(
+              "%s:%s" % item for item in outcome.items()), ",".join(refused) or "none"))
 
     # R5 retries the home page, so a request that failed with 500 can still end in PASS.
-    # The merchant logs are where an unhandled exception in any app shows up.
+    # The merchant logs, the coordinator's log and A's central log are where an unhandled exception shows up.
     crashed = {}
-    for seller_id in plan:
-        text = (root / seller_id / "merchant.log").read_bytes().decode("utf-8", "replace")
+    logs = {seller_id: root / seller_id / "merchant.log" for seller_id in plan}
+    logs["coordinator"] = root / "fl" / variant / "coordinator.log"
+    logs["central"] = root / "central" / "central.log"
+    for name, path in logs.items():
+        text = path.read_bytes().decode("utf-8", "replace")
         if text.count("Traceback (most recent call last)"):
-            crashed[seller_id] = text.count("Traceback (most recent call last)")
-    check("R8 no seller app logged an unhandled exception", not crashed,
+            crashed[name] = text.count("Traceback (most recent call last)")
+    check("R8 no seller app, central app or coordinator logged an unhandled exception", not crashed,
           ", ".join("%s:%d" % item for item in sorted(crashed.items())) or "0 tracebacks")
 
     # Every customer, order (basket) and purchase_event ID that any seller's ledger holds, and
-    # every token secret, looked for in everything the coordinator wrote: registry, round
-    # ledger, auth file and its request log. Item IDs are public catalog data and not checked.
+    # every token secret, looked for in everything the central side wrote: the coordinator's
+    # registry, round ledger, auth file and request log, A's central app log, and both temp
+    # folders. That is the whole demo root except the seller folders. Item IDs are public
+    # catalog data and not checked.
     from commerce.packages.recommender.feature_store import FeatureStore
     secrets_ = set()
     for seller_id in plan:
@@ -453,13 +566,16 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings, source
         for basket in snap.baskets:
             secrets_ |= {basket.customer_id_local, basket.basket_id_local, basket.purchase_event_id}
         secrets_.add(plan[seller_id]["token"].split(".", 1)[1])
-    central = [path for path in (root / "fl").rglob("*") if path.is_file()]
+    httpx.get(central_url + "/healthz", timeout=5.0, trust_env=False)  # a request in A's central log
+    central = [path for path in root.rglob("*") if path.is_file() and path.relative_to(root).parts[0] not in plan]
     found = {path.relative_to(root).as_posix(): sum(1 for s in secrets_ if s.encode("utf-8") in path.read_bytes())
              for path in central}
     found = {path: hits for path, hits in found.items() if hits}
-    check("R9 nothing of a transaction or a token is in the coordinator's files or log", not found and central,
+    areas = sorted({path.relative_to(root).parts[0] for path in central})
+    check("R9 nothing of a transaction or a token is on the central side (coordinator, central app, logs, temp)",
+          not found and "fl" in areas and "central" in areas,
           ", ".join("%s:%d" % item for item in sorted(found.items()))
-          or "%d identifiers, %d files" % (len(secrets_), len(central)))
+          or "%d identifiers, %d files in %s" % (len(secrets_), len(central), "+".join(areas)))
     return checks
 
 
@@ -471,12 +587,16 @@ def merchant(args) -> int:
     from commerce.services.merchant_api.main import create_app
 
     features, models, attest = _paths(Path(args.root), args.seller)
-    settings = MerchantSettings(
-        seller_id=args.seller, feature_db_path=features, model_dir=models,
-        fl=FLClientConfig(enabled=True, mode="synthetic_plaintext", model_variant=args.variant,
-                          coordinator_url=args.coordinator, token=os.environ["FL_DEMO_TOKEN"],
-                          synthetic_attestation=None if args.install_only else attest,
-                          install_only=args.install_only, poll_seconds=1.0))
+    attest = None if args.install_only else attest
+    if args.mode == "protected":
+        fl = FLClientConfig(enabled=True, mode="protected", model_variant=args.variant,
+                            coordinator_url=args.coordinator, token=os.environ["FL_DEMO_TOKEN"],
+                            synthetic_attestation=attest, install_only=args.install_only, poll_seconds=1.0)
+    else:
+        fl = FLClientConfig(enabled=True, mode="synthetic_plaintext", model_variant=args.variant,
+                            coordinator_url=args.coordinator, token=os.environ["FL_DEMO_TOKEN"],
+                            synthetic_attestation=attest, install_only=args.install_only, poll_seconds=1.0)
+    settings = MerchantSettings(seller_id=args.seller, feature_db_path=features, model_dir=models, fl=fl)
     factory = _runtime_factory(not args.encoder_dir, args.encoder_dir)
     app = create_app(settings, context_factory=lambda s: build_context(s, runtime_factory=factory))
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning", access_log=False)
@@ -490,6 +610,8 @@ def main(argv=None) -> int:
     for p in (parser, child):
         p.add_argument("--variant", default="text_relation", choices=("text_only", "text_relation"))
         p.add_argument("--encoder-dir", help="frozen encoder folder for the real model (omit: CI-sized model)")
+        p.add_argument("--mode", default="synthetic_plaintext", choices=MODES,
+                       help="protected: pairwise-masked rounds over a five-seller cohort (D0026)")
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--root", help="new or empty demo folder (default: commerce/deploy/var/fl_demo/<time>)")
     parser.add_argument("--release-dir", help="first release folder (release.json, manifest.json, weights.npz)")
@@ -507,8 +629,11 @@ def main(argv=None) -> int:
     parser.add_argument("--rehearse", action="store_true",
                         help="fill the seller outside the cohort through A's demo seed and check the whole flow")
     args = parser.parse_args(argv)
-    if args.command != "merchant" and args.platform_stores and not 2 <= args.platform_stores <= 6:
-        parser.error("--platform-stores takes 2 to 6 (A's dataset has six stores)")
+    if args.command != "merchant" and args.platform_stores:
+        if not 2 <= args.platform_stores <= 6:
+            parser.error("--platform-stores takes 2 to 6 (A's dataset has six stores)")
+        if args.mode == "protected" and args.platform_stores != 6:
+            parser.error("--mode protected --platform-stores needs 6 (a cohort of five, D0026)")
     if args.release_dir and not args.encoder_dir:
         parser.error("--release-dir needs --encoder-dir (a real release needs the real encoder)")
     return merchant(args) if args.command == "merchant" else run(args)

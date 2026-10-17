@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from commerce.packages.contracts.errors import ContractError, FeatureNotImplemented
+from commerce.packages.contracts.errors import ContractError
 from commerce.services.fl_coordinator.round_core import ModelRegistry, check_contract
 from commerce.services.fl_coordinator.service import Coordinator, RoundLedger, RoundSettings
 from commerce.tests.e2e import dummy_round as dummy
@@ -71,9 +71,11 @@ class OpeningRounds(_CoordinatorCase):
     def test_a_cohort_below_three_is_refused(self):
         self.assertEqual(self.code(self.coordinator().open_round, SELLERS[:2]), "SCHEMA_INVALID")
 
-    def test_protected_mode_fails_closed(self):
-        with self.assertRaises(FeatureNotImplemented):
-            Coordinator(ModelRegistry(self.root / "registry"), RoundLedger(self.root / "rounds"), mode="protected")
+    def test_a_plaintext_coordinator_has_no_key_exchange(self):
+        coordinator = self.coordinator()
+        config = coordinator.open_round(SELLERS)
+        self.assertEqual(self.code(coordinator.register_key, "seller-a", config["round_id"], {}), "FORBIDDEN")
+        self.assertEqual(self.code(coordinator.peers, "seller-a", config["round_id"]), "FORBIDDEN")
 
 
 class RoundOutcome(_CoordinatorCase):
@@ -95,7 +97,10 @@ class RoundOutcome(_CoordinatorCase):
         coordinator = self.coordinator()
         config = coordinator.open_round(SELLERS, RoundSettings(deadline_seconds=60))
         self.submit(coordinator, "seller-a", config)
+        self.assertEqual(coordinator.round_state(config["round_id"]), "open")
         self.clock.now += timedelta(seconds=61)
+        self.assertEqual(coordinator.round_state(config["round_id"]), "discarded")  # no seller call needed
+        self.assertIsNone(coordinator.round_state("round-unknown"))
         self.assertIsNone(coordinator.current_config("seller-b"))
         self.assertEqual(coordinator.ledger.get(config["round_id"])["state"], "discarded")
         self.assertEqual(coordinator.result("seller-a", config["round_id"])["disposition"], "round_discarded")
@@ -123,8 +128,7 @@ class RoundOutcome(_CoordinatorCase):
         self.assertEqual(self.code(coordinator.declare, "seller-a", config["round_id"], submission), "FORBIDDEN")
         self.assertEqual(self.code(coordinator.declare, "seller-b", "round-other", submission), "NOT_FOUND")
         protected = dict(submission, transport_mode="protected")
-        self.assertIn(self.code(coordinator.declare, "seller-b", config["round_id"], protected),
-                      ("FORBIDDEN", "SCHEMA_INVALID", "INVALID_ENUM_VALUE"))
+        self.assertEqual(self.code(coordinator.declare, "seller-b", config["round_id"], protected), "FORBIDDEN")
 
 
 class Restart(_CoordinatorCase):
@@ -146,12 +150,36 @@ class Restart(_CoordinatorCase):
         files = list((self.root / "rounds").iterdir())
         self.assertEqual([path.suffix for path in files], [".json"])
         entry = json.loads(files[0].read_bytes())
-        self.assertLessEqual(set(entry), {"round_id", "state", "model_version", "deadline", "cohort_size",
+        self.assertLessEqual(set(entry), {"round_id", "state", "model_version", "deadline", "cohort_size", "seed",
                                           "result_model_version", "reason"})
         self.assertNotIn("seller-a", files[0].read_text(encoding="utf-8"))
 
     def test_unknown_round_is_not_found(self):
         self.assertEqual(self.code(self.coordinator().result, "seller-a", "round-none"), "NOT_FOUND")
+
+
+class FixedSeed(_CoordinatorCase):
+    """B picks each seller's validation customers from round_config.seed (model.md §6), so one
+    run keeps one seed; a new seed would move customers between validation and training."""
+
+    def test_later_rounds_must_keep_the_first_seed(self):
+        coordinator = self.coordinator()
+        first = coordinator.open_round(SELLERS, RoundSettings(seed=7, deadline_seconds=60))
+        self.clock.now += timedelta(seconds=61)  # discarded at the deadline
+        self.assertEqual(self.code(coordinator.open_round, SELLERS, RoundSettings(seed=8)), "ILLEGAL_STATE_TRANSITION")
+        self.assertEqual(coordinator.open_round(SELLERS, RoundSettings(seed=7))["seed"], first["seed"])
+
+    def test_the_seed_survives_a_restart(self):
+        self.coordinator().open_round(SELLERS, RoundSettings(seed=7))
+        after = self.coordinator()  # restart: the open round is discarded, the seed stays
+        self.assertEqual(self.code(after.open_round, SELLERS, RoundSettings(seed=0)), "ILLEGAL_STATE_TRANSITION")
+        self.assertEqual(after.open_round(SELLERS, RoundSettings(seed=7))["seed"], 7)
+
+    def test_a_new_round_state_dir_is_a_new_run(self):
+        self.coordinator().open_round(SELLERS, RoundSettings(seed=7))
+        other = Coordinator(ModelRegistry(self.root / "registry"), RoundLedger(self.root / "rounds-next"),
+                            mode="synthetic_plaintext", now=self.clock)
+        self.assertEqual(other.open_round(SELLERS, RoundSettings(seed=8))["seed"], 8)
 
 
 if __name__ == "__main__":

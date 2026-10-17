@@ -1,4 +1,4 @@
-"""HTTP client for the coordinator's synthetic round routes (see the coordinator README).
+"""HTTP client for the coordinator's round routes, synthetic and protected (see the coordinator README).
 
 Takes an httpx.Client whose base_url is the coordinator and the seller's bearer token.
 Nothing here decides whether a seller may send plaintext: FLClient.start does, and only
@@ -64,6 +64,17 @@ class CoordinatorTransport:
                     raise PayloadTooLarge("release exceeds the transfer limit")
                 chunks.append(chunk)
         return b"".join(chunks)
+
+    def send_key(self, round_id: str, message: Payload) -> Payload | None:
+        """Protected rounds: post protected_key.v1. Returns protected_peers.v1 if every key is already in."""
+        response = self._call("POST", "/rounds/%s/keys" % round_id, content=json.dumps(message),
+                              headers={"Content-Type": "application/json"})
+        return None if response.status_code == 202 else response.json()
+
+    def peers(self, round_id: str) -> Payload | None:
+        """Protected rounds: the peers message, or None while other members' keys are missing."""
+        response = self._call("GET", "/rounds/%s/peers" % round_id)
+        return None if response.status_code == 204 else response.json()
 
     def submit(self, round_id: str, submission: Payload, payload: bytes) -> Payload:
         declared = self._call("POST", "/rounds/%s/submissions" % round_id, content=json.dumps(submission),

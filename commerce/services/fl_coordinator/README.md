@@ -1,6 +1,6 @@
 # FL coordinator · C
 
-진입점: `main:app`. `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR`가 없으면 health만 제공한다. 런처는 지금 이 값을 넘기지 않는다. 셋을 주면 아래 합성 라운드 경로를 연다. `FL_MODE=protected`(기본값)는 g4 전까지 기동 단계에서 `FeatureNotImplemented`로 실패하며, 평문으로 떨어지지 않는다. 검사는 `gate c1`.
+진입점: `main:app`. `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR`가 없으면 health만 제공한다. 런처는 지금 이 값을 넘기지 않는다. 셋을 주면 아래 라운드 경로를 연다. `FL_MODE`가 프로세스 하나의 라운드 종류를 정한다: `protected`(기본값, D0026)와 `synthetic_plaintext`(D0025). 보호 coordinator는 평문 제출을, 평문 coordinator는 키 교환을 403 `FORBIDDEN`으로 거부한다. 검사는 `gate c1`(합성)·`gate g4`(보호).
 작업 순서는 [C 카드](../../../docs/team/tasks/C.md)를 따른다. 합성 라운드는 생성 합성 텐서만 쓴다. 보호 프로토콜 미확정 상태에서 실데이터 경로를 활성화하지 않는다.
 
 ## 구성 요소
@@ -8,6 +8,11 @@
 - `round_core.py`: `SyntheticRound`(고정 cohort 전원 완료 시 균등 평균, 아니면 전체 폐기, 개별 delta는 메모리에만 두고 라운드가 끝나면 버림)와 `ModelRegistry`.
 - `aggregate_uniform(deltas)`: B의 실험실 실행기가 직접 부르는 같은 규칙이다. 입력은 고정 cohort 순서의 delta 목록이며 미완료 참여자는 `None`으로 넣는다. 반환값은 float32 균등 평균이고, 하나라도 `None`이거나 목록이 비면 `None`(라운드 폐기)이다. 결과는 비보호 FL 시뮬레이션이다(D0020).
 - `npz_payload.py`: npz 길이·항목·shape·dtype·유한값 검증.
+- `protected_round.py`: `ProtectedRound`, D0026의 보호 라운드(HTTP와 분리). `FL_MODE=protected`의 `Coordinator`가 이것으로 라운드를 열며, clip은 `2 × local_steps × learning_rate`(`secure_mask.clip_for`)다. 검사는 `gate g4`.
+  - 고정 cohort(5명 이상)의 `protected_key.v1`을 모아 `protected_peers.v1`을 한 번 공개한다. 같은 키 재전송은 멱등, 다른 키·다른 판매자와 같은 키는 `DUPLICATE_ROUND_SUBMIT`이다. peers를 공개한 뒤에는 합을 낸 뒤라도 공개한 키와 같은 키에만 같은 peers를 돌려주고, 다른 키는 `DUPLICATE_ROUND_SUBMIT`이다. 라운드는 키를 다시 모으는 상태로 돌아가지 않는다.
+  - `protected_submission.v1`은 peers_hash(`MANIFEST_MISMATCH`)·round(`NOT_FOUND`)·길이와 SHA-256(`SCHEMA_INVALID`)을 확인한다. peers 공개 전 제출은 `ILLEGAL_STATE_TRANSITION`이다.
+  - 전원이 제출했을 때만 Z_2^32에서 합해 평균 delta와 지표 합계를 낸다. 지표 평균은 그 지표를 낸 판매자가 5곳 이상일 때만 내고, 아니면 null로 두고 유효 수만 남긴다(한 곳이면 그 판매자의 값이 그대로 드러나므로). 일부의 합은 만들지 않는다. deadline이 지나면 폐기하고 마지막 모델을 유지한다. 합이나 폐기 뒤에는 마스크 벡터와 키를 버린다.
+  - cohort 크기와 clip이 `N × rint(clip × 2^20) > 2^31 − 1`이거나, clip이 round_config의 `2 × local_steps × learning_rate`와 다르면 라운드를 열지 않는다(`SCHEMA_INVALID`, `/clip`).
 - `ModelRegistry(root)`: variant 하나의 `REGISTRY_DIR`에 release를 둔다.
   - `<root>/<model_version>/`에 `weights.npz`·`manifest.json`·`release.json`·`provenance.json`을 쓴다.
   - 임시 디렉터리에서 이름을 바꿔 넣은 뒤 `<root>/latest`를 마지막에 바꾼다.
@@ -16,8 +21,10 @@
 - `service.Coordinator`: variant 하나의 상태다.
   - 운영자가 `open_round(cohort, RoundSettings(...))`로 라운드를 열며 cohort는 그때 고정된다. 열린 라운드는 한 번에 하나다.
   - 라운드는 운영자가 같은 프로세스 안에서 연다(`app.state.coordinator`). 합성 시연에서는 `commerce.deploy.fl_demo`가 고정 라운드 수만큼 연다(D0025). 판매자 쪽 참여는 C의 FL client가 시작하고 B는 스스로 학습하지 않는다([모델 경계](../../../docs/design/model.md) §5). 자동 스케줄러는 첫 범위 밖이다.
-  - `RoundLedger`는 `ROUND_STATE_DIR`에 라운드마다 상태·기준 모델·deadline·cohort 크기·결과 모델만 쓴다. delta·지표·비밀·참여자 ID는 쓰지 않는다.
+  - `RoundLedger`는 `ROUND_STATE_DIR`에 라운드마다 상태·기준 모델(보호 라운드는 그 가중치 내용의 SHA-256도)·deadline·cohort 크기·seed·결과 모델만 쓴다. delta·지표·비밀·참여자 ID는 쓰지 않는다.
+  - 보호 모드에서는 한 실행에서 같은 base로 합을 낸 보호 라운드가 이미 있으면 새 보호 라운드를 열지 않는다(`ILLEGAL_STATE_TRANSITION`, `/model_version`). 같은 base에서 cohort가 한 곳만 다른 두 합이 나오면 그 차이로 한 판매자의 delta가 드러나기 때문이다. base는 이름이나 npz 파일 바이트가 아니라 가중치 내용(텐서 이름 순으로 이름·shape·float32 값)의 SHA-256으로 비교하므로, 같은 가중치를 다른 이름이나 다른 텐서 순서로 다시 들여와도 막힌다. 폐기된 라운드는 아무것도 공개하지 않았으므로 같은 base로 다시 열 수 있다. release를 공개한 직후 원장에 aggregated를 쓰기 전에 멈췄으면, 재시작 때 registry의 provenance(`round_id`)를 보고 그 라운드를 aggregated로 되돌린다.
   - 재시작하면 열려 있던 라운드를 `discarded`로 기록하고 그 round_id는 다시 쓰지 않는다.
+  - `ROUND_STATE_DIR` 하나가 한 실행이다. 첫 라운드의 `seed`를 그 뒤 모든 라운드가 쓰며, 다른 seed로 열면 `ILLEGAL_STATE_TRANSITION`(`/seed`)이다. 재시작해도 같다. B는 판매자의 검증 고객을 이 seed로 고르므로([모델 경계](../../../docs/design/model.md) §6), seed가 바뀌면 검증 고객이 학습으로 넘어간다. seed를 바꾸려면 새 `ROUND_STATE_DIR`와 새 `REGISTRY_DIR`로 새 실행을 시작하고, 기준 release를 `import_release`로 다시 넣는다. 원장만 새로 하고 registry를 그대로 두면 옛 seed로 학습한 모델에서 새 seed 라운드가 시작돼, 새 검증 고객이 이미 학습에 쓰인 셈이 되고 B의 검증 손실이 낙관적으로 나온다.
 - `auth.py`: 판매자 토큰 `<seller_id>.<secret>`. `AUTH_FILE`(파일)에는 scrypt 해시만 둔다.
   - 발급과 교체: `python -m commerce.services.fl_coordinator.auth issue --auth-file <AUTH_FILE> --seller <id>`. 토큰은 그때 한 번만 출력된다. 폐기는 `revoke`다.
   - variant마다 별도 파일을 쓴다.
@@ -25,7 +32,7 @@
   - `python -m commerce.services.fl_coordinator.import_release --registry <REGISTRY_DIR> --manifest <json> --weights <npz> --model-version <id> --kind trained|random_init`.
   - B의 불변 architecture config 등록값과의 대조는 그 등록부가 생긴 뒤 추가한다.
 
-## 합성 라운드 경로
+## 라운드 경로
 
 불변식은 [인터페이스](../../../docs/design/interfaces.md) §6·8에 있다. `/healthz`를 뺀 모든 경로는 판매자 Bearer 토큰이 필요하다. seller는 토큰에서 읽고 본문의 seller와 대조한다.
 
@@ -35,8 +42,10 @@
 | GET /models/latest | 인증 | 200 model_release, 미등록이면 404 |
 | GET /models/{model_version}/manifest | 인증 | 200 shared_model_manifest |
 | GET /models/{model_version}/weights | 인증 | 200 npz (`application/octet-stream`) |
-| POST /rounds/{round_id}/submissions | round_submission (1 MiB 이하) | 201 빈 본문, Location은 아래 PUT 경로 |
-| PUT /rounds/{round_id}/submissions/delta | npz (8 MiB 이하) | 202 round_submit_ack |
+| POST /rounds/{round_id}/keys | 보호만. protected_key.v1 (1 MiB 이하) | 전원의 키가 모였으면 200 protected_peers, 아니면 202 빈 본문 |
+| GET /rounds/{round_id}/peers | 보호만. 인증 | 200 protected_peers, 키가 덜 모였으면 204 |
+| POST /rounds/{round_id}/submissions | 합성: round_submission, 보호: protected_submission (1 MiB 이하) | 201 빈 본문, Location은 아래 PUT 경로 |
+| PUT /rounds/{round_id}/submissions/delta | 합성: npz, 보호: 마스크한 uint32 벡터 (8 MiB 이하) | 202 round_submit_ack |
 | GET /rounds/{round_id}/result | 인증 | 200 round_submit_ack |
 
 - ack는 accepted_on_time / aggregated_on_time / dropped_incomplete / round_discarded만 쓴다. POST 단계에서는 집계하지 않는다.
@@ -46,7 +55,8 @@
   - 404 `NOT_FOUND`(없는 모델·라운드·경로)
   - 422 검증 오류
   - 409 상태·중복·manifest 충돌·폐기된 라운드
-- 재시작 전 라운드의 결과 조회는 409 `ROUND_DISCARDED`다.
+- 재시작 전 라운드의 결과 조회는 409 `ROUND_DISCARDED`다. 보호 라운드가 deadline에 폐기된 뒤의 키·peers·제출도 같다.
+- 보호 라운드의 순서는 키 → peers → 마스크 벡터다. peers 공개 전 제출은 409 `ILLEGAL_STATE_TRANSITION`이다. 전원이 제출하기 전에는 합을 계산하지 않으며 부분합을 어디에도 내지 않는다.
 - PUT 전에 POST가 없으면 409 `ILLEGAL_STATE_TRANSITION`이다.
 - 전송 한도는 수신 중 누적 바이트에 적용한다.
 - **OQ13 전 임시 처리:** 토큰이 없거나 틀리면 401과 `WWW-Authenticate: Bearer`만 보내고 본문은 비운다. v1 enum에 인증 오류 코드가 없기 때문이다.
@@ -56,6 +66,6 @@
 
 `gate docs`가 첫 줄을 이 서비스 디렉터리의 코드 전체와 대조한다. 코드에서 새 값을 읽으면 같은 PR에서 이 줄을 고친다.
 
-- 현재 코드가 읽는 값: `REGISTRY_DIR`, `AUTH_FILE`, `ROUND_STATE_DIR`, `FL_MODE`
+- 현재 코드가 읽는 값: `REGISTRY_DIR`, `AUTH_FILE`, `ROUND_STATE_DIR`, `FL_MODE`, `FL_MODEL_VARIANT`
 - `REGISTRY_DIR`·`ROUND_STATE_DIR`는 디렉터리, `AUTH_FILE`은 파일이다. 셋은 함께 주며, variant마다 따로 둔다([작업 규칙](../../../docs/team/working-agreement.md) §3).
-- 구현 시 추가: `FL_MODEL_VARIANT`(지금은 registry의 manifest 고정이 variant 혼합을 막는다)
+- `FL_MODEL_VARIANT`(선택): 주면 기동할 때 registry의 최신 release가 그 variant의 architecture_version(D0024: text_only 1, text_relation 2)인지 확인하고, 아니면 기동을 거부한다. `import_release --variant`도 같은 확인을 한다.

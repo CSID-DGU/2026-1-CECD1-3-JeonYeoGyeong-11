@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+The key is exactly 64 lowercase hex characters; a trailing newline would slip past the pattern and the duplicate-key check.

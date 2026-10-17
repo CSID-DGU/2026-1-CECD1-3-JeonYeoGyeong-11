@@ -64,6 +64,12 @@ C0: 관계 특징만 0으로 가리는 보조 ablation. 이력·양성/음성 �
 - **1차 대비의 cohort.** Instacart client만으로 FL cohort를 만든다. 기존 α=0.25 분할을 train 구간 기준으로 다시 만든 것을 쓴다([데이터](data.md) §2). DH는 별도 cohort로 보조 실행하고, 두 출처를 한 연합에 섞는 R1은 후순위다.
 - **판정 문장.** 1차 대비는 판매자 단위 paired bootstrap 95% 구간과 함께 보고한다. 구간이 0을 포함하면 "차이를 확인하지 못했다"고 쓴다. seed 수는 E-G0 뒤 정하되 3개를 목표로 하고, 한 개뿐이면 탐색 결과로 표시한다.
 - **Instacart를 1차로 두는 이유.** Dunnhumby에는 상품명이 없다. [데이터](data.md) §3의 기본 builder로 만든 텍스트는 구매된 상품 중 약 88.5%에서 다른 상품과 완전히 같다(어댑터로 재현: 분류가 있는 구매 상품 68,150개 중 88.5%, roster 93개 점포의 상품 50,325개 중 85.0%). 모델에 상품 ID와 bias가 없으므로([모델 경계](model.md) §1·§3) text_only는 이 상품들을 구별하지 못한다. 그래서 DH에서 R이 T를 이겨도 관계 덕분인지 상품 구별 능력 덕분인지 가를 수 없다. DH 결과는 정답 상품을 "텍스트가 고유한 상품"과 "같은 텍스트가 있는 상품"으로 나눠 보조로 보고한다.
+- **DH 보조 cohort 첫 결과(점포 20곳, seed 1개, 탐색).** 비보호 FL 시뮬레이션 500라운드, 마지막 라운드, 판매자 macro NDCG@10이다. 표 전체는 결과 PR 본문에 있다.
+  - 점포는 roster 93곳 중 점포 id 순으로 앞 20곳이다(결과 전에 정한 규칙). 이 점포들의 상품 80,725개 중 62.5%가 같은 점포의 다른 상품과 텍스트가 같다. test 예제는 3,157개다. 이 중 정답에 텍스트 고유 상품이 있는 예제가 2,487개, 같은 텍스트 상품이 있는 예제가 2,875개다(둘 다 있으면 양쪽에 센다).
+  - FL: R_lm 0.110, R_hx 0.094, T_lm 0.075, T_hx 0.048. 기준선은 인기순 0.085, P-TopFreq 0.196이다.
+  - R − T는 lm에서 +0.035 [+0.028, +0.043], hx에서 +0.046 [+0.038, +0.054]이다(판매자 paired bootstrap 95%). 정답 텍스트가 고유한 상품만 보면 lm +0.013 [+0.005, +0.021], hx +0.013 [+0.006, +0.023]이다. 텍스트만으로도 구별되는 상품에서 R이 여전히 높으므로, 관계의 이득이 상품 구별만으로 설명되지는 않는다는 쪽의 근거다.
+  - FL과 local_only: lm은 FL이 높다(T 0.075 대 0.059, R 0.110 대 0.088). R_hx도 FL이 높고(0.094 대 0.078), T_hx는 비슷하다(0.048 대 0.049).
+  - text_only는 두 표현 모두 인기순보다 낮다. 상품명 없는 텍스트로는 상품을 구별하기 어렵다는 위의 예상과 같다.
 - **관계 셔플 대조.** 같은 text_relation 구조에서 판매자 안의 상품-관계 대응만 무작위로 섞어 학습한 결과를 함께 보고한다. 용량과 입력 형태는 같고 관계 정보만 사라지므로, 관계 추가와 용량 증가가 섞이는 교란([모델 비교](comparison.md) §4)을 가른다. 이 대조는 [작업 규칙](../team/working-agreement.md) §8의 줄이는 순서에 있다. 빼면 1차 결론을 "관계 특징 추가(그에 따른 용량 증가 포함)의 효과"로 쓴다. 이 문구는 결과를 보기 전에 정한 것이다.
 - **기준선.** 로컬 인기순(cutoff 이전 같은 판매자의 상품별 전체 구매 횟수)과 함께 개인 구매 빈도(P-TopFreq)를 필수로 보고한다. P-TopFreq는 cutoff 이전 전체 이력에서 그 고객이 그 상품을 산 횟수로 점수를 매기고, 동점은 판매자 인기순으로 정한다. 두 데이터셋 모두 재구매 비중이 커서 이 기준선이 신경망 모델과 대등한 경우가 보고돼 있다(Li et al., "A Next Basket Recommendation Reality Check", ACM TOIS 2023).
 - **재구매와 첫 구매 분리.** 정답 상품이 그 고객의 이전 구매인지(repeat), 처음 사는 것인지(explore)로 나눠서도 지표를 보고한다.
@@ -118,6 +124,27 @@ T-P/R-P가 준비되지 않은 이유와 비율을 보고한다. 주 비교는 �
 R1/R2는 roster 규모이며 매 라운드 전원 동시 학습을 강제하지 않는다. C가 사전 선택한 cohort 전원 완료 또는 해당 라운드 전체 폐기 정책을 적용한다([인터페이스 계약](interfaces.md) §6). 참여 수·deadline·누락·실제 완료 step을 기록한다. 서비스의 실거래 중앙 FL는 G4 보호 경로만 쓴다(실험실 시뮬레이션은 D0020).
 
 첫 실행은 고정 라운드 수. 보호된 validation 합계/유효 수가 준비되면 조기 종료를 별도 도입한다. 개별 loss를 서버로 보내 구현을 편하게 만들지 않는다. 보호 집계의 양자화 오차와 평문 합성 평균 비교는 C가 G4에서 측정한다.
+
+**local_only와 FL의 예산(OQ05).** D0022 비교는 아래처럼 맞췄다.
+- **같은 것:** 데이터·판매자·분할·후보·음성(200)·모델 구조·초기화 seed·batch(128)·lr(1e-3, AdamW).
+- **FL:** 500라운드 고정이다. 매 라운드 판매자마다 자기 학습 예제를 1 epoch 돌린다. 결과는 마지막 라운드이고, checkpoint를 고르지 않는다.
+- **local_only:** 판매자 혼자 최대 20,000 step까지 학습한다. 25 step마다 자기 검증 손실을 보고, 20번 연속 나아지지 않으면 멈춘다. 결과는 검증 손실이 가장 낮던 checkpoint다.
+  - 판매자 100곳 모두 한도 전에 멈췄다. 최저점 중앙값은 T_lm 1,037, R_lm 1,287, T_hx 512, R_hx 550 step이다. 예산이 모자라서 진 것이 아니다.
+- local_only가 자기 검증으로 checkpoint를 고르는 이점까지 가지므로 "FL이 local_only보다 높다"는 보수적인 비교다. lm FL은 500라운드에서도 검증 손실이 아직 내려가고 있었다(plateaued=False). FL 쪽이 덜 수렴한 상태라 같은 방향이다. 그래서 lm은 같은 seed를 1,000라운드까지 이어 학습했다(`fl_lab --init-from`). NDCG@10은 R_lm 0.196 → 0.214, T_lm 0.140 → 0.154로 판매자 100곳 모두 올랐다. 오른 것은 재구매 정답이고 첫 구매는 그대로다. 최적 라운드는 여전히 995~1,000이다. `d0022_report`가 이 실행들을 같은 seed의 500라운드 옆 표로 따로 낸다. 개인화(D0019)는 FL 뒤 base에만 하고 local_only에는 하지 않는다. 두 쪽의 계산량(step·시간)은 실행 기록에 따로 남긴다.
+- **재현 명령.** 실행기 기본값(`fl_lab --rounds` 300, `harex_compare --eval-every` 100)과 다르므로 아래 인자를 모두 준다. `<V>`는 T_hx·R_hx·R_hx_shuffled·T_lm·R_lm, `<S>`는 seed 0·1·2다.
+
+  ```text
+  python -m commerce.evaluation.fl_lab --instacart-dir fedcommerce/data/instacart --sellers 100 --threads 4 --rounds 500 --variant <V> --target basket --seed <S> --out-dir commerce/evaluation/runs/fl_100
+  python -m commerce.evaluation.harex_compare --instacart-dir fedcommerce/data/instacart --sellers 100 --threads 4 --eval-every 25 --patience 20 --max-steps 20000 --variants T_hx,R_hx --targets basket --seed <S> --out-dir commerce/evaluation/runs/local_100
+  ```
+
+  lm을 1,000라운드까지 이어 학습할 때는 그 seed의 500라운드 실행 폴더를 넘긴다.
+
+  ```text
+  python -m commerce.evaluation.fl_lab --instacart-dir fedcommerce/data/instacart --sellers 100 --threads 4 --rounds 1000 --variant <T_lm|R_lm> --target basket --seed <S> --init-from commerce/evaluation/runs/fl_100/<그 실행>/shared_weights.pt --start-round 500 --out-dir commerce/evaluation/runs/fl_100_r1000
+  ```
+
+  local_only의 lm은 `--variants T_lm,R_lm`, 다음 상품 1개는 `--target next_item`·`--targets next_item`으로 같은 명령을 쓴다.
 
 로컬 step cap/epoch cap/작은 데이터 때문에 소비 예제 수가 달라질 수 있다. 이번 기본 구현은 delta 균등 평균이며 추가 step 보정은 하지 않는다. 연구용 FedNova/지각 이월 규칙을 몰래 기본 경로로 되살리지 않는다.
 

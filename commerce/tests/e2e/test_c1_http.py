@@ -7,7 +7,6 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from commerce.packages.contracts.errors import FeatureNotImplemented
 from commerce.services.fl_coordinator import auth
 from commerce.services.fl_coordinator.main import CoordinatorSettings, create_app
 from commerce.services.fl_coordinator.round_core import ModelRegistry, check_contract
@@ -187,8 +186,22 @@ class Configuration(unittest.TestCase):
                 CoordinatorSettings(root / "registry", root, root / "rounds")
             with self.assertRaises(ValueError):
                 CoordinatorSettings(root / "registry", root / "auth.json", root / "rounds", mode="plaintext")
-            with self.assertRaises(FeatureNotImplemented):
-                create_app(CoordinatorSettings(root / "registry", root / "auth.json", root / "rounds"))
+            protected = create_app(CoordinatorSettings(root / "registry", root / "auth.json", root / "rounds"))
+            self.assertEqual(protected.state.coordinator.mode, "protected")  # the default; g4 routes it
+
+    def test_model_variant_must_match_the_registry(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            manifest = dummy.dummy_manifest()  # architecture_version 1 = text_only (D0024)
+            ModelRegistry(root / "registry").register("model-0", manifest, dummy.base_tensors(manifest))
+            settings = lambda variant: CoordinatorSettings(root / "registry", root / "auth.json", root / "rounds",
+                                                           mode="synthetic_plaintext", model_variant=variant)
+            create_app(settings("text_only"))
+            create_app(settings(None))  # not set: not checked
+            with self.assertRaises(ValueError):
+                create_app(settings("text_relation"))
+            with self.assertRaises(ValueError):
+                settings("text_other")
 
 
 if __name__ == "__main__":

@@ -17,9 +17,12 @@
 | delta_manifest.v1 | 업데이트 구조와 완료 여부 | 판매자 FL client가 B의 TrainingResult로 작성 |
 | round_submission.v1 | 업데이트·지표·payload 설명 | 생성 합성 데이터의 평문 연결 검사 전용 |
 | model_release.v1 | 배포 버전·해시·크기 | 모델 설치 검증 |
-| round_submit_ack.v1 | 제출·집계 진행 결과 | 합성 FL 연결 검사 |
+| round_submit_ack.v1 | 제출·집계 진행 결과 | 합성 FL 연결 검사, 보호 라운드도 같은 ack |
+| protected_key.v1 | 보호 라운드의 임시 공개키 | 판매자 → C (D0026) |
+| protected_peers.v1 | cohort 전원의 공개키·양자화 설정 | C → 판매자 (D0026) |
+| protected_submission.v1 | 마스크한 벡터의 바이트 설명 | 판매자 → C (D0026) |
 
-보호 집계의 프로토콜 메시지는 아직 구현·확정되지 않았습니다. `round_submission.v1` 자체에는 개별 업데이트를 숨기는 기능이 없습니다.
+보호 집계의 메시지는 `protected_*.v1` 세 가지입니다(D0026). 합성 보호 집계와 g4 검사는 있지만 서비스 HTTP 경로에는 아직 연결하지 않았습니다. `round_submission.v1` 자체에는 개별 업데이트를 숨기는 기능이 없습니다.
 
 ## 현재 검증하는 내용
 
