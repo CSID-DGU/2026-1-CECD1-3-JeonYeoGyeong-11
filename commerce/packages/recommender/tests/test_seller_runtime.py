@@ -15,8 +15,8 @@ from unittest import mock
 import numpy as np
 
 from commerce.packages.contracts.errors import ContractError, JobBusyError
-from commerce.packages.contracts.ids import manifest_hash, purchase_event_id
-from commerce.packages.contracts.ports import RecommenderRuntime
+from commerce.packages.contracts.ids import manifest_hash, purchase_event_id, snapshot_digest
+from commerce.packages.contracts.ports import RecommenderRuntime, SnapshotDigest
 from commerce.packages.recommender import seller_runtime
 from commerce.packages.recommender.feature_store import FeatureStore
 from commerce.packages.recommender.harex import HarexConfig
@@ -201,6 +201,18 @@ class ServingTest(Base):
         out = self.runtime.predict_local(request("cust-00", START), model_variant="text_relation")
         self.assertEqual(out["fallback_reason"], "no_seller_history")
         self.assertEqual([i["item_id_local"] for i in out["items"]], ["item-%02d" % i for i in range(1, 11)])
+
+    def test_text_only_after_text_relation_on_the_same_snapshot(self):
+        # The relation request leaves the snapshot's relations in the shared cache; the
+        # text-only model must not be handed them (a T variant takes no relations).
+        self.fill()
+        self.install(variant="text_relation", version="base-1")
+        self.install(variant="text_only", version="base-t1")
+        when = START + timedelta(days=60)
+        r = self.runtime.predict_local(request("cust-03", when), model_variant="text_relation")
+        t = self.runtime.predict_local(request("cust-03", when), model_variant="text_only")
+        self.assertEqual((r["model_version"], t["model_version"]), ("base-1", "base-t1"))
+        self.assertIsNone(t["fallback_reason"])
 
     def test_the_model_ranks_known_customers_and_falls_back_for_new_ones(self):
         self.fill()
@@ -514,6 +526,35 @@ class TrainRoundTest(Base):
         self.assertEqual(planned_steps(0, config), 0)
 
 
+class SnapshotDigestTest(Base):
+    """D0025: the runtime's digest equals ids.snapshot_digest over what was written."""
+
+    def test_digest_matches_what_was_written_and_stays_pinned(self):
+        self.assertIsInstance(self.runtime, SnapshotDigest)
+        items = {"item-%02d" % i: item(i) for i in range(1, N_ITEMS + 1)}
+        for i in range(1, N_ITEMS + 1):
+            self.runtime.upsert_catalog_item(item(i), i)
+        events = history()
+        for e in events:
+            self.runtime.ingest_purchase_event(e)
+        self.assertEqual(sorted(items), sorted(self.runtime.store.snapshot().catalog))
+        ref = self.runtime.get_local_data_ref()
+        expected = snapshot_digest([e["purchase_event_id"] for e in reversed(events)], items)
+        self.assertEqual(self.runtime.snapshot_digest(ref), expected)
+        # A later event or catalog version changes the current snapshot, not the pinned one.
+        self.runtime.ingest_purchase_event(event("cust-00", "late-1", START + timedelta(days=60), [1]))
+        self.runtime.upsert_catalog_item(item(2, status="inactive"), 100)
+        self.assertEqual(self.runtime.snapshot_digest(ref), expected)
+        self.assertNotEqual(self.runtime.snapshot_digest(self.runtime.get_local_data_ref()), expected)
+
+    def test_a_ref_of_another_seller_or_a_changed_tag_is_refused(self):
+        self.fill()
+        ref = self.runtime.get_local_data_ref()
+        with self.assertRaises(ContractError) as caught:
+            self.runtime.snapshot_digest(ref[:-1] + ("0" if ref[-1] != "0" else "1"))
+        self.assertEqual(caught.exception.code, "FORBIDDEN")
+
+
 class AgreementTest(Base):
     """What A and C can rely on for OQ07 (a purchase before its item), OQ08 (jobs, restarts)
     and OQ09 (fallback model_version and scores)."""
@@ -714,6 +755,15 @@ class BundleTest(Base):
         self.assertEqual(served["model_version"], "lab-R-1")
         self.assertFalse(served["is_cold_start"])
         self.assertTrue((out / "provenance.json").is_file())
+        self.assertNotIn("continued_from", json.loads((out / "provenance.json").read_text(encoding="utf-8")))
+        # A run continued with fl_lab --init-from names the run it continued, not the path it read.
+        resumed = dict(record, resumed={"from": "/home/lab/runs/fl_100/20260928T221732Z_R_lm_basket_s0_1/shared_weights.pt",
+                                        "start_round": 500})
+        (run / "record.json").write_text(json.dumps(resumed), encoding="utf-8")
+        bundle(run, self.root / "release-c", "lab-R-1c", FakeText.text_artifact_hash, architectures=TINY)
+        provenance = json.loads((self.root / "release-c" / "provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual(provenance["continued_from"],
+                         {"run": "20260928T221732Z_R_lm_basket_s0_1", "start_round": 500})
         wrong = dict(record, encoder=dict(record["encoder"], preprocessing_version="0" * 64))
         (run / "record.json").write_text(json.dumps(wrong), encoding="utf-8")
         with self.assertRaises(SystemExit):

@@ -132,7 +132,8 @@ class Coordinator:
         if self.ledger.get(round_id) is not None:
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/round_id")  # never reuse a round_id
         if self.ledger.seed is not None and settings.seed != self.ledger.seed:
-            # B picks validation customers from the seed (model.md §6): a new seed needs a new run.
+            # B picks validation customers from the seed (model.md §6): a new seed needs a new run,
+            # a new ROUND_STATE_DIR and a new REGISTRY_DIR started from a base the old run never trained.
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/seed")
         if self.mode == "protected" and self.ledger.summed(latest["weights_sha256"]):
             # D0026: one protected sum per base. Two sums on the same base whose cohorts differ by
@@ -162,6 +163,13 @@ class Coordinator:
         self.ledger.record(round_id, state="open", model_version=config["model_version"],
                            deadline=config["deadline"], cohort_size=len(cohort), seed=settings.seed, **base)
         return dict(config)
+
+    @_locked
+    def round_state(self, round_id: str) -> str | None:
+        """The ledger state of a round after applying its deadline; None for an unknown round."""
+        self._sync()
+        entry = self.ledger.get(round_id)
+        return entry["state"] if entry is not None else None
 
     # --- seller side -----------------------------------------------------------
 

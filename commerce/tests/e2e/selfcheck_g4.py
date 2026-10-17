@@ -9,7 +9,7 @@ import unittest
 
 REMAINING = (
     "the team's decision on the policy rule that lets fl_demo run --mode protected (five sellers, separate"
-    " processes; passed 9/9 locally on 2026-10-12 with B's snapshot_digest and A's sqlite fix applied)",
+    " processes)",
     "no customer transaction on the central side beyond the coordinator: central_api and temp files, with A and B"
     " (fl_demo --rehearse R9 covers the coordinator's files and request log)",
     "real-data protected rounds enabled only after the items above",
