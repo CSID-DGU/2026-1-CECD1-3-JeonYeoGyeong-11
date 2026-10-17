@@ -153,5 +153,30 @@ class G3Flow(unittest.TestCase):
         self.assertGreater(abs(score() - s0), 1e-6)
 
 
+
+class FlDemoPlatformStores(unittest.TestCase):
+    """fl_demo --platform-stores: a cohort of three or more, and A's dataset must be there."""
+
+    def error(self, argv, find_spec=None):
+        import contextlib
+        import io
+        from unittest import mock
+        from commerce.deploy import fl_demo
+        stderr = io.StringIO()
+        patch = mock.patch("importlib.util.find_spec", find_spec) if find_spec else contextlib.nullcontext()
+        with patch, contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
+            fl_demo.main(argv)
+        return stderr.getvalue()
+
+    def test_two_or_three_stores_or_seven_are_refused(self):
+        for n in ("2", "3", "7"):
+            self.assertIn("4 to 6", self.error(["--platform-stores", n]))
+
+    def test_without_a_platform_dataset_it_says_what_is_missing(self):
+        message = self.error(["--platform-stores", "6"], find_spec=lambda name, *a: None)
+        self.assertIn("platform_dataset", message)
+        self.assertIn("!49", message)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -25,7 +25,8 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 - 확인 파일은 A export의 내용 해시로 만든다(generator `commerce.services.merchant_api.platform_dataset`). A 생성기는 끝 시각과 주문 ID를 고정하므로 어느 PC에서 만들어도 같다.
 - 리허설은 마지막 가게에서 A의 시연 계정(`master`)으로 로그인·주문하고, 판매자 화면은 `owner-1`로 본다. 확인 항목 R1~R9는 아래와 같다.
 - N은 4~6이다. 마지막 가게를 빼면 cohort가 3곳 이상이어야 라운드가 열린다(평문은 `MIN_SYNTHETIC_CLIENTS`, 보호는 D0029).
-- 측정(2026-10-17, Windows 11, A의 `commerce/a/rehearsal` 5ad0c31b를 임시로 합침, CI 크기 모델, `--rounds 2 --deadline 60`): 평문 9/9(약 4분), `--mode protected` 9/9(약 3분 30초). 2026-10-13에는 실제 모델(MiniLM, `ic100-R_lm-r500` base)로도 9/9였다.
+- 이 경로는 A의 `platform_dataset`(!49)이 있어야 돈다. 없으면 시작할 때 그렇게 알리고 멈춘다.
+- 측정(2026-10-18, Windows 11, A의 `commerce/a/rehearsal` f097ce23을 임시로 합침, CI 크기 모델, `--rounds 2 --deadline 60`): `--mode protected --platform-stores 4` 9/9(약 3분), 평문 `--platform-stores 6` 9/9(약 3분 30초). 2026-10-13에는 실제 모델(MiniLM, `ic100-R_lm-r500` base)로도 9/9였다.
 
 ### 전체 기능 리허설
 

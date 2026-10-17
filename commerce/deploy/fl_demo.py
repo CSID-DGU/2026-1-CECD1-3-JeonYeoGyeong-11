@@ -632,6 +632,9 @@ def main(argv=None) -> int:
     if args.command != "merchant" and args.platform_stores:
         if not 4 <= args.platform_stores <= 6:  # a cohort of three or more; A's dataset has six stores
             parser.error("--platform-stores takes 4 to 6 (a cohort of three; A's dataset has six stores)")
+        import importlib.util
+        if importlib.util.find_spec(PLATFORM_GENERATOR) is None:
+            parser.error("--platform-stores needs A's platform dataset (%s, !49)" % PLATFORM_GENERATOR)
     if args.release_dir and not args.encoder_dir:
         parser.error("--release-dir needs --encoder-dir (a real release needs the real encoder)")
     return merchant(args) if args.command == "merchant" else run(args)
