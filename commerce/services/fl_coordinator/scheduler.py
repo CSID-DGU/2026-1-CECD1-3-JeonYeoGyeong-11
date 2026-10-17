@@ -20,6 +20,7 @@ injected clock.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -35,8 +36,8 @@ class AutoSettings:
     gap_seconds: float = 60.0  # between the end of one round and the next join window
 
     def __post_init__(self):
-        if min(self.join_seconds, self.presence_seconds, self.gap_seconds) < 0:
-            raise ValueError("AutoSettings values must not be negative")
+        if not all(math.isfinite(s) and s >= 0 for s in (self.join_seconds, self.presence_seconds, self.gap_seconds)):
+            raise ValueError("AutoSettings values must be finite and not negative")
 
 
 class AutoCohort:

@@ -132,6 +132,14 @@ class OpeningWithPresentStores(_AutoCase):
         self.assertEqual(self.auto.step(), "opened:4")
 
 
+class Settings(unittest.TestCase):
+    def test_auto_settings_take_finite_non_negative_seconds(self):
+        for bad in (-1.0, float("inf"), float("nan")):
+            for field in ("join_seconds", "presence_seconds", "gap_seconds"):
+                with self.assertRaises(ValueError):
+                    AutoSettings(**{field: bad})
+
+
 class NotReopening(_AutoCase):
     def test_a_summed_base_waits_for_a_new_one_and_the_gap(self):
         self.assertEqual(self.open_with(STORES[:5]), "opened:5")
