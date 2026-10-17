@@ -14,7 +14,6 @@ from typing import Callable
 from commerce.packages.contracts.errors import ContractError
 from commerce.packages.contracts.ports import RecommenderRuntime, SellerJobExecutor
 from commerce.packages.contracts.types import ModelVariant, Payload
-from commerce.packages.fl_client.secure_mask import MaskingSession
 from commerce.packages.fl_client.submission import build_submission, check_round_matches, verify_release
 from commerce.packages.fl_client.transport import CoordinatorTransport
 
@@ -49,7 +48,8 @@ def participate(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport:
 
 def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport: CoordinatorTransport,
                           model_variant: ModelVariant, *, config: Payload,
-                          check_input: Callable[[str], None] | None = None, poll_seconds: float = 1.0,
+                          check_input: Callable[[str], None] | None = None,
+                          before_key: Callable[[], None] | None = None, poll_seconds: float = 1.0,
                           sleep: Callable[[float], None] = time.sleep,
                           now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> Payload | None:
     """One protected round for this seller (D0026). Returns the ack, or None when nothing was submitted.
@@ -60,7 +60,9 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
     submits nothing (protected_submission.v1 carries no completed flag) and the round is
     discarded at its deadline. Once the peers message is out, the delta is clipped, quantized
     and masked; the private key is gone after that and only the masked bytes are sent.
+    before_key runs just before the key goes out, so a caller knows from then on not to join again.
     """
+    from commerce.packages.fl_client.secure_mask import MaskingSession  # cryptography: protected rounds only
     round_id = config["round_id"]
     manifest = jobs.submit(lambda: runtime.get_shared_manifest(model_variant=model_variant)).result()
     check_round_matches(config, manifest)  # a different variant or base: do not train
@@ -68,6 +70,8 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
     if check_input is not None:
         jobs.submit(lambda: check_input(local_data_ref)).result()
     session = MaskingSession(runtime.seller_id, round_id)
+    if before_key is not None:
+        before_key()
     peers = transport.send_key(round_id, session.key_message())
     result = jobs.submit(lambda: runtime.train_round(local_data_ref, config, model_variant=model_variant)).result()
     if not result.completed:
