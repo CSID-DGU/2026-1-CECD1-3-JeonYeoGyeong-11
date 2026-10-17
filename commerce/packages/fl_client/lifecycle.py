@@ -132,6 +132,7 @@ class FLClient:
                                          check_input=self._check_input, before_submit=lambda: submitting.append(True))
         except attestation.SyntheticInputRefused:
             self.last_outcome = "refused:not_attested_synthetic_input"
+            _log.warning("FL client declined round: input differs from its attestation")  # no IDs, no digest
             return
         except TRANSIENT:
             if not submitting:  # nothing reached the coordinator: try this round again on the next poll

@@ -41,6 +41,7 @@ MERCHANT_BASE_PORT = 8150  # seller i listens on 8150 + i
 GENERATOR = "commerce.packages.recommender.scenario.g3"
 MODES = ("synthetic_plaintext", "protected")
 PROTECTED_EXTRA = ("g3-seller-d", "g3-seller-e")  # a protected cohort has at least five members (D0026)
+DECLINED = "FL client declined round: input differs from its attestation"  # fl_client.lifecycle's warning
 
 
 def _scenario(mode: str):
@@ -415,19 +416,25 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
         outcome = {seller_id: disposition(seller_id) for seller_id in cohort}
         declined = outcome[cohort_seller] == "NOT_FOUND" and all(
             outcome[s] == "round_discarded" for s in cohort if s != cohort_seller)
-    check("R7 a live catalog change on a cohort seller stops its FL: it sends nothing and the round is discarded",
-          changed.status_code == 201 and state == "discarded" and declined
+    # Sending nothing could also be a crash or a stuck job: the seller's own log says it was the input check.
+    refused = [s for s in cohort if DECLINED in (root / s / "merchant.log").read_bytes().decode("utf-8", "replace")]
+    check("R7 a live catalog change on a cohort seller stops its FL: it declines its input, sends nothing"
+          " and the round is discarded",
+          changed.status_code == 201 and state == "discarded" and declined and refused == [cohort_seller]
           and coordinator.registry.latest()["model_version"] == latest,
-          "%s/%s, %s" % (changed.status_code, state, ", ".join("%s:%s" % item for item in outcome.items())))
+          "%s/%s, %s, declined in log: %s" % (changed.status_code, state, ", ".join(
+              "%s:%s" % item for item in outcome.items()), ",".join(refused) or "none"))
 
     # R5 retries the home page, so a request that failed with 500 can still end in PASS.
-    # The merchant logs are where an unhandled exception in any app shows up.
+    # The merchant logs and the coordinator's log are where an unhandled exception shows up.
     crashed = {}
-    for seller_id in plan:
-        text = (root / seller_id / "merchant.log").read_bytes().decode("utf-8", "replace")
+    logs = {seller_id: root / seller_id / "merchant.log" for seller_id in plan}
+    logs["coordinator"] = root / "fl" / variant / "coordinator.log"
+    for name, path in logs.items():
+        text = path.read_bytes().decode("utf-8", "replace")
         if text.count("Traceback (most recent call last)"):
-            crashed[seller_id] = text.count("Traceback (most recent call last)")
-    check("R8 no seller app logged an unhandled exception", not crashed,
+            crashed[name] = text.count("Traceback (most recent call last)")
+    check("R8 no seller app and not the coordinator logged an unhandled exception", not crashed,
           ", ".join("%s:%d" % item for item in sorted(crashed.items())) or "0 tracebacks")
 
     # Every customer, order (basket) and purchase_event ID that any seller's ledger holds, and
