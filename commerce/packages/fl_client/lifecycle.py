@@ -1,7 +1,9 @@
-"""Seller FL client lifecycle. protected fails closed (g4); synthetic_plaintext runs a round loop.
+"""Seller FL client lifecycle: one round loop for synthetic_plaintext (D0025) and protected (D0026).
 
-synthetic_plaintext starts only with a coordinator URL, a seller token and a synthetic
-input attestation (D0025). install_only (a seller outside every cohort, such as a new
+Both modes start only with a coordinator URL, a seller token and a synthetic input
+attestation (D0025). For protected rounds the attestation is a temporary limit: protected
+FL on real data is the last G4 step and stays off until the checks before it are done
+(C card, G4 completion order). install_only (a seller outside every cohort, such as a new
 seller) needs no attestation: it only installs released models and never submits. The loop polls the coordinator: it installs a newer release
 first, then joins an open round of this seller's cohort after checking that the pinned
 snapshot is the attested synthetic input. A failed check submits nothing. Every B call
@@ -69,12 +71,11 @@ class FLClient:
     async def start(self) -> None:
         if not self.config.enabled:
             return
-        if self.config.mode == "protected":
-            raise FeatureNotImplemented("C: protected aggregation is not implemented (g4)")
         cfg = self.config
         if not (cfg.coordinator_url and cfg.token and (cfg.install_only or cfg.synthetic_attestation)):
-            # OQ17/D0025: plaintext rounds run only on attested synthetic input.
-            raise FeatureNotImplemented("C: synthetic_plaintext needs a coordinator, a token and an attestation")
+            # OQ17/D0025: rounds run only on attested synthetic input. Protected rounds on real
+            # data wait for the rest of G4, so the same attestation is required there for now.
+            raise FeatureNotImplemented("C: FL needs a coordinator, a token and a synthetic input attestation")
         if not cfg.install_only:
             self._attestation = attestation.load_attestation(cfg.synthetic_attestation)
             if self._attestation.seller_id != self.runtime.seller_id:
@@ -121,10 +122,17 @@ class FLClient:
         self.joined.add(round_id)  # one submission per round, never a second
         submitting = []
         try:
-            ack = rounds.participate(self.runtime, self.jobs, transport, variant, config=config,
-                                     check_input=self._check_input, before_submit=lambda: submitting.append(True))
+            if self.config.mode == "protected":
+                submitting.append(True)  # its key goes out before training: never join the same round twice
+                ack = rounds.participate_protected(self.runtime, self.jobs, transport, variant, config=config,
+                                                   check_input=self._check_input,
+                                                   poll_seconds=self.config.poll_seconds)
+            else:
+                ack = rounds.participate(self.runtime, self.jobs, transport, variant, config=config,
+                                         check_input=self._check_input, before_submit=lambda: submitting.append(True))
         except attestation.SyntheticInputRefused:
             self.last_outcome = "refused:not_attested_synthetic_input"
+            _log.warning("FL client declined round: input differs from its attestation")  # no IDs, no digest
             return
         except TRANSIENT:
             if not submitting:  # nothing reached the coordinator: try this round again on the next poll

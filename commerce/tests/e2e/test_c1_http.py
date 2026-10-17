@@ -7,7 +7,6 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from commerce.packages.contracts.errors import FeatureNotImplemented
 from commerce.services.fl_coordinator import auth
 from commerce.services.fl_coordinator.main import CoordinatorSettings, create_app
 from commerce.services.fl_coordinator.round_core import ModelRegistry, check_contract
@@ -187,8 +186,8 @@ class Configuration(unittest.TestCase):
                 CoordinatorSettings(root / "registry", root, root / "rounds")
             with self.assertRaises(ValueError):
                 CoordinatorSettings(root / "registry", root / "auth.json", root / "rounds", mode="plaintext")
-            with self.assertRaises(FeatureNotImplemented):
-                create_app(CoordinatorSettings(root / "registry", root / "auth.json", root / "rounds"))
+            protected = create_app(CoordinatorSettings(root / "registry", root / "auth.json", root / "rounds"))
+            self.assertEqual(protected.state.coordinator.mode, "protected")  # the default; g4 routes it
 
     def test_model_variant_must_match_the_registry(self):
         with tempfile.TemporaryDirectory() as name:

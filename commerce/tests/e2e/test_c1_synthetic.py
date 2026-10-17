@@ -112,8 +112,12 @@ class AttestedLoop(_LoopCase):
         clients[1].runtime.event_ids.append("live-order-1")  # e.g. an order from the seller screen
         config = self.coordinator.open_round(SELLERS, RoundSettings(local_steps=1, batch_size=8, n_neg=8,
                                                                     deadline_seconds=60))
-        for client in clients:
-            client.tick()
+        with self.assertLogs("commerce.packages.fl_client.lifecycle", "WARNING") as logged:
+            for client in clients:
+                client.tick()
+        # the seller's own log says why it sat out, so a demo can tell a refusal from a timeout
+        self.assertEqual(logged.output, ["WARNING:commerce.packages.fl_client.lifecycle:"
+                                         "FL client declined round: input differs from its attestation"])
         self.assertEqual(clients[1].last_outcome, "refused:not_attested_synthetic_input")
         self.assertNotIn("train_round", clients[1].runtime.calls)  # nothing trained, nothing sent
         self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "open")  # waits, then discards
@@ -233,11 +237,12 @@ class StartRules(_LoopCase):
         asyncio.run(client.start())
         asyncio.run(client.stop())
 
-    def test_plaintext_needs_coordinator_token_and_attestation(self):
+    def test_both_modes_need_coordinator_token_and_attestation(self):
+        # protected too: real-data protected rounds are the last G4 step (D0025 attestation until then)
         for config in (FLClientConfig(enabled=True, mode="synthetic_plaintext"),
                        FLClientConfig(enabled=True, mode="synthetic_plaintext", coordinator_url="http://x", token="t"),
-                       FLClientConfig(enabled=True, mode="protected", coordinator_url="http://x", token="t",
-                                      synthetic_attestation=Path("a.json"))):
+                       FLClientConfig(enabled=True, mode="protected"),
+                       FLClientConfig(enabled=True, mode="protected", coordinator_url="http://x", token="t")):
             with self.assertRaises(FeatureNotImplemented):
                 self.run_start(config)
 

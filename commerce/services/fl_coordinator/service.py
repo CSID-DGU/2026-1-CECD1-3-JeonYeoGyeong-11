@@ -5,6 +5,11 @@ operator action: commerce.deploy.fl_demo opens a fixed number (D0025); there is 
 scheduler in the first scope. The cohort is
 fixed when the round opens and never changes during it (D0017).
 
+FL_MODE picks the round: synthetic_plaintext runs SyntheticRound (npz deltas, D0025);
+protected runs ProtectedRound (pairwise masking, D0026): keys, then one peers message,
+then masked vectors that are summed only when the whole cohort has sent one. A
+coordinator never accepts the other mode's messages.
+
 Restart rule (interfaces.md §6): a round that was open when the coordinator stopped
 is recorded as discarded on the next start, and its round_id is never reused. The
 ledger in ROUND_STATE_DIR holds round metadata only: no delta, no metric, no secret.
@@ -21,13 +26,20 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from commerce.packages.contracts import ids
-from commerce.packages.contracts.errors import ContractError, FeatureNotImplemented
+from commerce.packages.contracts.errors import ContractError
 from commerce.packages.contracts.types import Payload
+from commerce.packages.fl_client.secure_mask import clip_for
+from commerce.services.fl_coordinator.protected_round import ProtectedRound
 from commerce.services.fl_coordinator.round_core import (
-    SAFE_ID, ModelRegistry, SyntheticRound, atomic_write, check_contract,
+    SAFE_ID, ModelRegistry, SyntheticRound, atomic_write, check_contract, tensors_digest,
 )
 
 MODES = ("protected", "synthetic_plaintext")
+_RUNNING = ("open", "keys", "masked")  # SyntheticRound is open; ProtectedRound collects keys, then masks
+
+
+def _running(rnd) -> bool:
+    return rnd is not None and rnd.state in _RUNNING
 
 
 def _locked(method):
@@ -81,6 +93,22 @@ class RoundLedger:
         if entry.get("seed") is not None:
             self.seed = entry["seed"]
 
+    def summed(self, base_tensors_sha256: str) -> bool:
+        """Whether a protected round of this run already published a sum on a base with these weights."""
+        for path in self._root.glob("*.json"):
+            entry = json.loads(path.read_bytes())
+            if entry["state"] == "aggregated" and entry.get("base_tensors_sha256") == base_tensors_sha256:
+                return True
+        return False
+
+    def recover(self, round_id: str, result_model_version: str) -> None:
+        """A round taken for discarded at restart whose release had already gone out: aggregated."""
+        entry = self.get(round_id)
+        if entry is not None and entry["state"] == "discarded" and entry.get("reason") == "coordinator_restart":
+            entry = dict(entry, state="aggregated", result_model_version=result_model_version)
+            del entry["reason"]
+            self._write(entry)
+
     def _write(self, entry: Payload) -> None:
         atomic_write(self._root / (entry["round_id"] + ".json"), ids.canonical_json(entry))
 
@@ -90,13 +118,16 @@ class Coordinator:
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         if mode not in MODES:
             raise ValueError("Unknown FL mode")
-        if mode == "protected":
-            # g4 replaces this. Never fall back to plaintext (architecture.md §3).
-            raise FeatureNotImplemented("C: protected aggregation is not implemented")
         self.registry, self.ledger, self.mode, self._now = registry, ledger, mode, now
-        self._round: SyntheticRound | None = None
+        self._round: SyntheticRound | ProtectedRound | None = None
         self._declared: dict[str, Payload] = {}
         self._lock = threading.RLock()
+        # A stop between publishing a release and writing "aggregated" left the round open, and the
+        # ledger took it for discarded. The release is out, so that round's sum counts (D0026).
+        for version in registry.versions():
+            provenance = registry.provenance(version)
+            if provenance.get("source") == "fl_round" and SAFE_ID.fullmatch(str(provenance.get("round_id", ""))):
+                ledger.recover(provenance["round_id"], version)
 
     # --- operator side ---------------------------------------------------------
 
@@ -104,7 +135,7 @@ class Coordinator:
     def open_round(self, cohort: Sequence[str], settings: RoundSettings = RoundSettings(), *,
                    round_id: str | None = None) -> Payload:
         self._sync()
-        if self._round is not None and self._round.state == "open":
+        if _running(self._round):
             raise ContractError("ILLEGAL_STATE_TRANSITION")
         latest = self.registry.latest()
         if latest is None:
@@ -118,6 +149,16 @@ class Coordinator:
             # B picks validation customers from the seed (model.md §6): a new seed needs a new run,
             # a new ROUND_STATE_DIR and a new REGISTRY_DIR started from a base the old run never trained.
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/seed")
+        base_tensors = None
+        if self.mode == "protected":
+            base_tensors = tensors_digest(self.registry.tensors(latest["model_version"]))
+        if base_tensors is not None and self.ledger.summed(base_tensors):
+            # D0026: one protected sum per base. Two sums on the same base whose cohorts differ by
+            # one seller give that seller's delta by difference. Matched by the weights themselves,
+            # not by name or file bytes, so the same base imported again under another version or
+            # tensor order counts; a discarded round
+            # published nothing, so its base stays open.
+            raise ContractError("ILLEGAL_STATE_TRANSITION", "/model_version")
         manifest = self.registry.manifest(latest["model_version"])
         deadline = self._now() + timedelta(seconds=settings.deadline_seconds)
         config = {
@@ -129,10 +170,16 @@ class Coordinator:
             "n_neg": settings.n_neg, "batch_size": settings.batch_size,
             "learning_rate": settings.learning_rate, "seed": settings.seed,
         }
-        self._round = SyntheticRound(self.registry, config, cohort, now=self._now)
+        if self.mode == "protected":
+            # D0026: the clip follows the training settings and travels in the peers message.
+            self._round = ProtectedRound(self.registry, config, cohort,
+                                         clip_for(settings.local_steps, settings.learning_rate), now=self._now)
+        else:
+            self._round = SyntheticRound(self.registry, config, cohort, now=self._now)
         self._declared = {}
+        base = {"base_tensors_sha256": base_tensors} if self.mode == "protected" else {}
         self.ledger.record(round_id, state="open", model_version=config["model_version"],
-                           deadline=config["deadline"], cohort_size=len(cohort), seed=settings.seed)
+                           deadline=config["deadline"], cohort_size=len(cohort), seed=settings.seed, **base)
         return dict(config)
 
     @_locked
@@ -148,28 +195,63 @@ class Coordinator:
     def current_config(self, seller_id: str) -> Payload | None:
         """The open round's config for a cohort member, else None (no active round for this seller)."""
         self._sync()
-        if self._round is None or self._round.state != "open" or seller_id not in self._round.cohort:
+        if not _running(self._round) or seller_id not in self._round.cohort:
             return None
         return dict(self._round.config)
 
     @_locked
+    def register_key(self, seller_id: str, round_id: str, message: Payload) -> Payload | None:
+        """Protected rounds: a member's protected_key.v1. Returns protected_peers.v1 once every key is in."""
+        rnd = self._protected(round_id)
+        try:
+            return rnd.register_key(seller_id, message)
+        finally:
+            self._sync()
+
+    @_locked
+    def peers(self, seller_id: str, round_id: str) -> Payload | None:
+        """Protected rounds: the one peers message for a cohort member, or None while keys are missing."""
+        rnd = self._protected(round_id)
+        if seller_id not in rnd.cohort:
+            raise ContractError("FORBIDDEN")
+        try:
+            peers = rnd.peers()
+        finally:
+            self._sync()
+        if rnd.state == "discarded":
+            raise ContractError("ROUND_DISCARDED")
+        return peers
+
+    @_locked
     def declare(self, seller_id: str, round_id: str, submission: Payload) -> None:
-        """First step of a submission: the round_submission envelope, checked before the npz arrives."""
+        """First step of a submission: the envelope, checked before the bytes arrive.
+
+        synthetic_plaintext takes round_submission.v1 (npz); protected takes protected_submission.v1
+        (masked vector). A message for the other mode is refused before anything else is read.
+        """
         rnd = self._find(round_id)
         if seller_id not in rnd.cohort:
             raise ContractError("FORBIDDEN")
+        if not isinstance(submission, dict) or submission.get("transport_mode") != self.mode:
+            raise ContractError("FORBIDDEN", "/transport_mode")
+        if self.mode == "protected":
+            check_contract("protected_submission.v1", submission)
+            if submission["seller_id"] != seller_id:
+                raise ContractError("FORBIDDEN", "/seller_id")
+            if submission["round_id"] != round_id:
+                raise ContractError("NOT_FOUND", "/round_id")
+            self._declared[seller_id] = dict(submission)
+            return
         check_contract("round_submission.v1", submission)
         if submission["delta_manifest"]["seller_id"] != seller_id:
             raise ContractError("FORBIDDEN", "/delta_manifest/seller_id")
         if submission["delta_manifest"]["round_id"] != round_id:
             raise ContractError("NOT_FOUND", "/delta_manifest/round_id")
-        if submission["transport_mode"] != self.mode:
-            raise ContractError("FORBIDDEN", "/transport_mode")
         self._declared[seller_id] = dict(submission)
 
     @_locked
     def upload(self, seller_id: str, round_id: str, payload: bytes) -> Payload:
-        """Second step: the npz bytes for the declared envelope. Returns round_submit_ack.v1."""
+        """Second step: the bytes for the declared envelope. Returns round_submit_ack.v1."""
         rnd = self._find(round_id)
         submission = self._declared.get(seller_id)
         if submission is None:
@@ -189,7 +271,12 @@ class Coordinator:
 
     # --- internals -------------------------------------------------------------
 
-    def _find(self, round_id: str) -> SyntheticRound:
+    def _protected(self, round_id: str) -> ProtectedRound:
+        if self.mode != "protected":
+            raise ContractError("FORBIDDEN", "/transport_mode")  # no key exchange in plaintext rounds
+        return self._find(round_id)
+
+    def _find(self, round_id: str) -> SyntheticRound | ProtectedRound:
         self._sync()
         if self._round is not None and self._round.round_id == round_id:
             return self._round
@@ -204,7 +291,7 @@ class Coordinator:
         if rnd is None:
             return
         rnd.expire()
-        if rnd.state == "open":
+        if _running(rnd):
             return
         entry = self.ledger.get(rnd.round_id)
         if entry is not None and entry["state"] == "open":

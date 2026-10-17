@@ -87,7 +87,8 @@ def _check_fl_enablers(fail, root: pathlib.Path = REPO_ROOT) -> int:
 
     synthetic_plaintext는 확인 파일(synthetic_attestation)이 있어야만 학습·제출한다. 그래서 그
     인자를 넘기는 곳이 FL을 실제로 켜는 곳이다. 설치 전용(install_only)은 제출하지 않지만
-    coordinator에 접속하므로 같은 규칙으로 묶는다. 거기서는 mode가 상수 "synthetic_plaintext"여야 한다.
+    coordinator에 접속하므로 같은 규칙으로 묶는다. 거기서는 mode가 상수 "synthetic_plaintext"이거나
+    "protected"(D0026 보호 시연, 판매자 5곳)여야 한다. 두 모드 모두 확인 파일이 있어야 학습한다.
     판매자 앱의 환경변수 경로(FL_ENABLED)는 확인 파일을 넘기지 않으므로 켜도 시작이 거부된다.
     """
     checked = 0
@@ -113,9 +114,9 @@ def _check_fl_enablers(fail, root: pathlib.Path = REPO_ROOT) -> int:
             mode = keywords.get("mode")
             if path != fl_demo:
                 fail(where, "FL을 켜는 FLClientConfig는 commerce/deploy/fl_demo.py에만 둔다(D0025)")
-            elif not (isinstance(mode, ast.Constant) and mode.value == "synthetic_plaintext"
+            elif not (isinstance(mode, ast.Constant) and mode.value in ("synthetic_plaintext", "protected")
                       and ("synthetic_attestation" in keywords or "install_only" in keywords)):
-                fail(where, "fl_demo.py의 FLClientConfig는 mode=\"synthetic_plaintext\"와 "
+                fail(where, "fl_demo.py의 FLClientConfig는 상수 mode(\"synthetic_plaintext\" 또는 \"protected\")와 "
                             "synthetic_attestation(또는 설치 전용 install_only)을 함께 쓴다")
     return checked
 

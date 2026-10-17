@@ -8,8 +8,8 @@ because without dropout recovery it would be meaningless, and it is never publis
 because a subset sum must not leak (G4). Past the deadline the round is discarded and the
 last model stays. Only the mean delta and the metric sums leave this object.
 
-HTTP-free like SyntheticRound; the service path keeps FL_MODE=protected fail-closed until
-this round is wired in (architecture.md §3).
+HTTP-free like SyntheticRound; service.Coordinator runs it when FL_MODE=protected and the
+HTTP routes are in main.py (architecture.md §3).
 """
 from __future__ import annotations
 

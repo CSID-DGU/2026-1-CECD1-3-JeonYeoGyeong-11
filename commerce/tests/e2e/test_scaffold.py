@@ -28,6 +28,8 @@ from commerce.services.fl_coordinator.main import CoordinatorSettings, app as co
 from commerce.services.fl_coordinator.main import create_app as create_coordinator_app
 from commerce.services.merchant_api.context import MerchantSettings, build_context
 from commerce.services.merchant_api.main import create_app
+from commerce.services.fl_coordinator.round_core import ModelRegistry
+from commerce.tests.e2e import dummy_round as dummy
 
 
 def stub_context(settings):
@@ -173,8 +175,8 @@ class LauncherPlan(unittest.TestCase):
 
 class NotYetImplemented(_TempSeller):
     def test_enabled_fl_fails_closed_in_both_modes(self):
-        # Without an attestation (the env path never has one) synthetic_plaintext stays refused (D0025);
-        # g4 retires protected.
+        # Without an attestation (the env path never has one) neither mode starts (D0025). Protected
+        # rounds on real data are the last G4 step, so the env path stays refused for both.
         for mode in ("protected", "synthetic_plaintext"):
             settings = MerchantSettings(seller_id=self.settings.seller_id, feature_db_path=self.settings.feature_db_path,
                                         model_dir=self.settings.model_dir, fl=FLClientConfig(enabled=True, mode=mode))
@@ -182,13 +184,19 @@ class NotYetImplemented(_TempSeller):
                 with TestClient(create_app(settings, context_factory=stub_context)):
                     self.fail("Enabled FL should not start before its implementation")
 
-    def test_protected_coordinator_fails_closed(self):
-        # g4 retires this. The synthetic routes are checked by gate c1 (test_c1_http.py).
+    def test_protected_coordinator_takes_no_plaintext(self):
+        # D0026 routes are checked by gate g4 (test_g4_http.py); here only: no npz path in protected mode.
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             settings = CoordinatorSettings(root / "registry", root / "auth.json", root / "rounds", mode="protected")
-            with self.assertRaises(FeatureNotImplemented):
-                create_coordinator_app(settings)
+            manifest = dummy.dummy_manifest()
+            ModelRegistry(settings.registry_dir).register("model-0", manifest, dummy.base_tensors(manifest))
+            coordinator = create_coordinator_app(settings).state.coordinator
+            cohort = ["seller-%d" % n for n in range(5)]
+            config = coordinator.open_round(cohort)
+            with self.assertRaises(ContractError) as caught:
+                coordinator.declare("seller-0", config["round_id"], {"transport_mode": "synthetic_plaintext"})
+            self.assertEqual(caught.exception.code, "FORBIDDEN")
 
     def test_unconfigured_coordinator_accepts_no_submissions(self):
         # The launcher starts the coordinator without REGISTRY_DIR/AUTH_FILE/ROUND_STATE_DIR.

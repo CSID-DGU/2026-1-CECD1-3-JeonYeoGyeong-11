@@ -283,5 +283,19 @@ class FlEnablers(unittest.TestCase):
                                                   "commerce/services/x/test_app.py": self.ON})
         self.assertEqual((checked, failures), (1, []))
 
+    def test_fl_demo_takes_either_constant_mode_and_always_the_attestation(self):
+        # D0025 as amended for D0026: protected too, still with the attestation; nothing else.
+        cases = {
+            'FLClientConfig(enabled=True, mode="protected", synthetic_attestation=path)\n': [],
+            'FLClientConfig(enabled=True, mode="protected", install_only=True)\n': [],
+            'FLClientConfig(enabled=True, mode="protected")\n': ["commerce/deploy/fl_demo.py:1"],
+            'FLClientConfig(enabled=True, mode=name, synthetic_attestation=path)\n': ["commerce/deploy/fl_demo.py:1"],
+            'FLClientConfig(enabled=True, mode="plaintext", synthetic_attestation=path)\n':
+                ["commerce/deploy/fl_demo.py:1"],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self._check("work", {"commerce/deploy/fl_demo.py": text}), (1, expected))
+
 if __name__ == "__main__":
     unittest.main()
