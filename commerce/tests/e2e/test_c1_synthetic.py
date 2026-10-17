@@ -1,13 +1,16 @@
 """c1: the synthetic_plaintext client loop and its attested-input check (D0025, OQ17)."""
 import asyncio
+import contextlib
+import dataclasses
 import tempfile
 import unittest
 from pathlib import Path
 
+import httpx
 from fastapi.testclient import TestClient
 
 from commerce.packages.contracts import ids
-from commerce.packages.contracts.errors import FeatureNotImplemented
+from commerce.packages.contracts.errors import FeatureNotImplemented, JobBusyError
 from commerce.packages.fl_client.attestation import load_attestation, write_attestation
 from commerce.packages.fl_client.lifecycle import FLClient, FLClientConfig
 from commerce.packages.fl_client.transport import CoordinatorTransport
@@ -109,8 +112,12 @@ class AttestedLoop(_LoopCase):
         clients[1].runtime.event_ids.append("live-order-1")  # e.g. an order from the seller screen
         config = self.coordinator.open_round(SELLERS, RoundSettings(local_steps=1, batch_size=8, n_neg=8,
                                                                     deadline_seconds=60))
-        for client in clients:
-            client.tick()
+        with self.assertLogs("commerce.packages.fl_client.lifecycle", "WARNING") as logged:
+            for client in clients:
+                client.tick()
+        # the seller's own log says why it sat out, so a demo can tell a refusal from a timeout
+        self.assertEqual(logged.output, ["WARNING:commerce.packages.fl_client.lifecycle:"
+                                         "FL client declined round: input differs from its attestation"])
         self.assertEqual(clients[1].last_outcome, "refused:not_attested_synthetic_input")
         self.assertNotIn("train_round", clients[1].runtime.calls)  # nothing trained, nothing sent
         self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "open")  # waits, then discards
@@ -125,6 +132,102 @@ class AttestedLoop(_LoopCase):
         plain.runtime.snapshot_digest = None  # a runtime that cannot report its snapshot
         plain.tick()
         self.assertEqual(plain.last_outcome, "refused:not_attested_synthetic_input")
+
+
+class LoopFailures(_LoopCase):
+    """A failure before the upload retries the round on the next poll; one after it never sends twice."""
+
+    def open(self):
+        return self.coordinator.open_round(SELLERS, RoundSettings(local_steps=1, batch_size=8, n_neg=8))
+
+    def test_a_failure_before_the_upload_joins_the_same_round_on_the_next_poll(self):
+        clients = [self.client(s) for s in SELLERS]
+        busy = clients[0]
+        train = busy.runtime.train_round
+        failures = [JobBusyError("busy")]
+
+        def train_once_busy(*args, **kwargs):
+            if failures:
+                raise failures.pop()
+            return train(*args, **kwargs)
+        busy.runtime.train_round = train_once_busy
+        config = self.open()
+        with self.assertRaises(JobBusyError):
+            busy.tick()
+        self.assertNotIn(config["round_id"], busy.joined)
+        for client in clients:
+            client.tick()
+        self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "aggregated")
+
+    def test_a_failure_that_would_repeat_is_not_retried(self):
+        client = self.client("seller-a")
+
+        def train_fails(*args, **kwargs):
+            client.runtime.calls.append("train_round")
+            raise ValueError("from B")
+        client.runtime.train_round = train_fails
+        config = self.open()
+        with self.assertRaises(ValueError):
+            client.tick()
+        self.assertIn(config["round_id"], client.joined)
+        client.tick()
+        self.assertEqual(client.runtime.calls.count("train_round"), 1)
+
+    def test_a_failure_after_the_upload_started_is_not_sent_again(self):
+        client = self.client("seller-a")
+        submit = client._transport.submit
+
+        def submit_then_lose_the_reply(*args, **kwargs):
+            submit(*args, **kwargs)
+            raise httpx.ReadTimeout("reply lost")
+        client._transport.submit = submit_then_lose_the_reply
+        config = self.open()
+        with self.assertRaises(httpx.ReadTimeout):
+            client.tick()
+        self.assertIn(config["round_id"], client.joined)
+        client.tick()
+        self.assertEqual(client.runtime.calls.count("train_round"), 1)
+
+    def test_the_loop_keeps_polling_after_an_unexpected_error(self):
+        client = self.client("seller-a")
+        client.config = dataclasses.replace(client.config, poll_seconds=0.01)
+        calls = []
+
+        def broken_tick():
+            calls.append(1)
+            raise ValueError("from B")
+        client.tick = broken_tick
+
+        async def run():
+            task = asyncio.create_task(client._loop())
+            while len(calls) < 3:
+                await asyncio.sleep(0.01)
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        with self.assertLogs("commerce.packages.fl_client.lifecycle", "WARNING") as logs:
+            asyncio.run(asyncio.wait_for(run(), 10))
+        self.assertEqual(client.last_outcome, "error:ValueError")
+        self.assertIn("ValueError", logs.output[0])
+        self.assertNotIn("from B", "".join(logs.output))  # the type only, never the message
+
+    def test_stop_closes_the_http_client_even_if_the_task_fails(self):
+        client = self.client("seller-a")
+        closed = []
+        client._http = type("Http", (), {"close": lambda self: closed.append(1)})()
+
+        async def run():
+            async def fails_on_cancel():
+                try:
+                    await asyncio.sleep(60)
+                except asyncio.CancelledError:
+                    raise RuntimeError("cleanup failed")
+            client._task = asyncio.create_task(fails_on_cancel())
+            await asyncio.sleep(0)
+            await client.stop()
+        with self.assertRaises(RuntimeError):
+            asyncio.run(run())
+        self.assertEqual((closed, client._http, client._task), ([1], None, None))
 
 
 class StartRules(_LoopCase):

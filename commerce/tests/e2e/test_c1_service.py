@@ -97,7 +97,10 @@ class RoundOutcome(_CoordinatorCase):
         coordinator = self.coordinator()
         config = coordinator.open_round(SELLERS, RoundSettings(deadline_seconds=60))
         self.submit(coordinator, "seller-a", config)
+        self.assertEqual(coordinator.round_state(config["round_id"]), "open")
         self.clock.now += timedelta(seconds=61)
+        self.assertEqual(coordinator.round_state(config["round_id"]), "discarded")  # no seller call needed
+        self.assertIsNone(coordinator.round_state("round-unknown"))
         self.assertIsNone(coordinator.current_config("seller-b"))
         self.assertEqual(coordinator.ledger.get(config["round_id"])["state"], "discarded")
         self.assertEqual(coordinator.result("seller-a", config["round_id"])["disposition"], "round_discarded")

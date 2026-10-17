@@ -96,7 +96,9 @@ def main(argv=None) -> int:
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
             processes.append(process)
-            deadline = time.monotonic() + 20
+            # A merchant with the real model (torch, encoder) and a first outbox delivery took 36 s
+            # on 2026-10-13 (six stores); later starts take 11-20 s.
+            deadline = time.monotonic() + 60
             while True:
                 if process.poll() is not None:
                     raise RuntimeError(f"{role} startup failed")

@@ -1,11 +1,11 @@
 # B 작업 카드 — 데이터·NLP·추천
-담당 계정: 2-mean ([작업 규칙](../working-agreement.md) §1) · 실행 기준 [D0017~D0021](../../design/decisions.md) · 약어는 [팀 시작 안내](../start.md) §5
+GitLab 사용자명: 2-mean (GitHub: 2-mean) ([작업 규칙](../working-agreement.md) §1) · 실행 기준 [D0017~D0021](../../design/decisions.md) · 약어는 [팀 시작 안내](../start.md) §5
 
 ## 목표와 소유
 두 과거 데이터와 live 구매를 로컬 추천에 연결하고 신규 판매자/신상품을 점수화한다.
-소유: commerce/packages/data_adapters/, commerce/packages/recommender/, commerce/evaluation/ (metrics/ 제외). 평가 지표와 모델이 아닌 기준선은 A가 구현하고, B는 평가 정의와 실행기를 맡는다.
-첫 읽기는 [팀 시작 안내](../start.md) §0에 따라 `docs/` 전체다. 아래는 기능별로 다시 볼 곳이다: 입력은 [데이터](../../design/data.md), NLP·학습·개인화는 [모델 경계](../../design/model.md), 연결은 [인터페이스 계약](../../design/interfaces.md) §2~5, 학습/평가 데이터 분할과 측정은 [평가](../../design/evaluation.md).
-지속 작업: [Git 협업](../git-workflow.md)에 따라 작업별 브랜치와 Draft PR을 사용한다. 시작 때 A의 입력 이벤트와 C의 모델 제출/설치 계약 변경을 확인한다.
+소유: commerce/packages/data_adapters/, commerce/packages/recommender/, commerce/evaluation/ (metrics/ 제외), commerce/models/releases/. 평가 지표와 모델이 아닌 기준선은 A가 구현하고, B는 평가 정의와 실행기를 맡는다.
+첫 읽기는 [팀 시작 안내](../start.md) §0에 따라 AGENTS.md, 이 카드, 이번 변경이 닿는 문서다. 아래는 기능별로 볼 곳이다: 입력은 [데이터](../../design/data.md), NLP·학습·개인화는 [모델 경계](../../design/model.md), 연결은 [인터페이스 계약](../../design/interfaces.md) §2~5, 학습/평가 데이터 분할과 측정은 [평가](../../design/evaluation.md).
+지속 작업: [Git 협업](../git-workflow.md)에 따라 작업별 브랜치와 Draft MR을 사용한다. 시작 때 A의 입력 이벤트와 C의 모델 제출/설치 계약 변경을 확인한다.
 
 별도 학습/서비스 인계는 [독립 모델 실험](../../design/model-lab.md)과 D0018을 따른다. 화면 없이 같은 모델 core로 학습·평가·checkpoint 재개·export를 제공한다. 시간 관계는 개별 간격의 MLP 뒤 pooling을 유지하고 이웃/시간쌍 예산을 feature fixture와 관계 특징의 첫 소형 실행에서 확정한다(E-G0는 텍스트만 쓴다).
 
@@ -20,7 +20,7 @@
 4. frozen wrapper·배치 벡터화·artifact hash·z cache를 구현한다. 임의 신규 special token은 추가하지 않는다.
 5. E-G0 텍스트만 기준선과 시간/메모리/절단률을 먼저 측정한다.
 
-첫 산출물: b1, NLP 선택 기록, b2의 freeze/해시 부분, 로컬 기준선. NLP 선택 기록은 `docs/design/` 아래 새 문서(B 소유)에 두고, [모델 경계](../../design/model.md)에 반영할 결론만 따로 PR로 올린다. model.md는 CODEOWNERS 경로다.
+첫 산출물: b1, NLP 선택 기록, b2의 freeze/해시 부분, 로컬 기준선. NLP 선택 기록은 `docs/design/` 아래 새 문서(B 소유)에 두고, [모델 경계](../../design/model.md)에 반영할 결론만 따로 MR로 올린다. model.md는 다른 역할이 쓰는 계약이라 바꾸면 영향받는 역할을 MR에 @로 알린다([Git 협업](../git-workflow.md) '누가 검토하나').
 인코더는 MiniLM-L12·64토큰·384차원으로 정했다([NLP 인코더 선정](../../design/nlp-encoder.md)). 계약 fixture의 manifest 숫자는 형태 확인용이므로 실모델 크기로 보지 않는다.
 
 ## A에게 제공

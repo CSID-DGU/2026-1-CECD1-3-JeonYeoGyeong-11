@@ -93,6 +93,14 @@ class RoundLedger:
         if entry.get("seed") is not None:
             self.seed = entry["seed"]
 
+    def summed(self, base_weights_sha256: str) -> bool:
+        """Whether a protected round of this run already published a sum on a base with these weights."""
+        for path in self._root.glob("*.json"):
+            entry = json.loads(path.read_bytes())
+            if entry["state"] == "aggregated" and entry.get("base_weights_sha256") == base_weights_sha256:
+                return True
+        return False
+
     def _write(self, entry: Payload) -> None:
         atomic_write(self._root / (entry["round_id"] + ".json"), ids.canonical_json(entry))
 
@@ -124,8 +132,15 @@ class Coordinator:
         if self.ledger.get(round_id) is not None:
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/round_id")  # never reuse a round_id
         if self.ledger.seed is not None and settings.seed != self.ledger.seed:
-            # B picks validation customers from the seed (model.md §6): a new seed needs a new run.
+            # B picks validation customers from the seed (model.md §6): a new seed needs a new run,
+            # a new ROUND_STATE_DIR and a new REGISTRY_DIR started from a base the old run never trained.
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/seed")
+        if self.mode == "protected" and self.ledger.summed(latest["weights_sha256"]):
+            # D0026: one protected sum per base. Two sums on the same base whose cohorts differ by
+            # one seller give that seller's delta by difference. Matched by weights, not by name,
+            # so the same base imported again under another version counts; a discarded round
+            # published nothing, so its base stays open.
+            raise ContractError("ILLEGAL_STATE_TRANSITION", "/model_version")
         manifest = self.registry.manifest(latest["model_version"])
         deadline = self._now() + timedelta(seconds=settings.deadline_seconds)
         config = {
@@ -144,9 +159,17 @@ class Coordinator:
         else:
             self._round = SyntheticRound(self.registry, config, cohort, now=self._now)
         self._declared = {}
+        base = {"base_weights_sha256": latest["weights_sha256"]} if self.mode == "protected" else {}
         self.ledger.record(round_id, state="open", model_version=config["model_version"],
-                           deadline=config["deadline"], cohort_size=len(cohort), seed=settings.seed)
+                           deadline=config["deadline"], cohort_size=len(cohort), seed=settings.seed, **base)
         return dict(config)
+
+    @_locked
+    def round_state(self, round_id: str) -> str | None:
+        """The ledger state of a round after applying its deadline; None for an unknown round."""
+        self._sync()
+        entry = self.ledger.get(round_id)
+        return entry["state"] if entry is not None else None
 
     # --- seller side -----------------------------------------------------------
 

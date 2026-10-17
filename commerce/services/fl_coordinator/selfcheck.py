@@ -9,7 +9,6 @@ import unittest
 
 REMAINING = (
     "contract_error body of the 401 response (waits for OQ13; today 401 has an empty body)",
-    "B's SellerRuntime.snapshot_digest, without which synthetic clients refuse every round (D0025)",
 )
 
 

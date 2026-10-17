@@ -21,12 +21,15 @@ from commerce.packages.fl_client.transport import CoordinatorTransport
 
 def participate(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport: CoordinatorTransport,
                 model_variant: ModelVariant, *, config: Payload | None = None,
-                check_input: Callable[[str], None] | None = None) -> Payload | None:
+                check_input: Callable[[str], None] | None = None,
+                before_submit: Callable[[], None] | None = None) -> Payload | None:
     """Train on the open round if this seller is in its cohort; return the ack, or None if there is none.
 
     `config` is the round already fetched by the caller (else it is fetched here).
     `check_input(local_data_ref)` runs before training and raises to stop the round for
     this seller; the same pinned snapshot is then the one trained on.
+    `before_submit()` runs right before the upload starts, so a caller knows a later failure
+    may have reached the coordinator.
     """
     if config is None:
         config = transport.current_round()
@@ -39,6 +42,8 @@ def participate(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport:
         jobs.submit(lambda: check_input(local_data_ref)).result()
     result = jobs.submit(lambda: runtime.train_round(local_data_ref, config, model_variant=model_variant)).result()
     submission, payload = build_submission(runtime.seller_id, manifest, config, result)
+    if before_submit is not None:
+        before_submit()
     return transport.submit(config["round_id"], submission, payload)
 
 

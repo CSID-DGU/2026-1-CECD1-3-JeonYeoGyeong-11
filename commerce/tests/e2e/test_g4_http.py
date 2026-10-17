@@ -4,8 +4,8 @@ Five generated-tensor sellers (dummy_round) run the client's protected path agai
 in-process coordinator with FL_MODE=protected: key, training, peers, masked submission.
 The new base is the plain mean within the quantization bound and a seller outside the
 cohort installs it. Failure cases: a member that never sends a key, a member that does
-not complete, plaintext on a protected coordinator, keys on a plaintext one, and a key
-from outside the cohort. Nothing per seller is left in the round ledger. Generated
+not complete, plaintext on a protected coordinator, keys on a plaintext one, a key
+from outside the cohort, and a second protected sum on a base that already gave one. Nothing per seller is left in the round ledger. Generated
 values only; real-data protected rounds stay off (the client needs a synthetic attestation).
 """
 import json
@@ -108,7 +108,7 @@ class ProtectedRoundOverHttp(_ProtectedCase):
         self.run_cohort(config, sellers)
         entry = self.coordinator.ledger.get(config["round_id"])
         self.assertLessEqual(set(entry), {"round_id", "state", "model_version", "deadline", "cohort_size", "seed",
-                                          "result_model_version", "reason"})
+                                          "result_model_version", "reason", "base_weights_sha256"})
         stored = b"".join(path.read_bytes() for path in self.root.rglob("*") if path.is_file()
                           and path.suffix == ".json" and "auth" not in path.name)
         for seller in COHORT:
@@ -142,6 +142,28 @@ class ProtectedFailures(_ProtectedCase):
         self.coordinator.current_config(COHORT[0])  # lets the coordinator notice the deadline
         self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "discarded")
         self.assertEqual(self.coordinator.registry.latest()["model_version"], "model-0")
+
+    def test_a_base_gives_one_protected_sum_and_a_discarded_round_leaves_it_open(self):
+        sellers = [self.seller(s) for s in COHORT]
+        config = self.open(deadline_seconds=1)
+        self.run_cohort(config, sellers[:4])  # the fifth never comes: discarded, nothing published
+        deadline = time.monotonic() + 10
+        while self.coordinator.ledger.get(config["round_id"])["state"] == "open" and time.monotonic() < deadline:
+            time.sleep(0.2)
+            self.coordinator.current_config(COHORT[0])
+        self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "discarded")
+        sellers = [self.seller(s) for s in COHORT]
+        config = self.open()  # same base again: allowed, the first round published no sum
+        self.run_cohort(config, sellers)
+        self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "aggregated")
+        # The base that gave a sum, imported again under another name, gets no second protected round.
+        registry = self.coordinator.registry
+        registry.register("model-0-again", self.manifest, registry.tensors("model-0"))
+        self.assertEqual(registry.latest()["model_version"], "model-0-again")
+        with self.assertRaises(ContractError) as caught:
+            self.open()
+        self.assertEqual((caught.exception.code, caught.exception.field_path),
+                         ("ILLEGAL_STATE_TRANSITION", "/model_version"))
 
     def test_a_member_that_did_not_complete_submits_nothing_and_the_round_is_discarded(self):
         sellers = [self.seller(s, completed=(s != COHORT[2])) for s in COHORT]

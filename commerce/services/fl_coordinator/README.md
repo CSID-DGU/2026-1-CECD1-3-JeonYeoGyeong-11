@@ -9,10 +9,10 @@
 - `aggregate_uniform(deltas)`: B의 실험실 실행기가 직접 부르는 같은 규칙이다. 입력은 고정 cohort 순서의 delta 목록이며 미완료 참여자는 `None`으로 넣는다. 반환값은 float32 균등 평균이고, 하나라도 `None`이거나 목록이 비면 `None`(라운드 폐기)이다. 결과는 비보호 FL 시뮬레이션이다(D0020).
 - `npz_payload.py`: npz 길이·항목·shape·dtype·유한값 검증.
 - `protected_round.py`: `ProtectedRound`, D0026의 보호 라운드(HTTP와 분리). `FL_MODE=protected`의 `Coordinator`가 이것으로 라운드를 열며, clip은 `2 × local_steps × learning_rate`(`secure_mask.clip_for`)다. 검사는 `gate g4`.
-  - 고정 cohort(5명 이상)의 `protected_key.v1`을 모아 `protected_peers.v1`을 한 번 공개한다. 같은 키 재전송은 멱등, 다른 키·다른 판매자와 같은 키는 `DUPLICATE_ROUND_SUBMIT`이다.
+  - 고정 cohort(5명 이상)의 `protected_key.v1`을 모아 `protected_peers.v1`을 한 번 공개한다. 같은 키 재전송은 멱등, 다른 키·다른 판매자와 같은 키는 `DUPLICATE_ROUND_SUBMIT`이다. peers를 공개한 뒤에는 합을 낸 뒤라도 공개한 키와 같은 키에만 같은 peers를 돌려주고, 다른 키는 `DUPLICATE_ROUND_SUBMIT`이다. 라운드는 키를 다시 모으는 상태로 돌아가지 않는다.
   - `protected_submission.v1`은 peers_hash(`MANIFEST_MISMATCH`)·round(`NOT_FOUND`)·길이와 SHA-256(`SCHEMA_INVALID`)을 확인한다. peers 공개 전 제출은 `ILLEGAL_STATE_TRANSITION`이다.
-  - 전원이 제출했을 때만 Z_2^32에서 합해 평균 delta와 지표 합계를 낸다. 일부의 합은 만들지 않는다. deadline이 지나면 폐기하고 마지막 모델을 유지한다. 합이나 폐기 뒤에는 마스크 벡터와 키를 버린다.
-  - cohort 크기와 clip이 `N × clip × 2^20 ≥ 2^31`이면 라운드를 열지 않는다(`SCHEMA_INVALID`, `/clip`).
+  - 전원이 제출했을 때만 Z_2^32에서 합해 평균 delta와 지표 합계를 낸다. 지표 평균은 그 지표를 낸 판매자가 5곳 이상일 때만 내고, 아니면 null로 두고 유효 수만 남긴다(한 곳이면 그 판매자의 값이 그대로 드러나므로). 일부의 합은 만들지 않는다. deadline이 지나면 폐기하고 마지막 모델을 유지한다. 합이나 폐기 뒤에는 마스크 벡터와 키를 버린다.
+  - cohort 크기와 clip이 `N × rint(clip × 2^20) > 2^31 − 1`이거나, clip이 round_config의 `2 × local_steps × learning_rate`와 다르면 라운드를 열지 않는다(`SCHEMA_INVALID`, `/clip`).
 - `ModelRegistry(root)`: variant 하나의 `REGISTRY_DIR`에 release를 둔다.
   - `<root>/<model_version>/`에 `weights.npz`·`manifest.json`·`release.json`·`provenance.json`을 쓴다.
   - 임시 디렉터리에서 이름을 바꿔 넣은 뒤 `<root>/latest`를 마지막에 바꾼다.
@@ -21,9 +21,10 @@
 - `service.Coordinator`: variant 하나의 상태다.
   - 운영자가 `open_round(cohort, RoundSettings(...))`로 라운드를 열며 cohort는 그때 고정된다. 열린 라운드는 한 번에 하나다.
   - 라운드는 운영자가 같은 프로세스 안에서 연다(`app.state.coordinator`). 합성 시연에서는 `commerce.deploy.fl_demo`가 고정 라운드 수만큼 연다(D0025). 판매자 쪽 참여는 C의 FL client가 시작하고 B는 스스로 학습하지 않는다([모델 경계](../../../docs/design/model.md) §5). 자동 스케줄러는 첫 범위 밖이다.
-  - `RoundLedger`는 `ROUND_STATE_DIR`에 라운드마다 상태·기준 모델·deadline·cohort 크기·seed·결과 모델만 쓴다. delta·지표·비밀·참여자 ID는 쓰지 않는다.
+  - `RoundLedger`는 `ROUND_STATE_DIR`에 라운드마다 상태·기준 모델(보호 라운드는 그 가중치의 SHA-256도)·deadline·cohort 크기·seed·결과 모델만 쓴다. delta·지표·비밀·참여자 ID는 쓰지 않는다.
+  - 보호 모드에서는 한 실행에서 같은 base로 합을 낸 보호 라운드가 이미 있으면 새 보호 라운드를 열지 않는다(`ILLEGAL_STATE_TRANSITION`, `/model_version`). 같은 base에서 cohort가 한 곳만 다른 두 합이 나오면 그 차이로 한 판매자의 delta가 드러나기 때문이다. base는 이름이 아니라 가중치 SHA-256으로 비교하므로 같은 가중치를 다른 이름으로 다시 들여와도 막힌다. 폐기된 라운드는 아무것도 공개하지 않았으므로 같은 base로 다시 열 수 있다.
   - 재시작하면 열려 있던 라운드를 `discarded`로 기록하고 그 round_id는 다시 쓰지 않는다.
-  - `ROUND_STATE_DIR` 하나가 한 실행이다. 첫 라운드의 `seed`를 그 뒤 모든 라운드가 쓰며, 다른 seed로 열면 `ILLEGAL_STATE_TRANSITION`(`/seed`)이다. 재시작해도 같다. B는 판매자의 검증 고객을 이 seed로 고르므로([모델 경계](../../../docs/design/model.md) §6), seed가 바뀌면 검증 고객이 학습으로 넘어간다. seed를 바꾸려면 새 `ROUND_STATE_DIR`로 새 실행을 시작한다.
+  - `ROUND_STATE_DIR` 하나가 한 실행이다. 첫 라운드의 `seed`를 그 뒤 모든 라운드가 쓰며, 다른 seed로 열면 `ILLEGAL_STATE_TRANSITION`(`/seed`)이다. 재시작해도 같다. B는 판매자의 검증 고객을 이 seed로 고르므로([모델 경계](../../../docs/design/model.md) §6), seed가 바뀌면 검증 고객이 학습으로 넘어간다. seed를 바꾸려면 새 `ROUND_STATE_DIR`와 새 `REGISTRY_DIR`로 새 실행을 시작하고, 기준 release를 `import_release`로 다시 넣는다. 원장만 새로 하고 registry를 그대로 두면 옛 seed로 학습한 모델에서 새 seed 라운드가 시작돼, 새 검증 고객이 이미 학습에 쓰인 셈이 되고 B의 검증 손실이 낙관적으로 나온다.
 - `auth.py`: 판매자 토큰 `<seller_id>.<secret>`. `AUTH_FILE`(파일)에는 scrypt 해시만 둔다.
   - 발급과 교체: `python -m commerce.services.fl_coordinator.auth issue --auth-file <AUTH_FILE> --seller <id>`. 토큰은 그때 한 번만 출력된다. 폐기는 `revoke`다.
   - variant마다 별도 파일을 쓴다.
