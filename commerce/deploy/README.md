@@ -14,7 +14,7 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 - `--tamper <판매자>`는 확인 파일을 쓴 뒤 생성기 밖 구매를 한 건 넣는다. 그 판매자는 제출하지 않고 라운드는 폐기된다(OQ17 보호의 시연).
 - B runtime의 `snapshot_digest`(!83)로 입력을 확인한다. runtime에 그 메서드가 없으면 준비 단계에서 멈춘다.
 - 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에, 중앙 앱의 출력은 `<시연 폴더>/central/central.log`에 남는다.
-- `--mode protected`는 같은 흐름을 D0026 보호 라운드로 돈다. 보호 cohort는 5명 이상이라 같은 생성기로 판매자 2곳(`g3-seller-d`·`g3-seller-e`)을 더 만들어 cohort 5곳 + cohort 밖 1곳이 된다. coordinator는 마스크 벡터의 합만 보고, release의 `provenance.json`에 `"mode":"protected"`가 남는다. 확인 파일은 그대로 필요하다(실데이터 보호 라운드는 G4의 마지막 단계). 이 모드는 D0025 수정(2026-10-17)으로 허용한다.
+- `--mode protected`는 같은 흐름을 D0026 보호 라운드로 돈다. 보호 라운드는 3곳 이상이면 열리지만(D0029), 전송 실패 뒤 재시도를 받을 수 있는 5곳으로 시연하려고 같은 생성기로 판매자 2곳(`g3-seller-d`·`g3-seller-e`)을 더 만들어 cohort 5곳 + cohort 밖 1곳이 된다. coordinator는 마스크 벡터의 합만 보고, release의 `provenance.json`에 `"mode":"protected"`가 남는다. 확인 파일은 그대로 필요하다(실데이터 보호 라운드는 G4의 마지막 단계). 이 모드는 D0025 수정(2026-10-17)으로 허용한다.
 
 ### A 플랫폼 데이터셋으로 시연
 

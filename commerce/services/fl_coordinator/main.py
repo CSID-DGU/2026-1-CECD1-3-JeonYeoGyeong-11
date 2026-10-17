@@ -9,10 +9,18 @@ Interim, pending OQ13: contract_error.v1 has no authentication code, so a missin
 invalid token gets 401 with `WWW-Authenticate: Bearer` and an empty body. Oversize
 transfers get 413 with a SCHEMA_INVALID body, the closest code in the v1 enum.
 Request bodies, tokens and tensors are never logged or echoed in an error.
+
+FL_AUTO_COHORT=true (protected only, default false) runs scheduler.AutoCohort every
+FL_AUTO_STEP_SECONDS (default 5) while the app is up (D0029). Its log line has counts only.
+FL_AUTO_JOIN_SECONDS and FL_AUTO_GAP_SECONDS (default 60 each) set its join window and the gap
+after a round; a long daily window lets stores open at different hours meet in one round.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,7 +34,8 @@ from commerce.packages.contracts.errors import ContractError
 from commerce.services.fl_coordinator.auth import SellerAuth
 from commerce.services.fl_coordinator.npz_payload import MAX_PAYLOAD_BYTES, PayloadTooLarge
 from commerce.services.fl_coordinator.round_core import ARCHITECTURE_OF_VARIANT, SAFE_ID, ModelRegistry, check_variant
-from commerce.services.fl_coordinator.service import MODES, Coordinator, RoundLedger
+from commerce.services.fl_coordinator.scheduler import AutoCohort, AutoSettings
+from commerce.services.fl_coordinator.service import MODES, Coordinator, RoundLedger, RoundSettings
 
 MAX_ENVELOPE_BYTES = 1024 * 1024
 _STATUS = {
@@ -43,10 +52,20 @@ class CoordinatorSettings:
     round_state_dir: Path
     mode: str = "protected"
     model_variant: str | None = None  # FL_MODEL_VARIANT; when set, the registry must hold that variant
+    auto_cohort: bool = False  # FL_AUTO_COHORT (D0029)
+    auto_step_seconds: float = 5.0  # FL_AUTO_STEP_SECONDS
+    auto_join_seconds: float = 60.0  # FL_AUTO_JOIN_SECONDS
+    auto_gap_seconds: float = 60.0  # FL_AUTO_GAP_SECONDS
 
     def __post_init__(self):
         if self.mode not in MODES:
             raise ValueError("Unknown FL mode")
+        if self.auto_cohort and self.mode != "protected":
+            raise ValueError("FL_AUTO_COHORT runs protected rounds only")
+        if not self.auto_step_seconds > 0:
+            raise ValueError("FL_AUTO_STEP_SECONDS must be positive")
+        if not (self.auto_join_seconds >= 0 and self.auto_gap_seconds >= 0):
+            raise ValueError("FL_AUTO_JOIN_SECONDS and FL_AUTO_GAP_SECONDS must not be negative")
         if self.model_variant is not None and self.model_variant not in ARCHITECTURE_OF_VARIANT:
             raise ValueError("Unknown model variant")
         if self.registry_dir.exists() and not self.registry_dir.is_dir():
@@ -65,8 +84,15 @@ def settings_from_env() -> CoordinatorSettings | None:
         return None
     if not (registry_dir and auth_file and round_state_dir):
         raise ValueError("REGISTRY_DIR, AUTH_FILE and ROUND_STATE_DIR are set together")
+    auto = os.environ.get("FL_AUTO_COHORT", "false").lower()
+    if auto not in ("true", "false"):
+        raise ValueError("FL_AUTO_COHORT must be true or false")
     return CoordinatorSettings(Path(registry_dir), Path(auth_file), Path(round_state_dir),
-                               os.environ.get("FL_MODE", "protected"), os.environ.get("FL_MODEL_VARIANT") or None)
+                               os.environ.get("FL_MODE", "protected"), os.environ.get("FL_MODEL_VARIANT") or None,
+                               auto_cohort=auto == "true",
+                               auto_step_seconds=float(os.environ.get("FL_AUTO_STEP_SECONDS", "5")),
+                               auto_join_seconds=float(os.environ.get("FL_AUTO_JOIN_SECONDS", "60")),
+                               auto_gap_seconds=float(os.environ.get("FL_AUTO_GAP_SECONDS", "60")))
 
 
 class _TooLarge(Exception):
@@ -100,8 +126,42 @@ def _safe_id(value: str) -> str:
     return value
 
 
-def create_app(settings: CoordinatorSettings | None = None, *, now=None) -> FastAPI:
-    app = FastAPI(title="FL coordinator", docs_url=None, redoc_url=None, openapi_url=None)
+_log = logging.getLogger("fl_coordinator.auto")
+
+
+async def _auto_loop(auto: AutoCohort, seconds: float) -> None:
+    last = None
+    while True:
+        try:
+            outcome = await asyncio.to_thread(auto.step)
+        except ContractError as exc:
+            outcome = "error:%s" % exc.code
+        except Exception as exc:  # one failed step (a registry read, say) must not stop the loop
+            outcome = "error:%s" % type(exc).__name__  # the type only: a message may name a path or seller
+        if outcome != last:  # counts only, never a seller ID
+            _log.info("auto cohort: %s", outcome)
+            last = outcome
+        await asyncio.sleep(seconds)
+
+
+def create_app(settings: CoordinatorSettings | None = None, *, now=None,
+               auto_settings: AutoSettings | None = None, round_settings: RoundSettings = RoundSettings()) -> FastAPI:
+    holder: dict = {}
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        task = None
+        if "auto" in holder:
+            task = asyncio.create_task(_auto_loop(holder["auto"], settings.auto_step_seconds))
+        try:
+            yield
+        finally:
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
+    app = FastAPI(title="FL coordinator", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_request, _exc):  # never echo the input
@@ -136,7 +196,12 @@ def create_app(settings: CoordinatorSettings | None = None, *, now=None) -> Fast
             raise ValueError("REGISTRY_DIR holds another variant's releases than FL_MODEL_VARIANT") from None
     coordinator = Coordinator(registry, RoundLedger(settings.round_state_dir), mode=settings.mode, **kwargs)
     sellers = SellerAuth(settings.auth_file)
-    app.state.coordinator = coordinator  # the operator side (open_round) stays in-process; no scheduler (D0025)
+    app.state.coordinator = coordinator  # the operator side (open_round) stays in-process
+    app.state.auto = None
+    if settings.auto_cohort:  # D0029; off by default, so rounds open only when an operator opens them
+        auto_settings = auto_settings or AutoSettings(join_seconds=settings.auto_join_seconds,
+                                                      gap_seconds=settings.auto_gap_seconds)
+        app.state.auto = holder["auto"] = AutoCohort(coordinator, round_settings, auto_settings)
 
     @app.middleware("http")
     async def _authenticate(request: Request, call_next):
