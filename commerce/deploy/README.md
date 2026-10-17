@@ -24,7 +24,8 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 - 앞의 N−1곳이 cohort이고, 마지막 가게(6곳이면 반찬가게)는 설치 전용이다. A가 신규 판매자 사례로 만든 가게다.
 - 확인 파일은 A export의 내용 해시로 만든다(generator `commerce.services.merchant_api.platform_dataset`). A 생성기는 끝 시각과 주문 ID를 고정하므로 어느 PC에서 만들어도 같다.
 - 리허설은 마지막 가게에서 A의 시연 계정(`master`)으로 로그인·주문하고, 판매자 화면은 `owner-1`로 본다. 확인 항목 R1~R9는 아래와 같다.
-- 측정(2026-10-13, Windows 11, B `snapshot_digest`·A sqlite 수정 임시 적용): CI 크기 모델 9/9, 약 3분. 실제 모델(MiniLM, `ic100-R_lm-r500` base) 9/9, 약 3분 30초. 판매자 로그 오류 0건.
+- `--mode protected`와 함께 쓰면 6곳만 받는다(cohort 5곳, D0026).
+- 측정(2026-10-17, Windows 11, A의 `commerce/a/rehearsal` 5ad0c31b를 임시로 합침, CI 크기 모델, `--rounds 2 --deadline 60`): 평문 9/9(약 4분), `--mode protected` 9/9(약 3분 30초). 2026-10-13에는 실제 모델(MiniLM, `ic100-R_lm-r500` base)로도 9/9였다.
 
 ### 전체 기능 리허설
 
