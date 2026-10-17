@@ -26,7 +26,7 @@ With --platform-stores N the sellers are merchant-1..N filled with A's platform 
 A's own code (orders.sqlite, then A's outbox into B), so the stores on A's screens are the ones
 that train; merchant-1..N-1 are the cohort and the last store only installs. The attestation is
 computed from A's export of the same history (generator commerce.services.merchant_api.platform_dataset).
-A protected run needs N = 6, a cohort of five.
+N is 4 to 6: every round needs a cohort of three (MIN_SYNTHETIC_CLIENTS, and D0029 for protected).
 """
 from __future__ import annotations
 
@@ -625,15 +625,13 @@ def main(argv=None) -> int:
     child.add_argument("--coordinator", required=True)
     child.add_argument("--install-only", action="store_true")
     parser.add_argument("--platform-stores", type=int, default=0, metavar="N",
-                        help="fill merchant-1..N with A's platform dataset (2-6); the last store stays out of the cohort")
+                        help="fill merchant-1..N with A's platform dataset (4-6); the last store stays out of the cohort")
     parser.add_argument("--rehearse", action="store_true",
                         help="fill the seller outside the cohort through A's demo seed and check the whole flow")
     args = parser.parse_args(argv)
     if args.command != "merchant" and args.platform_stores:
-        if not 2 <= args.platform_stores <= 6:
-            parser.error("--platform-stores takes 2 to 6 (A's dataset has six stores)")
-        if args.mode == "protected" and args.platform_stores != 6:
-            parser.error("--mode protected --platform-stores needs 6 (a cohort of five, D0026)")
+        if not 4 <= args.platform_stores <= 6:  # a cohort of three or more; A's dataset has six stores
+            parser.error("--platform-stores takes 4 to 6 (a cohort of three; A's dataset has six stores)")
     if args.release_dir and not args.encoder_dir:
         parser.error("--release-dir needs --encoder-dir (a real release needs the real encoder)")
     return merchant(args) if args.command == "merchant" else run(args)
