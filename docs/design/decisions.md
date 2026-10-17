@@ -107,7 +107,8 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
     - 고정 라운드 수만큼 라운드를 연다.
   - policy 게이트는 FL을 켜는 `FLClientConfig`(상수 `enabled=True` 또는 `synthetic_attestation`)가 다음 경우면 실패한다.
     - 이 파일 밖에 있을 때
-    - 이 파일 안에서 `mode="synthetic_plaintext"`나 확인 파일 없이 쓰일 때
+    - 이 파일 안에서 상수 mode(`"synthetic_plaintext"` 또는 `"protected"`)나 확인 파일 없이 쓰일 때. 설치 전용(`install_only`)은 확인 파일 대신 허용한다.
+  - `"protected"`는 D0026 보호 라운드를 같은 실행기로 시연한다(cohort 5곳). 입력 확인은 두 모드가 같다. 실데이터 보호 라운드는 이 실행기 밖의 일이며 G4의 마지막 단계에서 따로 켠다.
   - 판매자 앱의 환경변수 경로(`FL_ENABLED`)는 확인 파일을 넘기지 않으므로 켜도 시작이 거부된다.
 - **입력 확인(OQ17).**
   - 실행기는 생성한 입력의 내용 해시를 판매자별 확인 파일에 쓴다. 해시는 `ids.snapshot_digest`로 계산하며, 이벤트 ID와 상품별 최신 catalog 본문을 대상으로 한다.
@@ -117,9 +118,11 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
 - **역할.** `ids.snapshot_digest`·확인 파일·client 루프·실행기·policy 규칙은 C 소유다. runtime의 `snapshot_digest(local_data_ref)`는 B가 구현한다(`ports.SnapshotDigest`, 선택 capability라 `RecommenderRuntime`은 바뀌지 않는다).
 - **한계.**
   - 실수로 실데이터를 평문 경로에 연결하는 것을 막는다. 판매자 호스트에서 확인 파일을 고쳐 쓸 수 있는 사람은 막지 못한다.
-  - 보호 FL이 아니며 결과는 합성 데이터의 비보호 FL로 표시한다(D0020·D0021).
+  - `synthetic_plaintext`는 보호 FL이 아니며 결과는 합성 데이터의 비보호 FL로 표시한다(D0020·D0021). `protected` 시연은 D0026의 한계를 따른다.
 
 근거: run_local의 FL 꺼짐 고정은 유지하면서 FL을 켜는 길을 한 파일로 좁혀 검사로 고정한다. 출처 표시 필드가 아니라 학습할 내용 자체를 생성 결과와 대조해야 interfaces.md §7의 "`source`만으로 판정하지 않는다"를 만족한다. 제안·결정: C(zzziwoo0120) 2026-10-06, A·B·C 사람 각자가 이 결정의 MR에서 Approve를 누른다(D0028). [인터페이스](interfaces.md) §7, [아키텍처](architecture.md) §3.
+
+수정 (2026-10-17, C 제안): fl_demo의 mode에 `"protected"`를 더한다. 처음 결정할 때는 D0026 보호 집계가 없어 평문 모드만 있었다. 보호 라운드도 판매자 앱을 별도 프로세스로 띄워 리허설(R1~R9)까지 확인해야 G4의 서비스 연결을 보일 수 있다. FL을 켜는 곳이 한 파일이라는 것과 확인 파일 요구는 바꾸지 않는다. A·B·C 사람 각자가 이 수정의 MR에서 Approve를 누른다(D0028).
 
 ## D0026 · 보호 집계는 이탈 복구 없는 pairwise masking
 
