@@ -1,2 +1,0 @@
-SCHEMA_INVALID
-The protected mode needs at least five sellers (interfaces.md §6).

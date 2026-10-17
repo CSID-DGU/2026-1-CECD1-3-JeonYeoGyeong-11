@@ -1,0 +1,90 @@
+"""Automatic cohort (D0029): open a protected round with the sellers that are present.
+
+A seller is present while it keeps asking `/rounds/current` (Coordinator.present). The
+first present seller opens a join window; when it closes, every seller present then is
+the cohort, MIN_COHORT (three) or more. With fewer it stays open until a third seller is
+present; their pinned data waits and goes into that later round. The cohort is fixed from
+then on (D0017). A base that already
+gave a protected sum is never opened again (D0026), and a new round waits `gap_seconds`
+after the last one stopped.
+
+A failed send (D0029): when the deadline discards a round with some members missing, the
+members that did send are tried once more right away on the same base, in a new round
+with new keys, if there are RETRY_MIN (five) of them. Fewer than five: no retry. One
+retry per base. The discarded round dropped its masked vectors and refuses late ones, so
+the two cohorts never give two sums.
+
+`step()` is one decision and returns a short outcome with counts only, never a seller ID,
+so it can go to a log. The loop that calls it lives in main.py; tests call it with an
+injected clock.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from commerce.packages.fl_client.secure_mask import MIN_COHORT, RETRY_MIN
+from commerce.services.fl_coordinator.round_core import tensors_digest
+from commerce.services.fl_coordinator.service import Coordinator, RoundSettings
+
+
+@dataclass(frozen=True)
+class AutoSettings:
+    join_seconds: float = 60.0  # how long the first present seller waits for the others
+    presence_seconds: float = 10.0  # a seller polls every 2 s, so five missed polls mean it is gone
+    gap_seconds: float = 60.0  # between the end of one round and the next join window
+
+    def __post_init__(self):
+        if min(self.join_seconds, self.presence_seconds, self.gap_seconds) < 0:
+            raise ValueError("AutoSettings values must not be negative")
+
+
+class AutoCohort:
+    def __init__(self, coordinator: Coordinator, round_settings: RoundSettings = RoundSettings(),
+                 settings: AutoSettings = AutoSettings()):
+        self.coordinator, self.round_settings, self.settings = coordinator, round_settings, settings
+        self._window: datetime | None = None  # when the join window opened
+        self._handled: set[str] = set()  # failed round_ids already looked at
+        self._retried: set[str] = set()  # base weights that already had their retry
+
+    def step(self) -> str:
+        coordinator, settings = self.coordinator, self.settings
+        if coordinator.running():
+            return "running"
+        retry = self._retry()
+        if retry is not None:
+            return retry
+        now = coordinator._now()
+        if coordinator.closed_at is not None and (now - coordinator.closed_at).total_seconds() < settings.gap_seconds:
+            return "gap"
+        if coordinator.registry.latest() is None or coordinator.base_summed():
+            self._window = None
+            return "summed"  # wait for a new base
+        present = coordinator.present(settings.presence_seconds)
+        if not present:
+            self._window = None
+            return "idle"
+        if self._window is None:
+            self._window = now
+        if (now - self._window).total_seconds() < settings.join_seconds:
+            return "waiting:%d" % len(present)
+        if len(present) < MIN_COHORT:
+            return "short:%d" % len(present)  # the window stays open for a third seller
+        self._window = None
+        coordinator.open_round(present, self.round_settings)
+        return "opened:%d" % len(present)
+
+    def _retry(self) -> str | None:
+        failure = self.coordinator.last_failure()
+        if failure is None or failure[0] in self._handled:
+            return None
+        round_id, sent = failure
+        self._handled.add(round_id)
+        latest = self.coordinator.registry.latest()
+        base = tensors_digest(self.coordinator.registry.tensors(latest["model_version"]))  # as D0026 compares bases
+        if len(sent) < RETRY_MIN or base in self._retried:
+            return "dropped:%d" % len(sent)
+        self._retried.add(base)
+        self._window = None
+        self.coordinator.open_round(sent, self.round_settings)
+        return "retried:%d" % len(sent)

@@ -42,7 +42,7 @@ CENTRAL_PORT = 8249  # A's central app, apart from run_local's 8000
 MERCHANT_BASE_PORT = 8150  # seller i listens on 8150 + i
 GENERATOR = "commerce.packages.recommender.scenario.g3"
 MODES = ("synthetic_plaintext", "protected")
-PROTECTED_EXTRA = ("g3-seller-d", "g3-seller-e")  # a protected cohort has at least five members (D0026)
+PROTECTED_EXTRA = ("g3-seller-d", "g3-seller-e")  # five, so the demo also has a cohort a retry would take (D0029)
 DECLINED = "FL client declined round: input differs from its attestation"  # fl_client.lifecycle's warning
 
 

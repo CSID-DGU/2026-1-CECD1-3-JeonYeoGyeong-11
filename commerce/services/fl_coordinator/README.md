@@ -9,10 +9,11 @@
 - `aggregate_uniform(deltas)`: B의 실험실 실행기가 직접 부르는 같은 규칙이다. 입력은 고정 cohort 순서의 delta 목록이며 미완료 참여자는 `None`으로 넣는다. 반환값은 float32 균등 평균이고, 하나라도 `None`이거나 목록이 비면 `None`(라운드 폐기)이다. 결과는 비보호 FL 시뮬레이션이다(D0020).
 - `npz_payload.py`: npz 길이·항목·shape·dtype·유한값 검증.
 - `protected_round.py`: `ProtectedRound`, D0026의 보호 라운드(HTTP와 분리). `FL_MODE=protected`의 `Coordinator`가 이것으로 라운드를 열며, clip은 `2 × local_steps × learning_rate`(`secure_mask.clip_for`)다. 검사는 `gate g4`.
-  - 고정 cohort(5명 이상)의 `protected_key.v1`을 모아 `protected_peers.v1`을 한 번 공개한다. 같은 키 재전송은 멱등, 다른 키·다른 판매자와 같은 키는 `DUPLICATE_ROUND_SUBMIT`이다. peers를 공개한 뒤에는 합을 낸 뒤라도 공개한 키와 같은 키에만 같은 peers를 돌려주고, 다른 키는 `DUPLICATE_ROUND_SUBMIT`이다. 라운드는 키를 다시 모으는 상태로 돌아가지 않는다.
+  - 고정 cohort(3명 이상, D0029)의 `protected_key.v1`을 모아 `protected_peers.v1`을 한 번 공개한다. 같은 키 재전송은 멱등, 다른 키·다른 판매자와 같은 키는 `DUPLICATE_ROUND_SUBMIT`이다. peers를 공개한 뒤에는 합을 낸 뒤라도 공개한 키와 같은 키에만 같은 peers를 돌려주고, 다른 키는 `DUPLICATE_ROUND_SUBMIT`이다. 라운드는 키를 다시 모으는 상태로 돌아가지 않는다.
   - `protected_submission.v1`은 peers_hash(`MANIFEST_MISMATCH`)·round(`NOT_FOUND`)·길이와 SHA-256(`SCHEMA_INVALID`)을 확인한다. peers 공개 전 제출은 `ILLEGAL_STATE_TRANSITION`이다.
   - 전원이 제출했을 때만 Z_2^32에서 합해 평균 delta와 지표 합계를 낸다. 지표 평균은 그 지표를 낸 판매자가 5곳 이상일 때만 내고, 아니면 null로 두고 유효 수만 남긴다(한 곳이면 그 판매자의 값이 그대로 드러나므로). 일부의 합은 만들지 않는다. deadline이 지나면 폐기하고 마지막 모델을 유지한다. 합이나 폐기 뒤에는 마스크 벡터와 키를 버린다.
   - cohort 크기와 clip이 `N × rint(clip × 2^20) > 2^31 − 1`이거나, clip이 round_config의 `2 × local_steps × learning_rate`와 다르면 라운드를 열지 않는다(`SCHEMA_INVALID`, `/clip`).
+- `scheduler.py`: `AutoCohort`, D0029의 자동 cohort. `/rounds/current`를 부른 판매자를 `Coordinator`가 메모리에만 출석으로 적고(디스크·ledger·로그에 판매자 ID 없음), 첫 출석 뒤 `join_seconds`(기본 60초)가 지나면 그때 출석한 판매자 전부로 라운드를 연다. 3명 미만이면 열지 않고(`short:N`) 모집을 이어 가다 3명이 되면 연다. 최근 `presence_seconds`(기본 10초) 안에 부른 판매자만 출석이다. 합을 낸 base는 다시 열지 않고(D0026), 라운드가 끝난 뒤 `gap_seconds`(기본 60초) 동안은 새로 모집하지 않는다. deadline으로 폐기된 라운드에 빠진 판매자가 있으면, 그 라운드가 도달한 단계(키, peers 공개 뒤에는 마스크 벡터)를 낸 판매자가 5명 이상일 때만 그 판매자들로 같은 base에서 새 라운드를 바로 한 번 연다(base마다 한 번). 5명 미만이면 바로 다시 열지 않는다. 그 base는 합을 내지 않았으므로 `gap_seconds` 뒤에는 출석한 판매자로 보통 라운드를 연다. 폐기된 라운드는 마스크 벡터를 지우고 늦은 제출을 `ROUND_DISCARDED`로 거부한다. `step()`은 판단 한 번이며 판매자 ID 없이 개수만 담은 결과를 돌려준다.
 - `ModelRegistry(root)`: variant 하나의 `REGISTRY_DIR`에 release를 둔다.
   - `<root>/<model_version>/`에 `weights.npz`·`manifest.json`·`release.json`·`provenance.json`을 쓴다.
   - 임시 디렉터리에서 이름을 바꿔 넣은 뒤 `<root>/latest`를 마지막에 바꾼다.
@@ -66,6 +67,7 @@
 
 `gate docs`가 첫 줄을 이 서비스 디렉터리의 코드 전체와 대조한다. 코드에서 새 값을 읽으면 같은 PR에서 이 줄을 고친다.
 
-- 현재 코드가 읽는 값: `REGISTRY_DIR`, `AUTH_FILE`, `ROUND_STATE_DIR`, `FL_MODE`, `FL_MODEL_VARIANT`
+- 현재 코드가 읽는 값: `REGISTRY_DIR`, `AUTH_FILE`, `ROUND_STATE_DIR`, `FL_MODE`, `FL_MODEL_VARIANT`, `FL_AUTO_COHORT`, `FL_AUTO_STEP_SECONDS`, `FL_AUTO_JOIN_SECONDS`, `FL_AUTO_GAP_SECONDS`
 - `REGISTRY_DIR`·`ROUND_STATE_DIR`는 디렉터리, `AUTH_FILE`은 파일이다. 셋은 함께 주며, variant마다 따로 둔다([작업 규칙](../../../docs/team/working-agreement.md) §3).
+- `FL_AUTO_COHORT`(선택, `true`/`false`, 기본 `false`): `true`면 앱이 떠 있는 동안 `AutoCohort.step()`을 `FL_AUTO_STEP_SECONDS`(기본 5)초마다 불러 출석한 판매자로 보호 라운드를 연다(D0029). `FL_MODE=protected`에서만 켤 수 있다. 결과가 바뀔 때만 개수만 담은 한 줄을 로그에 남긴다. `FL_AUTO_JOIN_SECONDS`(기본 60)는 첫 출석 뒤 모집 시간, `FL_AUTO_GAP_SECONDS`(기본 60)는 라운드가 끝난 뒤 다음 모집까지의 간격이다. 모집 시간을 하루 몇 시간으로 길게 두면 여는 시각이 다른 매장도 같은 라운드에 들어간다.
 - `FL_MODEL_VARIANT`(선택): 주면 기동할 때 registry의 최신 release가 그 variant의 architecture_version(D0024: text_only 1, text_relation 2)인지 확인하고, 아니면 기동을 거부한다. `import_release --variant`도 같은 확인을 한다.
