@@ -13,14 +13,25 @@ exists at merchant-3, so there is exactly one). "/stores" lists the stores for k
 
 Cookies are already named per seller, so one host works for all stores. Nothing is cached or
 rewritten: the apps only use relative links. HTTP/1.1 only, no websockets (the apps have none).
+
+Exposure (B review on !49, 2026-10-16): a tunnel makes this address public, so the gateway passes
+only what the demo screens need -- each store's POS, kiosk, owner screens, media and icons, plus
+/static -- and answers 404 for everything else: the JSON order and catalog API (/sellers/...),
+the old buyer web (/buyer/...), sign-up pages, /docs and /openapi.json. With an access code
+(--access-code or GATEWAY_ACCESS_CODE) nothing at all is served until the browser has shown the
+code once: a form, or ?code=... in any link (a QR code for the kiosk can carry it).
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import html
 import http.client
+import os
 import re
-from urllib.parse import parse_qs, urlencode
+from http.cookies import SimpleCookie
+from urllib.parse import parse_qs, urlencode, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SELLER = re.compile(r"^/(?:pos|seller|kiosk|media|favicon)/merchant-(\d+)(?:[/.]|$)")
@@ -28,9 +39,26 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
        "transfer-encoding", "upgrade", "host", "content-length"}
 STORES = ["오이네 한식당", "돌담 흑돼지", "한라 분식", "오름 카페 & 브런치", "바다향 중화요리", "그린볼 샐러드"]
 KIOSK = {3, 4, 6}
+SIGNUP = re.compile(r"^/(?:seller|buyer)/merchant-\d+/signup(?:/|$)")
+SHARED = ("/static/", "/favicon.ico", "/healthz")  # the same on every store; served by the first
+GATE_COOKIE = "oioo_gate"
 
 
-def make_handler(merchants: int, base_port: int = 8100):
+def _gate_token(code: str) -> str:
+    return hmac.new(code.encode("utf-8"), b"oioo-gateway", hashlib.sha256).hexdigest()
+
+
+def allowed(path: str) -> bool:
+    """Whether a path is one of the demo screens (see the module doc); everything else is 404."""
+    path = urlsplit(path).path
+    if SIGNUP.match(path):
+        return False
+    return bool(SELLER.match(path)) or path.startswith(SHARED)
+
+
+def make_handler(merchants: int, base_port: int = 8100, access_code: str | None = None):
+    token = _gate_token(access_code) if access_code else None
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -112,13 +140,48 @@ def make_handler(merchants: int, base_port: int = 8100):
                     conn.close()
             self._login_page("맞는 계정이 없습니다", username)
 
+        def _gate(self) -> bool:
+            """True when the request may go on; otherwise the code form (or the redirect after it) is sent."""
+            if token is None:
+                return True
+            cookie = SimpleCookie(self.headers.get("Cookie") or "")
+            if GATE_COOKIE in cookie and hmac.compare_digest(cookie[GATE_COOKIE].value, token):
+                return True
+            parts = urlsplit(self.path)
+            query = parse_qs(parts.query)
+            code = (query.pop("code", [""]) or [""])[0]
+            if self.command == "POST" and parts.path == "/gate":
+                length = int(self.headers.get("Content-Length") or 0)
+                form = parse_qs(self.rfile.read(length).decode("utf-8", "replace")) if length else {}
+                code = (form.get("code") or [""])[0]
+                back = "/"
+            else:
+                rest = urlencode(query, doseq=True)
+                back = parts.path + ("?" + rest if rest else "")
+            if code and hmac.compare_digest(code.encode("utf-8"), access_code.encode("utf-8")):
+                secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+                self.send_response(303)
+                self.send_header("Set-Cookie", "%s=%s; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax%s" % (GATE_COOKIE, token, secure))
+                self.send_header("Location", back if back.startswith("/") else "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            self._page("입장 코드", "<h1>입장 코드</h1><form method=post action=/gate><label for=c>팀에서 받은 코드</label>"
+                       "<input id=c name=code required autofocus>%s<button type=submit>들어가기</button></form>"
+                       % ("<p class=err>코드가 맞지 않습니다</p>" if code else ""), status=401)
+            return False
+
         def _proxy(self) -> None:
+            if not self._gate():
+                return
             if self.path in ("/", ""):
                 return self._login() if self.command == "POST" else self._login_page()
             if self.path == "/login":
                 return self._login() if self.command == "POST" else self._login_page()
             if self.path == "/stores":
                 return self._stores()
+            if not allowed(self.path):
+                return self.send_error(404)
             port = self._target()
             if port is None:
                 return self.send_error(404)
@@ -154,8 +217,8 @@ def make_handler(merchants: int, base_port: int = 8100):
     return Handler
 
 
-def serve(port: int = 8100, merchants: int = 6, host: str = "127.0.0.1") -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((host, port), make_handler(merchants))
+def serve(port: int = 8100, merchants: int = 6, host: str = "127.0.0.1", access_code: str | None = None) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((host, port), make_handler(merchants, access_code=access_code))
     server.daemon_threads = True
     return server
 
@@ -165,9 +228,12 @@ def main(argv=None) -> int:
     parser.add_argument("--port", type=int, default=8100)
     parser.add_argument("--merchants", type=int, default=6)
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--access-code", default=os.environ.get("GATEWAY_ACCESS_CODE") or None,
+                        help="require this code once per browser before anything is served (default: env GATEWAY_ACCESS_CODE)")
     args = parser.parse_args(argv)
-    server = serve(args.port, args.merchants, args.host)
-    print(f"gateway http://{args.host}:{args.port}/ -> 127.0.0.1:8101..{8100 + args.merchants}", flush=True)
+    server = serve(args.port, args.merchants, args.host, args.access_code)
+    print(f"gateway http://{args.host}:{args.port}/ -> 127.0.0.1:8101..{8100 + args.merchants}"
+          f"{' (access code on)' if args.access_code else ''}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

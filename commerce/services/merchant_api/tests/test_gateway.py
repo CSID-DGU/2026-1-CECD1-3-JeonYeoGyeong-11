@@ -98,6 +98,36 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(r.status, 200)
         self.assertIn("맞는 계정이 없습니다", page)
 
+    def test_public_address_serves_only_the_demo_screens(self):
+        for path in ("/sellers/merchant-1/orders", "/buyer/merchant-1/", "/seller/merchant-1/signup", "/docs", "/openapi.json"):
+            r, _ = self._req("GET", path)
+            self.assertEqual(r.status, 404, path)
+        r, _ = self._req("POST", "/sellers/merchant-1/orders", body=b"{}")
+        self.assertEqual(r.status, 404)
+        self.assertTrue(gateway.allowed("/kiosk/merchant-3/api/orders") and gateway.allowed("/static/pos.css"))
+
+    def test_access_code_gates_everything_until_shown_once(self):
+        gw = gateway.ThreadingHTTPServer(("127.0.0.1", 0), gateway.make_handler(2, base_port=self.base, access_code="오이-2026"))
+        threading.Thread(target=gw.serve_forever, daemon=True).start()
+        self.addCleanup(gw.shutdown)
+
+        def req(method, path, body=None, cookie=None):
+            conn = http.client.HTTPConnection("127.0.0.1", gw.server_port, timeout=5)
+            headers = {"Content-Length": str(len(body))} if body else {}
+            if cookie:
+                headers["Cookie"] = cookie
+            conn.request(method, path, body=body, headers=headers)
+            r = conn.getresponse(); r.read(); conn.close()
+            return r
+        self.assertEqual(req("GET", "/stores").status, 401)
+        self.assertEqual(req("GET", "/stores?code=wrong").status, 401)
+        r = req("GET", "/stores?code=%EC%98%A4%EC%9D%B4-2026")
+        self.assertEqual((r.status, r.getheader("Location")), (303, "/stores"))
+        cookie = r.getheader("Set-Cookie").split(";")[0]
+        self.assertEqual(req("GET", "/stores", cookie=cookie).status, 200)
+        r = req("POST", "/gate", body="code=%EC%98%A4%EC%9D%B4-2026".encode())
+        self.assertEqual(r.status, 303)
+
     def test_unknown_store_and_index(self):
         r, _ = self._req("GET", "/pos/merchant-9/")
         self.assertEqual(r.status, 404)

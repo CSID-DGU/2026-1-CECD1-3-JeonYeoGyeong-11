@@ -296,3 +296,27 @@ class OrdersServiceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConnectionThreadTest(unittest.TestCase):
+    """FastAPI may open a request's connection on one worker thread and use or close it on
+    another (sync yield-dependency + sync route): that must not raise ProgrammingError."""
+
+    def test_connection_survives_a_thread_hop(self):
+        import tempfile
+        import threading
+        from pathlib import Path
+        from commerce.services.merchant_api import orders_db
+        with tempfile.TemporaryDirectory() as name:
+            conn = orders_db.connect(Path(name) / "orders.sqlite")
+            errors = []
+
+            def use():
+                try:
+                    conn.execute("SELECT 1").fetchone()
+                    conn.close()
+                except Exception as exc:  # the old default raised sqlite3.ProgrammingError here
+                    errors.append(exc)
+            worker = threading.Thread(target=use)
+            worker.start(); worker.join()
+            self.assertEqual(errors, [])

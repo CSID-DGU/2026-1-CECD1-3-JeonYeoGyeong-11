@@ -26,8 +26,9 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
+import hmac
 import json
+import os
 import random
 import sys
 from dataclasses import dataclass, field
@@ -434,7 +435,10 @@ def _basket(store: Restaurant, rng: random.Random, guests: int, member: Optional
 
 
 def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetime] = None,
-               media_folder: Optional[Path] = None) -> dict[str, int]:
+               media_folder: Optional[Path] = None, salt_secret: Optional[str] = None) -> dict[str, int]:
+    """Fill one store. The member salt is random unless `salt_secret` (the operator's own value,
+    never in code) is given: then it is HMAC(secret, store key), so two runs repeat the same
+    member ids -- for a reproducible export -- without anyone being able to derive it from the repo."""
     now = (now or DEFAULT_NOW).replace(microsecond=0)
     for ensure in (orders_db.ensure_schema, social_db.ensure_schema, accounts_db.ensure_schema, fulfillment.ensure_schema,
                    pos_db.ensure_schema, shop_db.ensure_schema):
@@ -446,9 +450,10 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
                                        business_reg_no=store.reg_no, business_open_date="20190301", business_rep_name="데모")
     pos.settings(conn, seller_id)
     mode, time_limit, takeout_ok, theme, kiosk = STYLE.get(store.key, ("postpay", 0, True, "olive", False))
-    with conn:  # a fixed salt so the generated member ids repeat (a real store's is random)
-        conn.execute("UPDATE pos_settings SET member_salt = ? WHERE seller_id = ?",
-                     (hashlib.sha256(("salt/" + store.key).encode()).hexdigest()[:32], seller_id))
+    with conn:
+        if salt_secret:
+            conn.execute("UPDATE pos_settings SET member_salt = ? WHERE seller_id = ?",
+                         (hmac.new(salt_secret.encode("utf-8"), store.key.encode("utf-8"), "sha256").hexdigest()[:32], seller_id))
         social_db.save_store_settings(conn, seller_id, 10, 3, store.intro)
     pos.save_settings(conn, seller_id, point_rate=5, open_hours=store.hours, service_mode=mode, takeout_enabled=takeout_ok,
                       time_limit=time_limit, theme=theme, kiosk_enabled=kiosk)
@@ -635,6 +640,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     parser.add_argument("--var", default=str(VAR), help="launcher var folder (default commerce/deploy/var)")
     parser.add_argument("--export", help="write each store's SellerInput JSON and a summary here")
     parser.add_argument("--now", help="end of the history: 'today' (now) or an ISO time (default %s)" % DEFAULT_NOW.isoformat())
+    parser.add_argument("--salt-secret", default=os.environ.get("RESTAURANT_SALT_SECRET") or None,
+                        help="repeat member ids across runs with this secret (default: a random salt per store)")
     parser.add_argument("--photos-only", action="store_true",
                         help="only add menu photos that are missing in existing stores (keeps all data; servers may run)")
     args = parser.parse_args(argv)
@@ -661,7 +668,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             raise SystemExit(1)
         conn = orders_db.connect(db_path)
         try:
-            added = seed_store(conn, seller_id, store, now, media_folder=folder / "media")
+            added = seed_store(conn, seller_id, store, now, media_folder=folder / "media", salt_secret=args.salt_secret)
             stats = summary(conn, seller_id)
             if args.export:
                 out = Path(args.export)

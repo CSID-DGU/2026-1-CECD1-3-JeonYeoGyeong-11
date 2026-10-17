@@ -7,6 +7,7 @@
 - 화면은 실물 기기처럼 그린다(`apps/static/device.css`·`device.js`, 2026-10-15 회의 결정): POS는 15형 터치 일체형(측면 카드 리더기, 뒷면 손님 화면, 80mm 영수증 프린터, 현금 서랍), 키오스크는 스탠드형(세로 화면, 아래 카드 리더기·주문표 출구). 전원 켜기·부팅, 카드 꽂기→승인 불빛→결과, 영수증이 밀려 나오는 출력과 뜯기·재출력, 현금 서랍 열림, 손님 화면 뒤집어 보기, 소리(기본 꺼짐), "화면만 보기"가 있다. 전부 연출이고 실제 단말·결제와는 연결되지 않으며 화면에 그렇게 적는다. 기기 참고는 OKPOS 제품 소개와 BT.ONE 키오스크 소개 페이지의 외형이고, 그 제품 사양을 흉내 낸 것은 아니다.
 - `routes_kiosk.py`(`/kiosk/{seller_id}/`, `apps/kiosk/`): 손님이 직접 주문하는 키오스크. 설정에서 켠 가게만. 직원이 그 화면을 한 번 열면 브라우저에 키오스크 쿠키가 남아 로그인 없이 돌고, 그 쿠키로는 자기 주문(열기·담기·적립 번호·카드/간편결제·취소)만 할 수 있다(POS 주문·환불·사장님 화면 불가). 주문은 `pos_service`의 카운터 주문(channel `kiosk`)이라 결제가 끝나면 POS와 같은 경로로 purchase_event가 B에 간다. 적립은 손님이 원할 때만(POS와 같은 해시 회원), 안 하면 결제마다 다른 `guest-…`. 추천은 회원이면 B 예측, 아니면 담은 메뉴와 같이 나간 조합(집계). 마지막으로 담은 뒤 10분 넘게 끝내지 않은 주문은 자동으로 닫는다.
 - 메뉴 옵션(`pos_options.py`, `pos_item_options`): 실제 키오스크처럼 메뉴마다 옵션 그룹(맵기·사이즈·추가 토핑…)이 있다. 하나 고르기(기본값 선택됨)와 여러 개 고르기, 선택지마다 추가 금액. 손님이 고른 것은 `add_line(options=…)`에서 검증돼 단가를 바꾸고 기본값이 아닌 선택만 메모 글("매운맛 · 치즈 +1,000")이 되어 주방·영수증에 그대로 간다. 데모 규칙은 가게 키+섹션(메뉴 이름 예외)으로 `restaurant_dataset`가 채운다.
+- 공개 주소(`gateway.py`): 터널로 열 때는 데모 화면(가게별 POS·키오스크·사장님 화면·media, /static)만 통과시키고 JSON 주문·카탈로그 API(`/sellers/…`), 예전 구매자 화면, 가입 화면, `/docs`는 404로 막는다. `GATEWAY_ACCESS_CODE`(또는 `--access-code`)를 주면 브라우저마다 그 코드를 한 번 넣어야(폼이나 링크의 `?code=`) 들어온다. 데모 회원 salt는 가게마다 무작위이고, 같은 회원 id를 다시 만들고 싶을 때만 `restaurant_dataset --salt-secret`(env `RESTAURANT_SALT_SECRET`)을 쓴다(B 검토, 2026-10-16).
 - 검사용 표시: 화면 문구 대신 이 속성을 읽는다. 구매자 홈 추천 구역 `data-rec="model|fallback"`, 비교 화면 칸마다 `data-arm`(T-G·R-G·T-P·R-P)·`data-arm-state`(`model`·`fallback`·미사용 사유 코드)·`data-base-model`. 문구는 바뀔 수 있다.
 - 학습 동의(`pos_members.learning_consent`): 적립 번호는 포인트 목적으로만 받고, 손님이 POS나 키오스크에서 "동의"를 눌러야 그 사람의 주문이 회원 id로 B에 간다. 동의 전·거부 손님의 결제는 `guest-…`로 익명 전달되고 모델 추천 탭도 뜨지 않는다(2026-10-15 팀 의견).
 - `pos_db.py`/`pos_service.py`/`routes_pos.py`(`/pos/{seller_id}/...`): 실제 POS와 같은 흐름이다.
@@ -77,7 +78,7 @@ A는 주문 DB, B는 특징 DB·모델만 수정한다. 웹 worker는 판매자�
 
 `gate docs`가 첫 줄을 이 서비스 디렉터리의 코드 전체와 대조한다. 코드에서 새 값을 읽으면 같은 PR에서 이 줄을 고친다.
 
-- 현재 코드가 읽는 값: `MERCHANT_ID`, `FEATURE_DB_PATH`, `MODEL_DIR`, `MERCHANT_DB_PATH`, `FL_ENABLED`, `FL_MODE`, `FL_MODEL_VARIANT`, `NTS_SERVICE_KEY`, `MERCHANT_SECRET`, `CHATBOT_MODE`, `CHATBOT_MODEL`, `CHATBOT_ALLOW_CUSTOMER_DATA`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `DEMO_MASTER`, `LEGACY_BUYER_SCREENS`, `LAB_SCREENS`
+- 현재 코드가 읽는 값: `MERCHANT_ID`, `FEATURE_DB_PATH`, `MODEL_DIR`, `MERCHANT_DB_PATH`, `FL_ENABLED`, `FL_MODE`, `FL_MODEL_VARIANT`, `NTS_SERVICE_KEY`, `MERCHANT_SECRET`, `CHATBOT_MODE`, `CHATBOT_MODEL`, `CHATBOT_ALLOW_CUSTOMER_DATA`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `DEMO_MASTER`, `LEGACY_BUYER_SCREENS`, `LAB_SCREENS`, `GATEWAY_ACCESS_CODE`, `RESTAURANT_SALT_SECRET`
 - 구현 시 추가: `COORDINATOR_URL`, `FL_CLIENT_TOKEN`
 
 `MERCHANT_SECRET`은 선택값이다. 지금은 세션 쿠키·CSRF 서명 키를 만드는 데만 쓰며, 판매자마다 다른 충분히 긴 임의 문자열을 넣는다. 비워두면 재시작할 때마다 모든 사용자가 로그아웃된다. 저장소나 로그에 남기지 않는다.

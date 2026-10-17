@@ -600,7 +600,7 @@ class RestaurantDatasetTest(unittest.TestCase):
             self.addCleanup(tmp.cleanup)
             conn = orders_db.connect(Path(tmp.name) / "orders.sqlite")
             self.addCleanup(conn.close)
-            rd.seed_store(conn, "merchant-1", store)
+            rd.seed_store(conn, "merchant-1", store, salt_secret="test-only-secret")
             exports.append(platform_dataset.export_seller_input(conn, "merchant-1"))
         self.assertEqual(exports[0], exports[1])
         s = rd.summary(conn, "merchant-1")
