@@ -1,6 +1,6 @@
 """Coordinator side of a protected round (D0026): pairwise masking without dropout recovery.
 
-States: keys -> masked -> aggregated | discarded. The cohort (one or more, D0029) is fixed
+States: keys -> masked -> aggregated | discarded. The cohort (three or more, D0029) is fixed
 when the round opens. Every member sends one X25519 public key; once all keys are in, one
 protected_peers.v1 is published and never changes. Masked vectors are summed only when
 every member has submitted against that peers message; a partial sum is never computed,
@@ -30,7 +30,7 @@ from commerce.packages.contracts import ids
 from commerce.packages.contracts.errors import ContractError
 from commerce.packages.contracts.types import Payload
 from commerce.packages.fl_client.secure_mask import (
-    FRAC_BITS, METRIC_CLIP, METRIC_FRAC_BITS, METRIC_SLOTS, check_contract, check_no_wrap,
+    FRAC_BITS, METRIC_CLIP, METRIC_FRAC_BITS, METRIC_SLOTS, MIN_COHORT, check_contract, check_no_wrap,
     check_public_key, clip_for, decode_sum, element_count, peers_hash,
 )
 from commerce.services.fl_coordinator.npz_payload import MAX_PAYLOAD_BYTES, PayloadTooLarge, encode_npz
@@ -58,7 +58,7 @@ class ProtectedRound:
             raise ContractError("SCHEMA_INVALID", "/round_id")
         cohort = tuple(sorted(cohort))
         if (len(set(cohort)) != len(cohort) or not all(SAFE_ID.fullmatch(seller) for seller in cohort)
-                or len(cohort) < max(config["min_clients"], 1)):
+                or len(cohort) < max(config["min_clients"], MIN_COHORT)):
             raise ContractError("SCHEMA_INVALID", "/min_clients")
         # D0026: clip = 2 x local_steps x learning_rate of this round's config. local_steps 0
         # (no cap) has no bound, so no protected round runs on it.

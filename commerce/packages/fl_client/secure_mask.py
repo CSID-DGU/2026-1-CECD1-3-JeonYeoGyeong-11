@@ -32,6 +32,7 @@ FRAC_BITS = 20
 METRIC_CLIP = 64
 METRIC_FRAC_BITS = 10
 METRIC_SLOTS = 4  # loss sum, loss count, grad norm sum, grad norm count
+MIN_COHORT = 3  # D0029: with fewer, the release or the partner's own delta gives a seller's update
 METRIC_MIN = 5  # a metric mean needs this many sellers behind it (interfaces.md §7)
 RETRY_MIN = 5  # D0029: a round retried after a failed send needs this many senders
 _RING = 2 ** 32

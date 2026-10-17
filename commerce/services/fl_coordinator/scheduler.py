@@ -2,7 +2,9 @@
 
 A seller is present while it keeps asking `/rounds/current` (Coordinator.present). The
 first present seller opens a join window; when it closes, every seller present then is
-the cohort, one or more. The cohort is fixed from then on (D0017). A base that already
+the cohort, MIN_COHORT (three) or more. With fewer it stays open until a third seller is
+present; their pinned data waits and goes into that later round. The cohort is fixed from
+then on (D0017). A base that already
 gave a protected sum is never opened again (D0026), and a new round waits `gap_seconds`
 after the last one stopped.
 
@@ -21,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from commerce.packages.fl_client.secure_mask import RETRY_MIN
+from commerce.packages.fl_client.secure_mask import MIN_COHORT, RETRY_MIN
 from commerce.services.fl_coordinator.round_core import tensors_digest
 from commerce.services.fl_coordinator.service import Coordinator, RoundSettings
 
@@ -66,6 +68,8 @@ class AutoCohort:
             self._window = now
         if (now - self._window).total_seconds() < settings.join_seconds:
             return "waiting:%d" % len(present)
+        if len(present) < MIN_COHORT:
+            return "short:%d" % len(present)  # the window stays open for a third seller
         self._window = None
         coordinator.open_round(present, self.round_settings)
         return "opened:%d" % len(present)

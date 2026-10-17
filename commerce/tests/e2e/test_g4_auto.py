@@ -1,8 +1,9 @@
 """g4: automatic cohort (D0029). Generated tensors only, no HTTP, injected clock.
 
 Sellers become present by asking for a round; the first one opens a join window and the
-round opens with everyone present when it closes, one seller or more. Nothing opens with
-nobody present, on a base that already gave a sum, or inside the gap after a round.
+round opens with everyone present when it closes, three sellers or more; fewer keep waiting
+for a third. Nothing opens with nobody present, on a base that already gave a sum, or inside
+the gap after a round.
 A failed send: the members that sent are retried once if there are five, never with fewer,
 and the discarded round refuses what comes late. Presence stays in memory: the ledger
 holds no seller ID.
@@ -95,9 +96,16 @@ class OpeningWithPresentStores(_AutoCase):
         self.assertEqual([s for s in STORES if config[s] is not None], list(STORES[:5]))
         self.assertEqual(self.finish(STORES[:5])["disposition"], "aggregated_on_time")
 
-    def test_two_open_stores_are_enough(self):
-        self.assertEqual(self.open_with(STORES[:2]), "opened:2")
-        self.assertEqual(self.finish(STORES[:2])["disposition"], "aggregated_on_time")
+    def test_three_open_stores_are_enough(self):
+        self.assertEqual(self.open_with(STORES[:3]), "opened:3")
+        self.assertEqual(self.finish(STORES[:3])["disposition"], "aggregated_on_time")
+
+    def test_two_open_stores_wait_for_a_third(self):
+        self.assertEqual(self.open_with(STORES[:2]), "short:2")
+        self.assertFalse(self.coordinator.running())
+        self.clock.tick(600)
+        self.poll(STORES[:3])  # a third store opens later in the day
+        self.assertEqual(self.auto.step(), "opened:3")
 
     def test_nobody_present_opens_nothing(self):
         for _ in range(10):
@@ -106,12 +114,12 @@ class OpeningWithPresentStores(_AutoCase):
         self.assertEqual(list((self.root / "rounds").glob("*.json")), [])
 
     def test_a_store_that_stopped_polling_is_left_out(self):
-        self.poll(STORES[:3])
+        self.poll(STORES[:4])
         self.auto.step()
         for _ in range(6):
             self.clock.tick(10)
-            self.poll(STORES[:2])  # the third closed
-        self.assertEqual(self.auto.step(), "opened:2")
+            self.poll(STORES[:3])  # the fourth closed
+        self.assertEqual(self.auto.step(), "opened:3")
 
     def test_the_join_window_waits_for_late_openers(self):
         self.poll(STORES[:1])

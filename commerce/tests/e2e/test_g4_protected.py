@@ -328,8 +328,8 @@ class Failures(_Case):
         self.assertEqual(rnd.state, "keys")
 
     def _small_round(self, n):
-        # D0029: no five-seller floor. One seller has no peer, so its mask is empty and the sum is
-        # its own delta; the meeting accepted that for now. A metric mean still needs five.
+        # D0029: three sellers are enough. With one, its mask is empty and the release minus the
+        # base is its delta; with two, each learns the other's. A metric mean still needs five.
         given = deltas(self.manifest)
         rnd = self.open(SELLERS[:n], min_clients=1)
         sessions, peers = self.keys(rnd, SELLERS[:n])
@@ -344,11 +344,20 @@ class Failures(_Case):
         self.assertEqual(rnd.metrics["loss_count"], n)
         self.assertIsNone(rnd.metrics["loss_mean"])
 
-    def test_one_open_seller_still_gives_a_round(self):
-        self._small_round(1)
+    def test_three_open_sellers_give_a_round(self):
+        self._small_round(3)
 
-    def test_two_open_sellers_still_give_a_round(self):
-        self._small_round(2)
+    def test_one_or_two_sellers_never_open_a_round(self):
+        for n in (1, 2):
+            self.assertEqual(self.code(self.open, SELLERS[:n], min_clients=1), "SCHEMA_INVALID", n)
+
+    def test_a_seller_masks_nothing_against_fewer_than_three_peers(self):
+        rnd = self.open(SELLERS[:3], min_clients=1)
+        sessions, peers = self.keys(rnd, SELLERS[:3])
+        two = dict(peers, keys=[k for k in peers["keys"] if k["seller_id"] != SELLERS[2]])
+        with self.assertRaises(ContractError) as caught:
+            sessions[SELLERS[0]].submit(two, self.manifest, deltas(self.manifest)[SELLERS[0]], {})
+        self.assertEqual(caught.exception.code, "SCHEMA_INVALID")
 
     def test_an_empty_cohort_or_a_wrapping_clip_is_refused(self):
         self.assertEqual(self.code(self.open, ()), "SCHEMA_INVALID")
