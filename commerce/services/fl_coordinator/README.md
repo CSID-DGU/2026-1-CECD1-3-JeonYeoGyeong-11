@@ -20,7 +20,7 @@
   - `provenance.json`은 학습된 release·random init·FL 라운드를 구분하는 로컬 운영 기록이며 서빙하지 않는다.
 - `service.Coordinator`: variant 하나의 상태다.
   - 운영자가 `open_round(cohort, RoundSettings(...))`로 라운드를 열며 cohort는 그때 고정된다. 열린 라운드는 한 번에 하나다.
-  - 누가 언제 라운드를 여는지(트리거)와 고정 라운드 수는 OQ08에서 정한다. 그때까지 라운드는 같은 프로세스 안에서만 연다(`app.state.coordinator`).
+  - 라운드는 운영자가 같은 프로세스 안에서 연다(`app.state.coordinator`). 합성 시연에서는 `commerce.deploy.fl_demo`가 고정 라운드 수만큼 연다(D0025). 판매자 쪽 참여는 C의 FL client가 시작하고 B는 스스로 학습하지 않는다([모델 경계](../../../docs/design/model.md) §5). 자동 스케줄러는 첫 범위 밖이다.
   - `RoundLedger`는 `ROUND_STATE_DIR`에 라운드마다 상태·기준 모델·deadline·cohort 크기·seed·결과 모델만 쓴다. delta·지표·비밀·참여자 ID는 쓰지 않는다.
   - 재시작하면 열려 있던 라운드를 `discarded`로 기록하고 그 round_id는 다시 쓰지 않는다.
   - `ROUND_STATE_DIR` 하나가 한 실행이다. 첫 라운드의 `seed`를 그 뒤 모든 라운드가 쓰며, 다른 seed로 열면 `ILLEGAL_STATE_TRANSITION`(`/seed`)이다. 재시작해도 같다. B는 판매자의 검증 고객을 이 seed로 고르므로([모델 경계](../../../docs/design/model.md) §6), seed가 바뀌면 검증 고객이 학습으로 넘어간다. seed를 바꾸려면 새 `ROUND_STATE_DIR`와 새 `REGISTRY_DIR`로 새 실행을 시작하고, 기준 release를 `import_release`로 다시 넣는다. 원장만 새로 하고 registry를 그대로 두면 옛 seed로 학습한 모델에서 새 seed 라운드가 시작돼, 새 검증 고객이 이미 학습에 쓰인 셈이 되고 B의 검증 손실이 낙관적으로 나온다.

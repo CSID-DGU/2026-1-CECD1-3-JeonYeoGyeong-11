@@ -17,8 +17,9 @@
 2. 공유 모델이 없을 때는 B의 대체 추천이 배지와 함께 나온다.
 3. base를 설치한 뒤에는 구매자 홈에 모델 추천이 나온다.
 4. 판매자 비교 화면에 네 칸이 나오고, 설치되지 않은 variant와 개인화 칸은 사유를 표시한다.
+5. (`test_g2_redelivery.py`) 주문 완료 때 B가 이벤트를 받기 전 실패하거나, 저장한 뒤 응답만 잃어도 A의 outbox에 남는다. 앱을 재시작하면 재전달되고 B 원장에는 정확히 한 번 반영된다.
 
-실행: `python -m commerce.tools.gate g2`(종료 코드 3). B 장애 뒤 재전달의 1회 반영 확인과 별도 프로세스 실행은 남은 항목이다.
+실행: `python -m commerce.tools.gate g2`(종료 코드 3). 별도 프로세스 실행(`commerce.deploy.fl_demo --rehearse`)은 남은 항목이다.
 
 `test_g3_flow.py`·`selfcheck_g3.py`는 g3용이다. B의 실제 `SellerRuntime`(CI 크기 `TINY_ARCHITECTURES`·`FakeText`)과 B의 g3 시나리오로 다음을 한 번에 돈다.
 1. 판매자 4곳이 base-0을 설치한다.
