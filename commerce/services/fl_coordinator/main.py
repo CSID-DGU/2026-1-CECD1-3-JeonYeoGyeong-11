@@ -128,6 +128,8 @@ async def _auto_loop(auto: AutoCohort, seconds: float) -> None:
             outcome = await asyncio.to_thread(auto.step)
         except ContractError as exc:
             outcome = "error:%s" % exc.code
+        except Exception as exc:  # one failed step (a registry read, say) must not stop the loop
+            outcome = "error:%s" % type(exc).__name__  # the type only: a message may name a path or seller
         if outcome != last:  # counts only, never a seller ID
             _log.info("auto cohort: %s", outcome)
             last = outcome

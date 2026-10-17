@@ -193,6 +193,24 @@ class FailedSend(_AutoCase):
         self.finish(STORES[:5], masked=STORES[:4])  # the retry fails as well
         self.miss_deadline()
         self.assertEqual(self.auto.step(), "dropped:4")
+        self.assertEqual(self.auto.step(), "gap")
+
+    def test_no_quick_retry_but_after_the_gap_the_stores_present_open_a_normal_round(self):
+        # D0029: fewer than five senders get no retry right away. The base gave no sum, so after
+        # the gap and a join window the stores present then open an ordinary round on it.
+        base = self.registry.latest()["model_version"]
+        self.assertEqual(self.open_with(STORES[:5]), "opened:5")
+        self.finish(STORES[:4])
+        self.miss_deadline()
+        self.assertEqual(self.auto.step(), "dropped:4")
+        self.assertEqual(self.auto.step(), "gap")
+        self.clock.tick(61)
+        self.assertEqual(self.open_with(STORES[:3]), "opened:3")
+        self.assertEqual(self.poll(STORES[:1])[STORES[0]]["model_version"], base)
+        self.assertEqual(self.finish(STORES[:3])["disposition"], "aggregated_on_time")
+        self.clock.tick(61)
+        self.poll(STORES[:3])
+        self.assertEqual(self.auto.step(), "waiting:3")  # on the new base; the summed one never opens again
 
     def test_the_discarded_round_refuses_a_late_masked_vector(self):
         self.open_with(STORES)

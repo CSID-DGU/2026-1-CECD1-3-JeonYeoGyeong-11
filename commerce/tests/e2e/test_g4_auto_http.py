@@ -105,6 +105,34 @@ class AutoCohortOverHttp(_AutoHttpCase):
         self.assertEqual(late.installed, new)
         self.assertEqual(self.states(), ["aggregated", "discarded"])
 
+    def test_the_auto_loop_survives_any_error_and_logs_only_its_type(self):
+        from commerce.services.fl_coordinator.main import _auto_loop
+
+        class Flaky:
+            calls = 0
+
+            def step(self):
+                Flaky.calls += 1
+                if Flaky.calls == 1:
+                    raise OSError("disk full at C:/secret/seller-990101")
+                return "idle"
+
+        async def run():
+            task = asyncio.create_task(_auto_loop(Flaky(), 0.01))
+            for _ in range(200):  # two seconds at most
+                if Flaky.calls >= 3 or task.done():
+                    break
+                await asyncio.sleep(0.01)
+            self.assertGreaterEqual(Flaky.calls, 3)  # it went on after the error
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        with self.assertLogs("fl_coordinator.auto", "INFO") as logs:
+            asyncio.run(run())
+        self.assertIn("auto cohort: error:OSError", logs.output[0])
+        self.assertNotIn("seller-990101", "".join(logs.output))
+
     def test_the_app_starts_and_stops_its_auto_loop(self):
         with TestClient(create_app(self.settings, auto_settings=AUTO)) as http:
             self.assertIsNotNone(http.app.state.auto)
