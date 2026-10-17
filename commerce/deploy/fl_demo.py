@@ -182,6 +182,18 @@ def _current_base(root: Path, seller_id: str, variant: str) -> str | None:
     return pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else None
 
 
+def _wait_round(coordinator, round_id: str, deadline_seconds: float, processes: list) -> str:
+    """The round's final ledger state, or "stalled" if a seller process ended or it outlived its deadline."""
+    give_up = time.monotonic() + deadline_seconds + 30  # the coordinator discards at the deadline
+    state = coordinator.round_state(round_id)
+    while state == "open":
+        if time.monotonic() > give_up or any(p.poll() is not None for p in processes):
+            return "stalled"
+        time.sleep(0.5)
+        state = coordinator.round_state(round_id)
+    return state
+
+
 def run(args) -> int:
     from commerce.packages.recommender import scenario as sc
     from commerce.services.fl_coordinator.service import RoundSettings
@@ -228,14 +240,7 @@ def run(args) -> int:
         for number in range(1, args.rounds + 1):
             config = coordinator.open_round(sc.COHORT, settings)
             print("round %d open: %s on %s" % (number, config["round_id"], config["model_version"]), flush=True)
-            give_up = time.monotonic() + args.deadline + 30  # the coordinator discards at the deadline
-            state = coordinator.round_state(config["round_id"])
-            while state == "open":
-                if time.monotonic() > give_up or any(p.poll() is not None for p in processes):
-                    state = "stalled"  # a seller process ended or nothing moves: stop opening rounds
-                    break
-                time.sleep(0.5)
-                state = coordinator.round_state(config["round_id"])
+            state = _wait_round(coordinator, config["round_id"], args.deadline, processes)
             results.append(state)
             if state == "stalled":
                 print("round %d stalled: a seller process ended or the round outlived its deadline" % number,
@@ -254,7 +259,7 @@ def run(args) -> int:
         ok = all(state == "aggregated" for state in results)
         print("FL DEMO %s: rounds=%s" % ("OK" if ok else "INCOMPLETE", ",".join(results)), flush=True)
         if args.rehearse:
-            checks = rehearse(plan, root, coordinator, args.variant, settings)
+            checks = rehearse(plan, root, coordinator, args.variant, settings, processes)
             failed = [name for name, passed, _ in checks if not passed]
             print("REHEARSAL %s: checks=%d failed=%s" % ("OK" if not failed else "FAILED", len(checks),
                                                           ",".join(failed) or "none"), flush=True)
@@ -280,7 +285,8 @@ def run(args) -> int:
             log.close()
 
 
-def rehearse(plan: dict, root: Path, coordinator, variant: str, settings) -> list[tuple[str, bool, str]]:
+def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
+             processes: list) -> list[tuple[str, bool, str]]:
     """Whole-flow checks over HTTP after the rounds (A screens + B runtime + C coordinator).
 
     The storefront is the seller outside the cohort, filled through A's demo seed. Every
@@ -290,7 +296,7 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings) -> lis
     import re
     import uuid
     import httpx
-    from dataclasses import replace
+    from commerce.packages.contracts.errors import ContractError
     from commerce.packages.recommender import scenario as sc
     from commerce.services.merchant_api import seed_demo_data as seed
 
@@ -351,13 +357,23 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings) -> lis
     with httpx.Client(base_url=plan[cohort_seller]["url"], timeout=60.0) as api:
         changed = api.post("/sellers/%s/catalog-items" % cohort_seller, json={
             "item_id_local": "rehearsal-live-item", "title_text": "리허설 상품", "display_price_minor": 1000})
-    guard = coordinator.open_round(sc.COHORT, replace(settings, deadline_seconds=20))
-    while coordinator.ledger.get(guard["round_id"])["state"] == "open":
-        time.sleep(0.5)
-    state = coordinator.ledger.get(guard["round_id"])["state"]
-    check("R7 a live catalog change on a cohort seller stops its FL: the round is discarded",
-          changed.status_code == 201 and state == "discarded" and coordinator.registry.latest()["model_version"] == latest,
-          "%s/%s" % (changed.status_code, state))
+    guard = coordinator.open_round(sc.COHORT, settings)
+    state = _wait_round(coordinator, guard["round_id"], settings.deadline_seconds, processes)
+
+    # The others submitted and lost their round; the changed seller sent nothing. A round that
+    # only ran out of time would show a missing submission from one of the others too.
+    def disposition(seller_id: str) -> str:
+        try:
+            return coordinator.result(seller_id, guard["round_id"])["disposition"]
+        except ContractError as exc:
+            return exc.code
+
+    dispositions = {seller_id: disposition(seller_id) for seller_id in sc.COHORT}
+    check("R7 a live catalog change on a cohort seller stops its FL: it sends nothing and the round is discarded",
+          changed.status_code == 201 and state == "discarded" and dispositions[cohort_seller] == "NOT_FOUND"
+          and all(dispositions[s] == "round_discarded" for s in sc.COHORT if s != cohort_seller)
+          and coordinator.registry.latest()["model_version"] == latest,
+          "%s/%s, %s" % (changed.status_code, state, ", ".join("%s:%s" % item for item in dispositions.items())))
 
     # R5 retries the home page, so a request that failed with 500 can still end in PASS.
     # The merchant logs are where an unhandled exception in any app shows up.

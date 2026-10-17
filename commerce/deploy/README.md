@@ -33,11 +33,11 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
   | R4 | A의 JSON 경로로 주문 → 수락 → 완료되고, B가 반영한다 |
   | R5 | 주문 뒤 구매자 홈에 모델 추천(FL base)이 나온다 |
   | R6 | 판매자 비교 화면에 T-G·R-G·T-P·R-P가 나온다 |
-  | R7 | cohort 판매자에 A 경로로 상품을 하나 등록하면 확인 파일과 내용이 달라져 그 판매자가 제출하지 않고, 다음 라운드는 폐기된다 |
+  | R7 | cohort 판매자에 A 경로로 상품을 하나 등록하면 확인 파일과 내용이 달라져 그 판매자가 제출하지 않고, 다음 라운드는 폐기된다. 나머지 두 판매자는 제출했다가 `round_discarded`를 받고, 상품을 등록한 판매자의 결과는 없다(NOT_FOUND). 마감만 지나 폐기된 라운드와 이렇게 구별한다 |
   | R8 | 어느 판매자 앱의 `merchant.log`에도 처리되지 않은 예외(Traceback)가 없다. R5는 홈을 다시 불러오므로 중간의 500을 놓칠 수 있어 따로 본다 |
   | R9 | coordinator가 쓴 파일(registry·라운드 원장·인증 파일·요청 로그 `fl/<variant>/coordinator.log`) 어디에도 판매자 원장의 고객·주문(basket)·purchase_event ID와 토큰 비밀이 없다. 상품 ID는 공개 정보라 보지 않는다 |
 
-- 사람이 직접 보려면 `--keep`을 붙이고 `http://127.0.0.1:8154/buyer/g3-seller-new/`(고객), `http://127.0.0.1:8154/seller/g3-seller-new/compare`(판매자)를 연다. 비밀번호는 A의 seed 출력에 있다.
+- 사람이 직접 보려면 `--keep`을 붙이고 `http://127.0.0.1:8154/buyer/g3-seller-new/`(고객), `http://127.0.0.1:8154/seller/g3-seller-new/compare`(판매자)를 연다. fl_demo는 seed 출력을 버리므로 계정은 A의 `commerce/services/merchant_api/seed_demo_data.py`를 본다(판매자 `_SELLER_ACCOUNT`, 고객 `cust-eunji` 등은 `_DEMO_PASSWORD`).
 - **실제 모델:** 인코더를 B가 고정한 revision으로 받은 뒤 `--encoder-dir <…/paraphrase-multilingual-MiniLM-L12-v2/e8f8c21…>`를 준다. 받는 방법은 `python -m commerce.evaluation.encoder_probe --download --only minilm-l12`이다. 학습된 release가 있으면 `--release-dir`, 없으면 base-0은 random init이다.
 - **측정** (2026-10-07, Windows 11·16 GB·Python 3.11.4, base-0 random init, B의 `snapshot_digest`는 !83 이전의 제안 구현을 임시로 넣어 실행):
   - CI 크기 모델: 2라운드와 리허설 7/7 통과, 약 54초.
