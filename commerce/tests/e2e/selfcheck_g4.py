@@ -8,8 +8,8 @@ import os
 import unittest
 
 REMAINING = (
-    "no customer transaction on the central side beyond the coordinator: central_api and temp files, with A and B"
-    " (fl_demo --rehearse R9 covers the coordinator's files and request log)",
+    "A and B confirm nothing of a transaction stays central once central_api stores data (CENTRAL_DB_PATH);"
+    " fl_demo --rehearse R9 already reads the coordinator's files, A's central log and both temp folders",
     "real-data protected rounds enabled only after the items above",
 )
 

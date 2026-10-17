@@ -9,11 +9,11 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 
 합성 FL 시연은 `python -m commerce.deploy.fl_demo`만 켠다([결정](../../docs/design/decisions.md) D0025).
 - 새 시연 폴더(`commerce/deploy/var/fl_demo/<시각>/`)에 B의 g3 시나리오로 판매자 4곳을 만들고, 판매자마다 생성한 입력의 내용 해시를 확인 파일로 남긴다.
-- coordinator(8250)는 이 프로세스에서, 판매자 앱(8151~)은 별도 프로세스에서 띄우고 `--rounds`만큼 라운드를 연다. 네 번째 판매자는 cohort 밖이라 새 base만 설치한다.
+- coordinator(8250)는 이 프로세스에서, A의 중앙 앱(8249)과 판매자 앱(8151~)은 별도 프로세스에서 띄우고 `--rounds`만큼 라운드를 연다. 네 번째 판매자는 cohort 밖이라 새 base만 설치한다.
 - 기본은 CI 크기 모델이라 인코더가 필요 없다. 실제 모델은 `--encoder-dir`·`--release-dir`을 준다. `--keep`이면 끝난 뒤에도 판매자 앱을 유지한다.
 - `--tamper <판매자>`는 확인 파일을 쓴 뒤 생성기 밖 구매를 한 건 넣는다. 그 판매자는 제출하지 않고 라운드는 폐기된다(OQ17 보호의 시연).
 - B runtime의 `snapshot_digest`(!83)로 입력을 확인한다. runtime에 그 메서드가 없으면 준비 단계에서 멈춘다.
-- 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에 남는다.
+- 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에, 중앙 앱의 출력은 `<시연 폴더>/central/central.log`에 남는다.
 - `--mode protected`는 같은 흐름을 D0026 보호 라운드로 돈다. 보호 cohort는 5명 이상이라 같은 생성기로 판매자 2곳(`g3-seller-d`·`g3-seller-e`)을 더 만들어 cohort 5곳 + cohort 밖 1곳이 된다. coordinator는 마스크 벡터의 합만 보고, release의 `provenance.json`에 `"mode":"protected"`가 남는다. 확인 파일은 그대로 필요하다(실데이터 보호 라운드는 G4의 마지막 단계). 이 모드는 D0025 수정(2026-10-17)으로 허용한다.
 
 ### 전체 기능 리허설
@@ -37,8 +37,8 @@ R7은 일부러 폐기되는 라운드라 라운드 마감(`--deadline`, 기본 
   | R5 | 주문 뒤 구매자 홈에 모델 추천(FL base)이 나온다 |
   | R6 | 판매자 비교 화면에 T-G·R-G·T-P·R-P가 나온다 |
   | R7 | cohort 판매자에 A 경로로 상품을 하나 등록하면 확인 파일과 내용이 달라져 그 판매자가 제출하지 않고, 다음 라운드는 폐기된다. 나머지 두 판매자는 제출했다가 `round_discarded`를 받고, 상품을 등록한 판매자의 결과는 없다(NOT_FOUND). `--mode protected`에서는 키 단계에서 멈추므로 그 판매자만 키를 보내지 않았는지 본다. 그 판매자의 `merchant.log`에만 입력 확인 거부 경고가 있어야 한다. 마감만 지나 폐기된 라운드나 멈춘 판매자와 이렇게 구별한다 |
-  | R8 | 어느 판매자 앱의 `merchant.log`에도, coordinator의 `fl/<variant>/coordinator.log`에도 처리되지 않은 예외(Traceback)가 없다. R5는 홈을 다시 불러오므로 중간의 500을 놓칠 수 있어 따로 본다 |
-  | R9 | coordinator가 쓴 파일(registry·라운드 원장·인증 파일·요청 로그 `fl/<variant>/coordinator.log`) 어디에도 판매자 원장의 고객·주문(basket)·purchase_event ID와 토큰 비밀이 없다. 상품 ID는 공개 정보라 보지 않는다 |
+  | R8 | 어느 판매자 앱의 `merchant.log`에도, coordinator의 `fl/<variant>/coordinator.log`에도, A 중앙 앱의 `central/central.log`에도 처리되지 않은 예외(Traceback)가 없다. R5는 홈을 다시 불러오므로 중간의 500을 놓칠 수 있어 따로 본다 |
+  | R9 | 중앙 쪽이 쓴 파일 어디에도 판매자 원장의 고객·주문(basket)·purchase_event ID와 토큰 비밀이 없다. 판매자 폴더를 뺀 시연 폴더 전체를 본다: coordinator의 registry·라운드 원장·인증 파일·요청 로그(`fl/<variant>/coordinator.log`), A의 중앙 앱 로그(`central/central.log`), 두 쪽의 임시 폴더(`fl/tmp`·`central/tmp`). 판매자 앱의 임시 파일은 각 판매자 폴더(`<seller>/tmp`)에 둔다. 상품 ID는 공개 정보라 보지 않는다 |
 
 - 사람이 직접 보려면 `--keep`을 붙이고 `http://127.0.0.1:8154/buyer/g3-seller-new/`(고객), `http://127.0.0.1:8154/seller/g3-seller-new/compare`(판매자)를 연다. fl_demo는 seed 출력을 버리므로 계정은 A의 `commerce/services/merchant_api/seed_demo_data.py`를 본다(판매자 `_SELLER_ACCOUNT`, 고객 `cust-eunji` 등은 `_DEMO_PASSWORD`).
 - **실제 모델:** 인코더를 B가 고정한 revision으로 받은 뒤 `--encoder-dir <…/paraphrase-multilingual-MiniLM-L12-v2/e8f8c21…>`를 준다. 받는 방법은 `python -m commerce.evaluation.encoder_probe --download --only minilm-l12`이다. 학습된 release가 있으면 `--release-dir`, 없으면 base-0은 random init이다.

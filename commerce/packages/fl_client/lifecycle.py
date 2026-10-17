@@ -123,9 +123,10 @@ class FLClient:
         submitting = []
         try:
             if self.config.mode == "protected":
-                submitting.append(True)  # its key goes out before training: never join the same round twice
+                # its key goes out before training: once it is sent, never join the same round twice
                 ack = rounds.participate_protected(self.runtime, self.jobs, transport, variant, config=config,
                                                    check_input=self._check_input,
+                                                   before_key=lambda: submitting.append(True),
                                                    poll_seconds=self.config.poll_seconds)
             else:
                 ack = rounds.participate(self.runtime, self.jobs, transport, variant, config=config,

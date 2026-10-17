@@ -29,6 +29,7 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -37,6 +38,7 @@ from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 COORDINATOR_PORT = 8250  # apart from run_local's 8200 so both can run
+CENTRAL_PORT = 8249  # A's central app, apart from run_local's 8000
 MERCHANT_BASE_PORT = 8150  # seller i listens on 8150 + i
 GENERATOR = "commerce.packages.recommender.scenario.g3"
 MODES = ("synthetic_plaintext", "protected")
@@ -201,6 +203,17 @@ def _wait_health(url: str, service: str, seconds: float = 120.0) -> None:
         time.sleep(0.3)
 
 
+def _temp_dir(folder: Path) -> Path:
+    path = folder / "tmp"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _temp_env(folder: Path) -> dict:
+    temp = str(_temp_dir(folder))
+    return dict(os.environ, TMP=temp, TEMP=temp, TMPDIR=temp)
+
+
 def _current_base(root: Path, seller_id: str, variant: str) -> str | None:
     pointer = _paths(root, seller_id)[1] / "base" / variant / "CURRENT"  # working-agreement §3 layout
     return pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else None
@@ -235,12 +248,24 @@ def run(args) -> int:
                    storefront_from_a=args.rehearse, mode=args.mode)
     if args.tamper:
         _tamper(root, args.tamper, tiny, args.encoder_dir, args.mode)
+    # Temp files go under the demo root, central ones apart from each seller's, so R9 can read
+    # what the central side left there.
+    tempfile.tempdir = str(_temp_dir(root / "fl"))
     coordinator, server, thread = _serve_coordinator(root, args.variant, args.mode)
     coordinator_url = "http://127.0.0.1:%d" % COORDINATOR_PORT
+    central_url = "http://127.0.0.1:%d" % CENTRAL_PORT
     processes: list[subprocess.Popen] = []
     logs: list = []
     try:
         _wait_health(coordinator_url, "coordinator")
+        central_env = dict(_temp_env(root / "central"), PYTHONUNBUFFERED="1")  # log lines reach the file at once
+        log = open(root / "central" / "central.log", "ab")  # A's central app: requests and errors, for R9
+        logs.append(log)
+        processes.append(subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "commerce.services.central_api.main:app", "--host", "127.0.0.1",
+             "--port", str(CENTRAL_PORT)], cwd=ROOT, env=central_env, stdout=log,
+            stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0))
+        _wait_health(central_url, "central")
         for i, (seller_id, info) in enumerate(plan.items(), start=1):
             port = MERCHANT_BASE_PORT + i
             command = [sys.executable, "-m", "commerce.deploy.fl_demo", "merchant", "--root", str(root),
@@ -250,7 +275,7 @@ def run(args) -> int:
                 command += ["--encoder-dir", args.encoder_dir]
             if not info["in_cohort"]:
                 command.append("--install-only")
-            env = dict(os.environ, FL_DEMO_TOKEN=info["token"])  # not on the command line
+            env = dict(_temp_env(root / seller_id), FL_DEMO_TOKEN=info["token"])  # not on the command line
             log_path = root / seller_id / "merchant.log"  # errors of this seller's app, for diagnosis
             log_path.parent.mkdir(parents=True, exist_ok=True)
             log = open(log_path, "ab")
@@ -288,7 +313,8 @@ def run(args) -> int:
         ok = all(state == "aggregated" for state in results)
         print("FL DEMO %s: rounds=%s" % ("OK" if ok else "INCOMPLETE", ",".join(results)), flush=True)
         if args.rehearse:
-            checks = rehearse(plan, root, coordinator, args.variant, settings, _cohort(args.mode), processes)
+            checks = rehearse(plan, root, coordinator, args.variant, settings, _cohort(args.mode), central_url,
+                              processes)
             failed = [name for name, passed, _ in checks if not passed]
             print("REHEARSAL %s: checks=%d failed=%s" % ("OK" if not failed else "FAILED", len(checks),
                                                           ",".join(failed) or "none"), flush=True)
@@ -315,7 +341,7 @@ def run(args) -> int:
 
 
 def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
-             cohort: tuple[str, ...], processes: list) -> list[tuple[str, bool, str]]:
+             cohort: tuple[str, ...], central_url: str, processes: list) -> list[tuple[str, bool, str]]:
     """Whole-flow checks over HTTP after the rounds (A screens + B runtime + C coordinator).
 
     The storefront is the seller outside the cohort, filled through A's demo seed. Every
@@ -426,20 +452,23 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
               "%s:%s" % item for item in outcome.items()), ",".join(refused) or "none"))
 
     # R5 retries the home page, so a request that failed with 500 can still end in PASS.
-    # The merchant logs and the coordinator's log are where an unhandled exception shows up.
+    # The merchant logs, the coordinator's log and A's central log are where an unhandled exception shows up.
     crashed = {}
     logs = {seller_id: root / seller_id / "merchant.log" for seller_id in plan}
     logs["coordinator"] = root / "fl" / variant / "coordinator.log"
+    logs["central"] = root / "central" / "central.log"
     for name, path in logs.items():
         text = path.read_bytes().decode("utf-8", "replace")
         if text.count("Traceback (most recent call last)"):
             crashed[name] = text.count("Traceback (most recent call last)")
-    check("R8 no seller app and not the coordinator logged an unhandled exception", not crashed,
+    check("R8 no seller app, central app or coordinator logged an unhandled exception", not crashed,
           ", ".join("%s:%d" % item for item in sorted(crashed.items())) or "0 tracebacks")
 
     # Every customer, order (basket) and purchase_event ID that any seller's ledger holds, and
-    # every token secret, looked for in everything the coordinator wrote: registry, round
-    # ledger, auth file and its request log. Item IDs are public catalog data and not checked.
+    # every token secret, looked for in everything the central side wrote: the coordinator's
+    # registry, round ledger, auth file and request log, A's central app log, and both temp
+    # folders. That is the whole demo root except the seller folders. Item IDs are public
+    # catalog data and not checked.
     from commerce.packages.recommender.feature_store import FeatureStore
     secrets_ = set()
     for seller_id in plan:
@@ -447,13 +476,16 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
         for basket in snap.baskets:
             secrets_ |= {basket.customer_id_local, basket.basket_id_local, basket.purchase_event_id}
         secrets_.add(plan[seller_id]["token"].split(".", 1)[1])
-    central = [path for path in (root / "fl").rglob("*") if path.is_file()]
+    httpx.get(central_url + "/healthz", timeout=5.0, trust_env=False)  # a request in A's central log
+    central = [path for path in root.rglob("*") if path.is_file() and path.relative_to(root).parts[0] not in plan]
     found = {path.relative_to(root).as_posix(): sum(1 for s in secrets_ if s.encode("utf-8") in path.read_bytes())
              for path in central}
     found = {path: hits for path, hits in found.items() if hits}
-    check("R9 nothing of a transaction or a token is in the coordinator's files or log", not found and central,
+    areas = sorted({path.relative_to(root).parts[0] for path in central})
+    check("R9 nothing of a transaction or a token is on the central side (coordinator, central app, logs, temp)",
+          not found and "fl" in areas and "central" in areas,
           ", ".join("%s:%d" % item for item in sorted(found.items()))
-          or "%d identifiers, %d files" % (len(secrets_), len(central)))
+          or "%d identifiers, %d files in %s" % (len(secrets_), len(central), "+".join(areas)))
     return checks
 
 
