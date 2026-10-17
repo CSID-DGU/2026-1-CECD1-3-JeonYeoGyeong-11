@@ -5,6 +5,7 @@
 # Pulls the branch, installs any changed packages, keeps the data (orders/features) and restarts.
 # Pass --fresh-data to rebuild the six stores' demo data as well.
 set -euo pipefail
+main() {  # read the whole script before running: the cp below replaces this very file
 ROOT=~/oioo
 export PATH="$HOME/.local/bin:$PATH" PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 cd "$ROOT/app"
@@ -21,3 +22,5 @@ if [ "${1:-}" = "--fresh-data" ]; then
   "$ROOT/venv/bin/python" -m commerce.services.merchant_api.restaurant_dataset --stores 6 --now today | tail -6
 fi
 exec "$ROOT/run.sh"
+}
+main "$@"
