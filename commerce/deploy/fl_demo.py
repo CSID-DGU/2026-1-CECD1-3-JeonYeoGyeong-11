@@ -104,7 +104,7 @@ def prepare(root: Path, *, tiny: bool, encoder_dir: str | None, release_dir: str
             if in_cohort:
                 expected = _expected_digest(seller)
                 if not hasattr(runtime, "snapshot_digest"):
-                    raise SystemExit("B's runtime has no snapshot_digest yet (D0025); the demo cannot attest its input")
+                    raise SystemExit("B's runtime has no snapshot_digest (D0025); the demo cannot attest its input")
                 if runtime.snapshot_digest(runtime.get_local_data_ref()) != expected:
                     raise SystemExit("seller %s: the store does not hold exactly the generated input" % seller_id)
                 write_attestation(attest, seller_id, expected, GENERATOR)

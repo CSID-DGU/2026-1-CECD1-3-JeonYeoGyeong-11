@@ -12,7 +12,7 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 - coordinator(8250)는 이 프로세스에서, 판매자 앱(8151~)은 별도 프로세스에서 띄우고 `--rounds`만큼 라운드를 연다. 네 번째 판매자는 cohort 밖이라 새 base만 설치한다.
 - 기본은 CI 크기 모델이라 인코더가 필요 없다. 실제 모델은 `--encoder-dir`·`--release-dir`을 준다. `--keep`이면 끝난 뒤에도 판매자 앱을 유지한다.
 - `--tamper <판매자>`는 확인 파일을 쓴 뒤 생성기 밖 구매를 한 건 넣는다. 그 판매자는 제출하지 않고 라운드는 폐기된다(OQ17 보호의 시연).
-- B runtime의 `snapshot_digest`가 있어야 돈다. 없으면 준비 단계에서 멈춘다.
+- B runtime의 `snapshot_digest`(!83)로 입력을 확인한다. runtime에 그 메서드가 없으면 준비 단계에서 멈춘다.
 - 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에 남는다.
 
 ### 전체 기능 리허설
@@ -39,7 +39,7 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 
 - 사람이 직접 보려면 `--keep`을 붙이고 `http://127.0.0.1:8154/buyer/g3-seller-new/`(고객), `http://127.0.0.1:8154/seller/g3-seller-new/compare`(판매자)를 연다. 비밀번호는 A의 seed 출력에 있다.
 - **실제 모델:** 인코더를 B가 고정한 revision으로 받은 뒤 `--encoder-dir <…/paraphrase-multilingual-MiniLM-L12-v2/e8f8c21…>`를 준다. 받는 방법은 `python -m commerce.evaluation.encoder_probe --download --only minilm-l12`이다. 학습된 release가 있으면 `--release-dir`, 없으면 base-0은 random init이다.
-- **측정** (2026-10-07, Windows 11·16 GB·Python 3.11.4, base-0 random init, B의 `snapshot_digest`는 아래 제안 구현을 임시로 넣어 실행):
+- **측정** (2026-10-07, Windows 11·16 GB·Python 3.11.4, base-0 random init, B의 `snapshot_digest`는 !83 이전의 제안 구현을 임시로 넣어 실행):
   - CI 크기 모델: 2라운드와 리허설 7/7 통과, 약 54초.
   - 실제 모델(MiniLM, R_lm): 1라운드 63초, 2라운드 71초, 리허설 7/7 통과.
   - 실제 모델 10라운드: 10라운드 모두 집계, 리허설 7/7, 152초, 판매자 로그 오류 0건.
