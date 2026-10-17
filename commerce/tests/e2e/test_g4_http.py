@@ -108,7 +108,7 @@ class ProtectedRoundOverHttp(_ProtectedCase):
         self.run_cohort(config, sellers)
         entry = self.coordinator.ledger.get(config["round_id"])
         self.assertLessEqual(set(entry), {"round_id", "state", "model_version", "deadline", "cohort_size", "seed",
-                                          "result_model_version", "reason", "base_weights_sha256"})
+                                          "result_model_version", "reason", "base_tensors_sha256"})
         stored = b"".join(path.read_bytes() for path in self.root.rglob("*") if path.is_file()
                           and path.suffix == ".json" and "auth" not in path.name)
         for seller in COHORT:
@@ -164,6 +164,35 @@ class ProtectedFailures(_ProtectedCase):
             self.open()
         self.assertEqual((caught.exception.code, caught.exception.field_path),
                          ("ILLEGAL_STATE_TRANSITION", "/model_version"))
+
+    def assert_no_second_sum_on_model_0(self, coordinator, tensors):
+        """model-0's weights registered again (as `tensors`) and made latest cannot open a protected round."""
+        coordinator.registry.register("model-0-again", self.manifest, tensors)
+        with self.assertRaises(ContractError) as caught:
+            coordinator.open_round(COHORT, RoundSettings(deadline_seconds=60))
+        self.assertEqual((caught.exception.code, caught.exception.field_path),
+                         ("ILLEGAL_STATE_TRANSITION", "/model_version"))
+
+    def test_the_same_weights_in_another_tensor_order_count_as_the_same_base(self):
+        sellers = [self.seller(s) for s in COHORT]
+        self.run_cohort(self.open(), sellers)
+        tensors = self.coordinator.registry.tensors("model-0")
+        reordered = dict(reversed(list(tensors.items())))  # other npz bytes, the same weights
+        self.assert_no_second_sum_on_model_0(self.coordinator, reordered)
+
+    def test_a_sum_published_just_before_a_restart_still_counts(self):
+        sellers = [self.seller(s) for s in COHORT]
+        config = self.open()
+        self.run_cohort(config, sellers)
+        # The coordinator stopped after the release went out but before the ledger said so.
+        path = self.settings.round_state_dir / (config["round_id"] + ".json")
+        entry = json.loads(path.read_bytes())
+        path.write_bytes(json.dumps(dict(entry, state="open", result_model_version=None)).encode())
+        restarted = TestClient(create_app(self.settings))
+        self.addCleanup(restarted.close)
+        coordinator = restarted.app.state.coordinator
+        self.assertEqual(coordinator.ledger.get(config["round_id"])["state"], "aggregated")
+        self.assert_no_second_sum_on_model_0(coordinator, coordinator.registry.tensors("model-0"))
 
     def test_a_member_that_did_not_complete_submits_nothing_and_the_round_is_discarded(self):
         sellers = [self.seller(s, completed=(s != COHORT[2])) for s in COHORT]
