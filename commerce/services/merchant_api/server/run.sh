@@ -22,8 +22,11 @@ if ! tmux has-session -t oioo 2>/dev/null; then
 fi
 for w in stores gateway; do tmux kill-window -t "oioo:$w" 2>/dev/null || true; done
 sleep 1
-tmux new-window -t oioo -n stores "cd $ROOT/app && $PY -m commerce.services.merchant_api.serve_demo --merchants 6 2>&1 | tee $ROOT/stores.log"
-tmux new-window -t oioo -n gateway "cd $ROOT/app && $PY -m commerce.services.merchant_api.gateway --port 8100 2>&1 | tee $ROOT/gateway.log"
+# a tmux window runs in the tmux server's environment, not this script's: each window loads the
+# env file itself (MERCHANT_SECRET, GATEWAY_ACCESS_CODE), so no secret shows up in a command line
+ENV_LOAD="set -a; . $ROOT/env; set +a"
+tmux new-window -t oioo -n stores "$ENV_LOAD; cd $ROOT/app && $PY -m commerce.services.merchant_api.serve_demo --merchants 6 2>&1 | tee $ROOT/stores.log"
+tmux new-window -t oioo -n gateway "$ENV_LOAD; cd $ROOT/app && $PY -m commerce.services.merchant_api.gateway --port 8100 2>&1 | tee $ROOT/gateway.log"
 if ! tmux list-windows -t oioo -F '#W' | grep -qx tunnel; then
   rm -f "$ROOT/tunnel.log"
   tmux new-window -t oioo -n tunnel "$TUNNEL"
