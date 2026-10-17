@@ -15,8 +15,8 @@ from unittest import mock
 import numpy as np
 
 from commerce.packages.contracts.errors import ContractError, JobBusyError
-from commerce.packages.contracts.ids import manifest_hash, purchase_event_id
-from commerce.packages.contracts.ports import RecommenderRuntime
+from commerce.packages.contracts.ids import manifest_hash, purchase_event_id, snapshot_digest
+from commerce.packages.contracts.ports import RecommenderRuntime, SnapshotDigest
 from commerce.packages.recommender import seller_runtime
 from commerce.packages.recommender.feature_store import FeatureStore
 from commerce.packages.recommender.harex import HarexConfig
@@ -524,6 +524,35 @@ class TrainRoundTest(Base):
         self.assertEqual(planned_steps(100, dict(config, max_local_epochs=0)), 40)
         self.assertEqual(planned_steps(100, dict(config, local_steps=0)), 0)
         self.assertEqual(planned_steps(0, config), 0)
+
+
+class SnapshotDigestTest(Base):
+    """D0025: the runtime's digest equals ids.snapshot_digest over what was written."""
+
+    def test_digest_matches_what_was_written_and_stays_pinned(self):
+        self.assertIsInstance(self.runtime, SnapshotDigest)
+        items = {"item-%02d" % i: item(i) for i in range(1, N_ITEMS + 1)}
+        for i in range(1, N_ITEMS + 1):
+            self.runtime.upsert_catalog_item(item(i), i)
+        events = history()
+        for e in events:
+            self.runtime.ingest_purchase_event(e)
+        self.assertEqual(sorted(items), sorted(self.runtime.store.snapshot().catalog))
+        ref = self.runtime.get_local_data_ref()
+        expected = snapshot_digest([e["purchase_event_id"] for e in reversed(events)], items)
+        self.assertEqual(self.runtime.snapshot_digest(ref), expected)
+        # A later event or catalog version changes the current snapshot, not the pinned one.
+        self.runtime.ingest_purchase_event(event("cust-00", "late-1", START + timedelta(days=60), [1]))
+        self.runtime.upsert_catalog_item(item(2, status="inactive"), 100)
+        self.assertEqual(self.runtime.snapshot_digest(ref), expected)
+        self.assertNotEqual(self.runtime.snapshot_digest(self.runtime.get_local_data_ref()), expected)
+
+    def test_a_ref_of_another_seller_or_a_changed_tag_is_refused(self):
+        self.fill()
+        ref = self.runtime.get_local_data_ref()
+        with self.assertRaises(ContractError) as caught:
+            self.runtime.snapshot_digest(ref[:-1] + ("0" if ref[-1] != "0" else "1"))
+        self.assertEqual(caught.exception.code, "FORBIDDEN")
 
 
 class AgreementTest(Base):

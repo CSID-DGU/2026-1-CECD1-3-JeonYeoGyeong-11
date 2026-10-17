@@ -23,7 +23,7 @@ A가 제공한 B runtime과 동일한 jobs 객체를 사용한다. `await start(
   - 설정한 variant를 B 호출에 그대로 넘긴다.
 - `rounds.install_latest`: latest → manifest·weights 검증 → B `install_release`. 라운드 참가 이력이 없는 신규 판매자도 같다.
 - `secure_mask.MaskingSession`: D0026 보호 라운드의 판매자 쪽.
-- `rounds.participate_protected`: 보호 라운드 한 번. 라운드 모델과 입력을 확인한 뒤 새 키를 보내고, 학습한 뒤 peers를 기다려 마스크 벡터를 낸다. 학습을 끝내지 못하면 아무것도 내지 않고 라운드는 deadline에 폐기된다. `FLClient`는 `mode="protected"`일 때 이 함수로 참여한다.
+- `rounds.participate_protected`: 보호 라운드 한 번. 라운드 모델과 입력을 확인한 뒤 새 키를 보내고, 학습한 뒤 peers를 기다려 마스크 벡터를 낸다. 학습을 끝내지 못하면 아무것도 내지 않고 라운드는 deadline에 폐기된다. `FLClient`는 `mode="protected"`일 때 이 함수로 참여한다. 키를 보내기 전에 일시 오류가 나면 다음 폴링에 같은 라운드를 다시 시도하고, 키를 보낸 뒤에는 그 라운드에 다시 참여하지 않는다. `cryptography`는 이 함수 안에서만 불러오므로 FL을 끈 판매자 앱은 없어도 시작한다.
   - 라운드마다 새 X25519 키를 만들고, 상대마다 HKDF-SHA256으로 키를 유도해 ChaCha20 키스트림을 마스크로 쓴다(`cryptography`).
   - delta를 manifest 순서로 펼쳐 `[-clip, clip]`·소수 20비트로 양자화하고, 지표 4칸(loss·grad norm의 합과 유효 수, 64·소수 10비트)을 붙인다.
   - peers 목록에서 자기 공개키가 바뀌었으면 `FORBIDDEN`으로 제출하지 않는다. 마스크를 만든 뒤 비밀키를 버리고, 재시도에는 같은 바이트를 돌려준다.

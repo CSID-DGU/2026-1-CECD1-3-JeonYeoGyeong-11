@@ -9,6 +9,8 @@ from outside the cohort, and a second protected sum on a base that already gave 
 values only; real-data protected rounds stay off (the client needs a synthetic attestation).
 """
 import json
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -64,6 +66,17 @@ class _ProtectedCase(unittest.TestCase):
     def open(self, deadline_seconds=60):
         return self.coordinator.open_round(COHORT, RoundSettings(deadline_seconds=deadline_seconds))
 
+    def client(self, seller_id):
+        """The seller's FL client loop on attested input, wired to the in-process coordinator."""
+        runtime, jobs, transport = self.seller(seller_id)
+        path = self.root / ("%s.attest.json" % seller_id)
+        write_attestation(path, seller_id, runtime.expected_digest(), "g4-test")
+        client = FLClient(runtime, jobs, FLClientConfig(
+            enabled=True, mode="protected", model_variant=VARIANT, coordinator_url="http://unused",
+            token=self.tokens[seller_id], synthetic_attestation=path, poll_seconds=0.05))
+        client._transport, client._attestation = transport, load_attestation(path)  # skip start()'s socket
+        return client
+
     def run_cohort(self, config, sellers):
         """Every member's protected path at once, as five seller processes would run it."""
         def one(entry):
@@ -108,28 +121,56 @@ class ProtectedRoundOverHttp(_ProtectedCase):
         self.run_cohort(config, sellers)
         entry = self.coordinator.ledger.get(config["round_id"])
         self.assertLessEqual(set(entry), {"round_id", "state", "model_version", "deadline", "cohort_size", "seed",
-                                          "result_model_version", "reason", "base_weights_sha256"})
+                                          "result_model_version", "reason", "base_tensors_sha256"})
         stored = b"".join(path.read_bytes() for path in self.root.rglob("*") if path.is_file()
                           and path.suffix == ".json" and "auth" not in path.name)
         for seller in COHORT:
             self.assertNotIn(seller.encode(), stored)  # no seller ID in the ledger or registry metadata
 
     def test_the_client_loop_runs_a_protected_round_on_attested_input(self):
-        clients = []
-        for seller_id in COHORT:
-            runtime, jobs, transport = self.seller(seller_id)
-            path = self.root / ("%s.attest.json" % seller_id)
-            write_attestation(path, seller_id, runtime.expected_digest(), "g4-test")
-            client = FLClient(runtime, jobs, FLClientConfig(
-                enabled=True, mode="protected", model_variant=VARIANT, coordinator_url="http://unused",
-                token=self.tokens[seller_id], synthetic_attestation=path, poll_seconds=0.05))
-            client._transport, client._attestation = transport, load_attestation(path)  # skip start()'s socket
-            clients.append(client)
+        clients = [self.client(seller_id) for seller_id in COHORT]
         config = self.open()
         with ThreadPoolExecutor(len(clients)) as pool:
             list(pool.map(lambda c: c.tick(), clients))
         self.assertEqual({c.last_outcome for c in clients}, {"round:aggregated_on_time", "round:accepted_on_time"})
         self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "aggregated")
+
+    def test_a_failure_before_the_key_is_sent_tries_the_same_round_again(self):
+        clients = [self.client(seller_id) for seller_id in COHORT]
+        flaky = clients[0].runtime
+        original = flaky.get_local_data_ref
+        def fails_once():
+            flaky.get_local_data_ref = original
+            raise OSError("disk busy")
+        flaky.get_local_data_ref = fails_once
+        config = self.open()
+        with self.assertRaises(OSError):
+            clients[0].tick()
+        self.assertNotIn(config["round_id"], clients[0].joined)  # no key went out: the round is still open to it
+        with ThreadPoolExecutor(len(clients)) as pool:
+            list(pool.map(lambda c: c.tick(), clients))
+        self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "aggregated")
+
+    def test_a_failure_after_the_key_is_sent_never_joins_the_round_again(self):
+        client = self.client(COHORT[0])
+        original = client._transport.send_key
+        def sent_then_lost(round_id, message):
+            original(round_id, message)
+            raise OSError("connection reset")  # the key arrived, the answer did not
+        client._transport.send_key = sent_then_lost
+        config = self.open()
+        with self.assertRaises(OSError):
+            client.tick()
+        self.assertIn(config["round_id"], client.joined)
+
+
+class SellerAppWithoutCryptography(unittest.TestCase):
+    def test_the_seller_app_and_the_policy_check_import_without_it(self):
+        """Only a protected round needs cryptography; a seller with FL off must start without it."""
+        code = ("import sys; sys.modules['cryptography'] = None; "
+                "import commerce.services.merchant_api.main, commerce.tools.policycheck")
+        run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr[-2000:])
 
 
 class ProtectedFailures(_ProtectedCase):
@@ -164,6 +205,35 @@ class ProtectedFailures(_ProtectedCase):
             self.open()
         self.assertEqual((caught.exception.code, caught.exception.field_path),
                          ("ILLEGAL_STATE_TRANSITION", "/model_version"))
+
+    def assert_no_second_sum_on_model_0(self, coordinator, tensors):
+        """model-0's weights registered again (as `tensors`) and made latest cannot open a protected round."""
+        coordinator.registry.register("model-0-again", self.manifest, tensors)
+        with self.assertRaises(ContractError) as caught:
+            coordinator.open_round(COHORT, RoundSettings(deadline_seconds=60))
+        self.assertEqual((caught.exception.code, caught.exception.field_path),
+                         ("ILLEGAL_STATE_TRANSITION", "/model_version"))
+
+    def test_the_same_weights_in_another_tensor_order_count_as_the_same_base(self):
+        sellers = [self.seller(s) for s in COHORT]
+        self.run_cohort(self.open(), sellers)
+        tensors = self.coordinator.registry.tensors("model-0")
+        reordered = dict(reversed(list(tensors.items())))  # other npz bytes, the same weights
+        self.assert_no_second_sum_on_model_0(self.coordinator, reordered)
+
+    def test_a_sum_published_just_before_a_restart_still_counts(self):
+        sellers = [self.seller(s) for s in COHORT]
+        config = self.open()
+        self.run_cohort(config, sellers)
+        # The coordinator stopped after the release went out but before the ledger said so.
+        path = self.settings.round_state_dir / (config["round_id"] + ".json")
+        entry = json.loads(path.read_bytes())
+        path.write_bytes(json.dumps(dict(entry, state="open", result_model_version=None)).encode())
+        restarted = TestClient(create_app(self.settings))
+        self.addCleanup(restarted.close)
+        coordinator = restarted.app.state.coordinator
+        self.assertEqual(coordinator.ledger.get(config["round_id"])["state"], "aggregated")
+        self.assert_no_second_sum_on_model_0(coordinator, coordinator.registry.tensors("model-0"))
 
     def test_a_member_that_did_not_complete_submits_nothing_and_the_round_is_discarded(self):
         sellers = [self.seller(s, completed=(s != COHORT[2])) for s in COHORT]

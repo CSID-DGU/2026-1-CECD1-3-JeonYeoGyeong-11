@@ -34,7 +34,7 @@ from commerce.packages.contracts.types import Payload
 from commerce.packages.fl_client.secure_mask import clip_for
 from commerce.services.fl_coordinator.protected_round import ProtectedRound
 from commerce.services.fl_coordinator.round_core import (
-    SAFE_ID, ModelRegistry, SyntheticRound, atomic_write, check_contract,
+    SAFE_ID, ModelRegistry, SyntheticRound, atomic_write, check_contract, tensors_digest,
 )
 
 MODES = ("protected", "synthetic_plaintext")
@@ -96,13 +96,21 @@ class RoundLedger:
         if entry.get("seed") is not None:
             self.seed = entry["seed"]
 
-    def summed(self, base_weights_sha256: str) -> bool:
+    def summed(self, base_tensors_sha256: str) -> bool:
         """Whether a protected round of this run already published a sum on a base with these weights."""
         for path in self._root.glob("*.json"):
             entry = json.loads(path.read_bytes())
-            if entry["state"] == "aggregated" and entry.get("base_weights_sha256") == base_weights_sha256:
+            if entry["state"] == "aggregated" and entry.get("base_tensors_sha256") == base_tensors_sha256:
                 return True
         return False
+
+    def recover(self, round_id: str, result_model_version: str) -> None:
+        """A round taken for discarded at restart whose release had already gone out: aggregated."""
+        entry = self.get(round_id)
+        if entry is not None and entry["state"] == "discarded" and entry.get("reason") == "coordinator_restart":
+            entry = dict(entry, state="aggregated", result_model_version=result_model_version)
+            del entry["reason"]
+            self._write(entry)
 
     def _write(self, entry: Payload) -> None:
         atomic_write(self._root / (entry["round_id"] + ".json"), ids.canonical_json(entry))
@@ -119,6 +127,12 @@ class Coordinator:
         self._seen: dict[str, datetime] = {}  # D0029 presence, memory only
         self.closed_at: datetime | None = None  # when the last round stopped running
         self._lock = threading.RLock()
+        # A stop between publishing a release and writing "aggregated" left the round open, and the
+        # ledger took it for discarded. The release is out, so that round's sum counts (D0026).
+        for version in registry.versions():
+            provenance = registry.provenance(version)
+            if provenance.get("source") == "fl_round" and SAFE_ID.fullmatch(str(provenance.get("round_id", ""))):
+                ledger.recover(provenance["round_id"], version)
 
     # --- operator side ---------------------------------------------------------
 
@@ -137,12 +151,17 @@ class Coordinator:
         if self.ledger.get(round_id) is not None:
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/round_id")  # never reuse a round_id
         if self.ledger.seed is not None and settings.seed != self.ledger.seed:
-            # B picks validation customers from the seed (model.md §6): a new seed needs a new run.
+            # B picks validation customers from the seed (model.md §6): a new seed needs a new run,
+            # a new ROUND_STATE_DIR and a new REGISTRY_DIR started from a base the old run never trained.
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/seed")
-        if self.mode == "protected" and self.ledger.summed(latest["weights_sha256"]):
+        base_tensors = None
+        if self.mode == "protected":
+            base_tensors = tensors_digest(self.registry.tensors(latest["model_version"]))
+        if base_tensors is not None and self.ledger.summed(base_tensors):
             # D0026: one protected sum per base. Two sums on the same base whose cohorts differ by
-            # one seller give that seller's delta by difference. Matched by weights, not by name,
-            # so the same base imported again under another version counts; a discarded round
+            # one seller give that seller's delta by difference. Matched by the weights themselves,
+            # not by name or file bytes, so the same base imported again under another version or
+            # tensor order counts; a discarded round
             # published nothing, so its base stays open.
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/model_version")
         manifest = self.registry.manifest(latest["model_version"])
@@ -163,7 +182,7 @@ class Coordinator:
         else:
             self._round = SyntheticRound(self.registry, config, cohort, now=self._now)
         self._declared = {}
-        base = {"base_weights_sha256": latest["weights_sha256"]} if self.mode == "protected" else {}
+        base = {"base_tensors_sha256": base_tensors} if self.mode == "protected" else {}
         self.ledger.record(round_id, state="open", model_version=config["model_version"],
                            deadline=config["deadline"], cohort_size=len(cohort), seed=settings.seed, **base)
         return dict(config)
@@ -193,7 +212,14 @@ class Coordinator:
     def base_summed(self) -> bool:
         """Whether the latest base already gave a protected sum in this run (D0026)."""
         latest = self.registry.latest()
-        return self.mode == "protected" and latest is not None and self.ledger.summed(latest["weights_sha256"])
+        return self.mode == "protected" and latest is not None and self.ledger.summed(tensors_digest(self.registry.tensors(latest["model_version"])))
+
+    @_locked
+    def round_state(self, round_id: str) -> str | None:
+        """The ledger state of a round after applying its deadline; None for an unknown round."""
+        self._sync()
+        entry = self.ledger.get(round_id)
+        return entry["state"] if entry is not None else None
 
     # --- seller side -----------------------------------------------------------
 

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from commerce.packages.fl_client.secure_mask import RETRY_MIN
+from commerce.services.fl_coordinator.round_core import tensors_digest
 from commerce.services.fl_coordinator.service import Coordinator, RoundSettings
 
 
@@ -75,7 +76,8 @@ class AutoCohort:
             return None
         round_id, sent = failure
         self._handled.add(round_id)
-        base = self.coordinator.registry.latest()["weights_sha256"]
+        latest = self.coordinator.registry.latest()
+        base = tensors_digest(self.coordinator.registry.tensors(latest["model_version"]))  # as D0026 compares bases
         if len(sent) < RETRY_MIN or base in self._retried:
             return "dropped:%d" % len(sent)
         self._retried.add(base)

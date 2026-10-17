@@ -29,6 +29,7 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -37,10 +38,12 @@ from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 COORDINATOR_PORT = 8250  # apart from run_local's 8200 so both can run
+CENTRAL_PORT = 8249  # A's central app, apart from run_local's 8000
 MERCHANT_BASE_PORT = 8150  # seller i listens on 8150 + i
 GENERATOR = "commerce.packages.recommender.scenario.g3"
 MODES = ("synthetic_plaintext", "protected")
 PROTECTED_EXTRA = ("g3-seller-d", "g3-seller-e")  # a protected cohort has at least five members (D0026)
+DECLINED = "FL client declined round: input differs from its attestation"  # fl_client.lifecycle's warning
 
 
 def _scenario(mode: str):
@@ -128,7 +131,7 @@ def prepare(root: Path, *, tiny: bool, encoder_dir: str | None, release_dir: str
             if in_cohort:
                 expected = _expected_digest(seller)
                 if not hasattr(runtime, "snapshot_digest"):
-                    raise SystemExit("B's runtime has no snapshot_digest yet (D0025); the demo cannot attest its input")
+                    raise SystemExit("B's runtime has no snapshot_digest (D0025); the demo cannot attest its input")
                 if runtime.snapshot_digest(runtime.get_local_data_ref()) != expected:
                     raise SystemExit("seller %s: the store does not hold exactly the generated input" % seller_id)
                 write_attestation(attest, seller_id, expected, GENERATOR)
@@ -200,9 +203,37 @@ def _wait_health(url: str, service: str, seconds: float = 120.0) -> None:
         time.sleep(0.3)
 
 
+def _temp_dir(folder: Path) -> Path:
+    path = folder / "tmp"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _temp_env(folder: Path) -> dict:
+    temp = str(_temp_dir(folder))
+    return dict(os.environ, TMP=temp, TEMP=temp, TMPDIR=temp)
+
+
 def _current_base(root: Path, seller_id: str, variant: str) -> str | None:
     pointer = _paths(root, seller_id)[1] / "base" / variant / "CURRENT"  # working-agreement §3 layout
     return pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else None
+
+
+def _wait_round(coordinator, round_id: str, deadline_seconds: float, processes: list, watch=None) -> str:
+    """The round's final ledger state, or "stalled" if a seller process ended or it outlived its deadline.
+
+    `watch()` runs on every poll while the round is open.
+    """
+    give_up = time.monotonic() + deadline_seconds + 30  # the coordinator discards at the deadline
+    state = coordinator.round_state(round_id)
+    while state == "open":
+        if time.monotonic() > give_up or any(p.poll() is not None for p in processes):
+            return "stalled"
+        if watch is not None:
+            watch()
+        time.sleep(0.5)
+        state = coordinator.round_state(round_id)
+    return state
 
 
 def run(args) -> int:
@@ -217,12 +248,24 @@ def run(args) -> int:
                    storefront_from_a=args.rehearse, mode=args.mode)
     if args.tamper:
         _tamper(root, args.tamper, tiny, args.encoder_dir, args.mode)
+    # Temp files go under the demo root, central ones apart from each seller's, so R9 can read
+    # what the central side left there.
+    tempfile.tempdir = str(_temp_dir(root / "fl"))
     coordinator, server, thread = _serve_coordinator(root, args.variant, args.mode)
     coordinator_url = "http://127.0.0.1:%d" % COORDINATOR_PORT
+    central_url = "http://127.0.0.1:%d" % CENTRAL_PORT
     processes: list[subprocess.Popen] = []
     logs: list = []
     try:
         _wait_health(coordinator_url, "coordinator")
+        central_env = dict(_temp_env(root / "central"), PYTHONUNBUFFERED="1")  # log lines reach the file at once
+        log = open(root / "central" / "central.log", "ab")  # A's central app: requests and errors, for R9
+        logs.append(log)
+        processes.append(subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "commerce.services.central_api.main:app", "--host", "127.0.0.1",
+             "--port", str(CENTRAL_PORT)], cwd=ROOT, env=central_env, stdout=log,
+            stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0))
+        _wait_health(central_url, "central")
         for i, (seller_id, info) in enumerate(plan.items(), start=1):
             port = MERCHANT_BASE_PORT + i
             command = [sys.executable, "-m", "commerce.deploy.fl_demo", "merchant", "--root", str(root),
@@ -232,7 +275,7 @@ def run(args) -> int:
                 command += ["--encoder-dir", args.encoder_dir]
             if not info["in_cohort"]:
                 command.append("--install-only")
-            env = dict(os.environ, FL_DEMO_TOKEN=info["token"])  # not on the command line
+            env = dict(_temp_env(root / seller_id), FL_DEMO_TOKEN=info["token"])  # not on the command line
             log_path = root / seller_id / "merchant.log"  # errors of this seller's app, for diagnosis
             log_path.parent.mkdir(parents=True, exist_ok=True)
             log = open(log_path, "ab")
@@ -251,10 +294,13 @@ def run(args) -> int:
         for number in range(1, args.rounds + 1):
             config = coordinator.open_round(_cohort(args.mode), settings)
             print("round %d open: %s on %s" % (number, config["round_id"], config["model_version"]), flush=True)
-            while coordinator.ledger.get(config["round_id"])["state"] == "open":
-                time.sleep(0.5)
+            state = _wait_round(coordinator, config["round_id"], args.deadline, processes)
+            results.append(state)
+            if state == "stalled":
+                print("round %d stalled: a seller process ended or the round outlived its deadline" % number,
+                      flush=True)
+                break
             entry = coordinator.ledger.get(config["round_id"])
-            results.append(entry["state"])
             print("round %d %s%s" % (number, entry["state"], " -> " + entry["result_model_version"]
                                      if entry.get("result_model_version") else ""), flush=True)
             latest = coordinator.registry.latest()["model_version"]
@@ -267,7 +313,8 @@ def run(args) -> int:
         ok = all(state == "aggregated" for state in results)
         print("FL DEMO %s: rounds=%s" % ("OK" if ok else "INCOMPLETE", ",".join(results)), flush=True)
         if args.rehearse:
-            checks = rehearse(plan, root, coordinator, args.variant, settings, _cohort(args.mode))
+            checks = rehearse(plan, root, coordinator, args.variant, settings, _cohort(args.mode), central_url,
+                              processes)
             failed = [name for name, passed, _ in checks if not passed]
             print("REHEARSAL %s: checks=%d failed=%s" % ("OK" if not failed else "FAILED", len(checks),
                                                           ",".join(failed) or "none"), flush=True)
@@ -294,7 +341,7 @@ def run(args) -> int:
 
 
 def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
-             cohort: tuple[str, ...]) -> list[tuple[str, bool, str]]:
+             cohort: tuple[str, ...], central_url: str, processes: list) -> list[tuple[str, bool, str]]:
     """Whole-flow checks over HTTP after the rounds (A screens + B runtime + C coordinator).
 
     The storefront is the seller outside the cohort, filled through A's demo seed. Every
@@ -304,7 +351,7 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
     import re
     import uuid
     import httpx
-    from dataclasses import replace
+    from commerce.packages.contracts.errors import ContractError
     from commerce.packages.recommender import scenario as sc
     from commerce.services.merchant_api import seed_demo_data as seed
 
@@ -365,27 +412,63 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
     with httpx.Client(base_url=plan[cohort_seller]["url"], timeout=60.0) as api:
         changed = api.post("/sellers/%s/catalog-items" % cohort_seller, json={
             "item_id_local": "rehearsal-live-item", "title_text": "리허설 상품", "display_price_minor": 1000})
-    guard = coordinator.open_round(cohort, replace(settings, deadline_seconds=20))
-    while coordinator.ledger.get(guard["round_id"])["state"] == "open":
-        time.sleep(0.5)
-    state = coordinator.ledger.get(guard["round_id"])["state"]
-    check("R7 a live catalog change on a cohort seller stops its FL: the round is discarded",
-          changed.status_code == 201 and state == "discarded" and coordinator.registry.latest()["model_version"] == latest,
-          "%s/%s" % (changed.status_code, state))
+    guard = coordinator.open_round(cohort, settings)
+    keyed: set[str] = set()
+
+    def note_keys() -> None:  # a discarded protected round drops its keys, so look while it is open
+        with coordinator._lock:  # the HTTP handlers add keys under the same lock
+            keyed.update(getattr(coordinator._round, "_keys", {}))
+
+    state = _wait_round(coordinator, guard["round_id"], settings.deadline_seconds, processes,
+                        note_keys if coordinator.mode == "protected" else None)
+
+    # A plaintext round: the others submitted and lost their round, the changed seller sent
+    # nothing. A protected round stops earlier, at the keys: the changed seller checks its input
+    # before it sends a key, so nobody gets the peers and no one submits. The coordinator keeps
+    # no list of who sent a key (the ledger has no participant IDs); the rehearsal serves it in
+    # this process, so it reads the open round's keys directly. Either way, a round that only ran out
+    # of time would show a missing submission or key from one of the others too.
+    def disposition(seller_id: str) -> str:
+        try:
+            return coordinator.result(seller_id, guard["round_id"])["disposition"]
+        except ContractError as exc:
+            return exc.code
+
+    if coordinator.mode == "protected":
+        outcome = {seller_id: "key" if seller_id in keyed else "no_key" for seller_id in cohort}
+        declined = outcome[cohort_seller] == "no_key" and all(
+            outcome[s] == "key" for s in cohort if s != cohort_seller)
+    else:
+        outcome = {seller_id: disposition(seller_id) for seller_id in cohort}
+        declined = outcome[cohort_seller] == "NOT_FOUND" and all(
+            outcome[s] == "round_discarded" for s in cohort if s != cohort_seller)
+    # Sending nothing could also be a crash or a stuck job: the seller's own log says it was the input check.
+    refused = [s for s in cohort if DECLINED in (root / s / "merchant.log").read_bytes().decode("utf-8", "replace")]
+    check("R7 a live catalog change on a cohort seller stops its FL: it declines its input, sends nothing"
+          " and the round is discarded",
+          changed.status_code == 201 and state == "discarded" and declined and refused == [cohort_seller]
+          and coordinator.registry.latest()["model_version"] == latest,
+          "%s/%s, %s, declined in log: %s" % (changed.status_code, state, ", ".join(
+              "%s:%s" % item for item in outcome.items()), ",".join(refused) or "none"))
 
     # R5 retries the home page, so a request that failed with 500 can still end in PASS.
-    # The merchant logs are where an unhandled exception in any app shows up.
+    # The merchant logs, the coordinator's log and A's central log are where an unhandled exception shows up.
     crashed = {}
-    for seller_id in plan:
-        text = (root / seller_id / "merchant.log").read_bytes().decode("utf-8", "replace")
+    logs = {seller_id: root / seller_id / "merchant.log" for seller_id in plan}
+    logs["coordinator"] = root / "fl" / variant / "coordinator.log"
+    logs["central"] = root / "central" / "central.log"
+    for name, path in logs.items():
+        text = path.read_bytes().decode("utf-8", "replace")
         if text.count("Traceback (most recent call last)"):
-            crashed[seller_id] = text.count("Traceback (most recent call last)")
-    check("R8 no seller app logged an unhandled exception", not crashed,
+            crashed[name] = text.count("Traceback (most recent call last)")
+    check("R8 no seller app, central app or coordinator logged an unhandled exception", not crashed,
           ", ".join("%s:%d" % item for item in sorted(crashed.items())) or "0 tracebacks")
 
     # Every customer, order (basket) and purchase_event ID that any seller's ledger holds, and
-    # every token secret, looked for in everything the coordinator wrote: registry, round
-    # ledger, auth file and its request log. Item IDs are public catalog data and not checked.
+    # every token secret, looked for in everything the central side wrote: the coordinator's
+    # registry, round ledger, auth file and request log, A's central app log, and both temp
+    # folders. That is the whole demo root except the seller folders. Item IDs are public
+    # catalog data and not checked.
     from commerce.packages.recommender.feature_store import FeatureStore
     secrets_ = set()
     for seller_id in plan:
@@ -393,13 +476,16 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
         for basket in snap.baskets:
             secrets_ |= {basket.customer_id_local, basket.basket_id_local, basket.purchase_event_id}
         secrets_.add(plan[seller_id]["token"].split(".", 1)[1])
-    central = [path for path in (root / "fl").rglob("*") if path.is_file()]
+    httpx.get(central_url + "/healthz", timeout=5.0, trust_env=False)  # a request in A's central log
+    central = [path for path in root.rglob("*") if path.is_file() and path.relative_to(root).parts[0] not in plan]
     found = {path.relative_to(root).as_posix(): sum(1 for s in secrets_ if s.encode("utf-8") in path.read_bytes())
              for path in central}
     found = {path: hits for path, hits in found.items() if hits}
-    check("R9 nothing of a transaction or a token is in the coordinator's files or log", not found and central,
+    areas = sorted({path.relative_to(root).parts[0] for path in central})
+    check("R9 nothing of a transaction or a token is on the central side (coordinator, central app, logs, temp)",
+          not found and "fl" in areas and "central" in areas,
           ", ".join("%s:%d" % item for item in sorted(found.items()))
-          or "%d identifiers, %d files" % (len(secrets_), len(central)))
+          or "%d identifiers, %d files in %s" % (len(secrets_), len(central), "+".join(areas)))
     return checks
 
 
