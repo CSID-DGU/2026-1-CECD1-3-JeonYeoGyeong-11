@@ -12,6 +12,8 @@ Request bodies, tokens and tensors are never logged or echoed in an error.
 
 FL_AUTO_COHORT=true (protected only, default false) runs scheduler.AutoCohort every
 FL_AUTO_STEP_SECONDS (default 5) while the app is up (D0029). Its log line has counts only.
+FL_AUTO_JOIN_SECONDS and FL_AUTO_GAP_SECONDS (default 60 each) set its join window and the gap
+after a round; a long daily window lets stores open at different hours meet in one round.
 """
 from __future__ import annotations
 
@@ -52,6 +54,8 @@ class CoordinatorSettings:
     model_variant: str | None = None  # FL_MODEL_VARIANT; when set, the registry must hold that variant
     auto_cohort: bool = False  # FL_AUTO_COHORT (D0029)
     auto_step_seconds: float = 5.0  # FL_AUTO_STEP_SECONDS
+    auto_join_seconds: float = 60.0  # FL_AUTO_JOIN_SECONDS
+    auto_gap_seconds: float = 60.0  # FL_AUTO_GAP_SECONDS
 
     def __post_init__(self):
         if self.mode not in MODES:
@@ -60,6 +64,8 @@ class CoordinatorSettings:
             raise ValueError("FL_AUTO_COHORT runs protected rounds only")
         if not self.auto_step_seconds > 0:
             raise ValueError("FL_AUTO_STEP_SECONDS must be positive")
+        if not (self.auto_join_seconds >= 0 and self.auto_gap_seconds >= 0):
+            raise ValueError("FL_AUTO_JOIN_SECONDS and FL_AUTO_GAP_SECONDS must not be negative")
         if self.model_variant is not None and self.model_variant not in ARCHITECTURE_OF_VARIANT:
             raise ValueError("Unknown model variant")
         if self.registry_dir.exists() and not self.registry_dir.is_dir():
@@ -84,7 +90,9 @@ def settings_from_env() -> CoordinatorSettings | None:
     return CoordinatorSettings(Path(registry_dir), Path(auth_file), Path(round_state_dir),
                                os.environ.get("FL_MODE", "protected"), os.environ.get("FL_MODEL_VARIANT") or None,
                                auto_cohort=auto == "true",
-                               auto_step_seconds=float(os.environ.get("FL_AUTO_STEP_SECONDS", "5")))
+                               auto_step_seconds=float(os.environ.get("FL_AUTO_STEP_SECONDS", "5")),
+                               auto_join_seconds=float(os.environ.get("FL_AUTO_JOIN_SECONDS", "60")),
+                               auto_gap_seconds=float(os.environ.get("FL_AUTO_GAP_SECONDS", "60")))
 
 
 class _TooLarge(Exception):
@@ -137,7 +145,7 @@ async def _auto_loop(auto: AutoCohort, seconds: float) -> None:
 
 
 def create_app(settings: CoordinatorSettings | None = None, *, now=None,
-               auto_settings: AutoSettings = AutoSettings(), round_settings: RoundSettings = RoundSettings()) -> FastAPI:
+               auto_settings: AutoSettings | None = None, round_settings: RoundSettings = RoundSettings()) -> FastAPI:
     holder: dict = {}
 
     @contextlib.asynccontextmanager
@@ -191,6 +199,8 @@ def create_app(settings: CoordinatorSettings | None = None, *, now=None,
     app.state.coordinator = coordinator  # the operator side (open_round) stays in-process
     app.state.auto = None
     if settings.auto_cohort:  # D0029; off by default, so rounds open only when an operator opens them
+        auto_settings = auto_settings or AutoSettings(join_seconds=settings.auto_join_seconds,
+                                                      gap_seconds=settings.auto_gap_seconds)
         app.state.auto = holder["auto"] = AutoCohort(coordinator, round_settings, auto_settings)
 
     @app.middleware("http")

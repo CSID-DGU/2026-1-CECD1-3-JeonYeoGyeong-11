@@ -133,6 +133,20 @@ class AutoCohortOverHttp(_AutoHttpCase):
         self.assertIn("auto cohort: error:OSError", logs.output[0])
         self.assertNotIn("seller-990101", "".join(logs.output))
 
+    def test_the_join_window_and_the_gap_come_from_the_environment(self):
+        # A long daily window lets day and night stores meet in one round (B's !88 proposal).
+        from unittest import mock
+        from commerce.services.fl_coordinator.main import settings_from_env
+        env = {"REGISTRY_DIR": str(self.root / "registry"), "AUTH_FILE": str(self.root / "auth.json"),
+               "ROUND_STATE_DIR": str(self.root / "rounds"), "FL_AUTO_COHORT": "true",
+               "FL_AUTO_JOIN_SECONDS": "14400", "FL_AUTO_GAP_SECONDS": "3600"}
+        with mock.patch.dict("os.environ", env):
+            settings = settings_from_env()
+        auto = create_app(settings).state.auto
+        self.assertEqual((auto.settings.join_seconds, auto.settings.gap_seconds), (14400.0, 3600.0))
+        with mock.patch.dict("os.environ", dict(env, FL_AUTO_GAP_SECONDS="-1")), self.assertRaises(ValueError):
+            settings_from_env()
+
     def test_the_app_starts_and_stops_its_auto_loop(self):
         with TestClient(create_app(self.settings, auto_settings=AUTO)) as http:
             self.assertIsNotNone(http.app.state.auto)
