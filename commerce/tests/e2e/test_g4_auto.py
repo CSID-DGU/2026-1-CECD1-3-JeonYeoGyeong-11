@@ -152,6 +152,15 @@ class NotReopening(_AutoCase):
         self.registry.register("model-again", self.manifest, self.registry.tensors("model-0"))
         self.assertEqual(self.auto.step(), "summed")
 
+    def test_steps_hash_each_base_once(self):
+        # A's !88 note: the loop runs every few seconds, so the base digest is kept per version.
+        calls, original = [], self.registry.tensors
+        self.registry.tensors = lambda version: calls.append(version) or original(version)
+        for _ in range(10):
+            self.auto.step()
+            self.clock.tick(1)
+        self.assertEqual(calls, ["model-0"])
+
     def test_a_running_round_is_left_alone(self):
         self.open_with(STORES[:3])
         self.clock.tick(10)
