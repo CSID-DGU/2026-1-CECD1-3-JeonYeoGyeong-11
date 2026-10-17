@@ -13,7 +13,9 @@ PY="$ROOT/venv/bin/python"
 
 # The tunnel window is left alone (restarting it would change the public address); stores and
 # gateway are replaced. A missing session (first start, after a reboot) is created tunnel first.
-TUNNEL="$HOME/bin/cloudflared tunnel --url http://127.0.0.1:8100 2>&1 | tee $ROOT/tunnel.log"
+# --no-autoupdate: on Linux cloudflared updates itself and then exits, which took the demo down on
+# 2026-10-16; the loop brings a tunnel back if it ever stops (the address then changes, see tunnel.log)
+TUNNEL="while true; do $HOME/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8100 2>&1 | tee -a $ROOT/tunnel.log; sleep 5; done"
 if ! tmux has-session -t oioo 2>/dev/null; then
   rm -f "$ROOT/tunnel.log"
   tmux new-session -d -s oioo -n tunnel "$TUNNEL"
@@ -35,7 +37,7 @@ for i in $(seq 1 60); do
   if [ "$up" -eq 6 ]; then
     echo "stores up (${i}x3s), gateway http://127.0.0.1:8100/"
     for j in $(seq 1 15); do
-      url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$ROOT/tunnel.log" 2>/dev/null | head -1)
+      url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$ROOT/tunnel.log" 2>/dev/null | tail -1)
       [ -n "$url" ] && break
       sleep 2
     done

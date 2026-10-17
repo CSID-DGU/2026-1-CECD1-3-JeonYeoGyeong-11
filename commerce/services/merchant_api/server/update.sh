@@ -11,7 +11,7 @@ cd "$ROOT/app"
 git pull -q "$ROOT/oioo.bundle" commerce/a/rehearsal
 echo "code: $(git log --oneline -1)"
 uv pip install -q --index-strategy unsafe-best-match --python "$ROOT/venv/bin/python" -r commerce/requirements-lock.txt
-cp commerce/services/merchant_api/server/run.sh commerce/services/merchant_api/server/update.sh "$ROOT/" && chmod +x "$ROOT"/run.sh "$ROOT"/update.sh
+cp commerce/services/merchant_api/server/run.sh commerce/services/merchant_api/server/update.sh commerce/services/merchant_api/server/watchdog.sh "$ROOT/" && chmod +x "$ROOT"/run.sh "$ROOT"/update.sh "$ROOT"/watchdog.sh
 if [ "${1:-}" = "--fresh-data" ]; then
   for w in stores gateway; do tmux kill-window -t "oioo:$w" 2>/dev/null || true; done  # the tunnel window stays: same public address
   sleep 1
