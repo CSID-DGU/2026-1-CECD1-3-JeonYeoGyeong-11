@@ -158,6 +158,30 @@ class AutoCohortOverHttp(_AutoHttpCase):
                                 mode="synthetic_plaintext", auto_cohort=True)
 
 
+class NothingToTrainOn(_AutoHttpCase):
+    """OQ20, decided (A): a store with no training example does not ask for a round, so it is
+    left out like a closed store and tells the centre nothing new."""
+
+    def test_a_store_with_no_training_example_is_not_present(self):
+        clients = [self.client(s) for s in STORES[:4]]
+        asked = []
+
+        def ready(local_data_ref, model_variant):
+            asked.append(local_data_ref)
+            return False
+
+        clients[3].runtime.has_training_examples = ready
+        for _ in range(3):
+            self.tick(clients)
+        self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
+        self.assertEqual(len(asked), 1)  # asked once per snapshot, not on every poll
+
+    def test_a_runtime_without_the_check_takes_part_as_before(self):
+        clients = [self.client(s) for s in STORES[:3]]
+        self.tick(clients)
+        self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
+
+
 class ClosingAndOpening(_AutoHttpCase):
     def closing(self, store):
         return self.root / "state" / store / "closing.json"

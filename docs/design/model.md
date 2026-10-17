@@ -103,7 +103,7 @@ TrainingResult는 shared_delta(dict[str, numpy.ndarray]), metrics(dict), complet
 - **작업을 시작하는 쪽.** B는 스스로 학습을 시작하지 않는다. FL 라운드는 C의 판매자 FL client가, 개인화는 판매자 화면(A)의 실행 요청이 판매자 jobs 실행기를 거쳐 부른다. 새 base를 설치한 뒤 개인화를 자동으로 다시 하지 않으며, 그동안 비교의 P칸은 준비되지 않음으로 표시된다. 구매 반영은 학습 작업이 아니다.
 - 학습·개인화 중에도 ingest·upsert·predict_local·compare_local은 그대로 동작한다. 실행 중에 온 두 번째 작업은 JobBusyError로 거부하고 쌓아 두지 않는다(A의 jobs 실행기와 B runtime 모두).
 - 작업이 예외로 끝나거나 프로세스가 중간에 멈추면 서빙 base·개인화·특징 원장은 그대로이고 작업 잠금은 풀린다. 라운드 결과는 메모리에만 있으므로 재시작 뒤 이어서 하지 않는다. 개인화는 다 만든 결과만 원자적으로 반영한다. 재시작하면 CURRENT의 base와 그 base의 개인화를 다시 읽는다.
-- 학습할 예제가 없는 판매자(빈 원장 포함)는 §4대로 0 delta·completed=false다. 이런 판매자가 cohort에 있으면 라운드가 폐기되는 문제는 [열린 항목](open-questions.md) OQ20이다.
+- 학습할 예제가 없는 판매자(빈 원장 포함)는 §4대로 0 delta·completed=false다. 이런 판매자가 cohort에 들어 라운드를 폐기시키지 않도록, 런타임이 `has_training_examples`로 알려 주면 FL client가 출석하지 않는다([결정](decisions.md) D0030, OQ20 A안).
 
 ## 6. 학습 기본값과 정확성
 

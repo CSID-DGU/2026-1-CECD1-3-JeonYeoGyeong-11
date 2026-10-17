@@ -297,5 +297,23 @@ class FlEnablers(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self._check("work", {"commerce/deploy/fl_demo.py": text}), (1, expected))
 
+    def test_real_data_is_turned_on_outside_fl_demo_only_in_constant_protected_mode(self):
+        # D0030: the seller app may run protected rounds on real data; plaintext never does.
+        app = "commerce/services/x/app.py"
+        cases = {
+            'FLClientConfig(enabled=on, mode="protected", real_data=True)\n': [],
+            'FLClientConfig(enabled=True, mode="protected", real_data=flag)\n': [],
+            'FLClientConfig(enabled=on, mode=name, real_data=True)\n': [app + ":1"],
+            'FLClientConfig(enabled=on, mode="synthetic_plaintext", real_data=True)\n': [app + ":1"],
+            'FLClientConfig(enabled=on, mode="protected", real_data=True, synthetic_attestation=p)\n': [app + ":1"],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self._check("work", {app: text}), (1, expected))
+        demo = 'FLClientConfig(enabled=True, mode="protected", real_data=True)\n'
+        self.assertEqual(self._check("work", {"commerce/deploy/fl_demo.py": demo}),
+                         (1, ["commerce/deploy/fl_demo.py:1"]))  # the demo runs generated input only
+
+
 if __name__ == "__main__":
     unittest.main()
