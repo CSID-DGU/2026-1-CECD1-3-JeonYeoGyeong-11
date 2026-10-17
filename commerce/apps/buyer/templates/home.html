@@ -19,7 +19,7 @@
 {%- endmacro %}
 {% block content %}
 {% if recommended %}
-<section class="section">
+<section class="section" data-rec="{{ 'fallback' if recommendation_label else 'model' }}">
   <h2 class="section-title">
     {% if customer %}{{ customer.display_name }}님을 위한 {% endif %}추천 상품
     {% if recommendation_label %}<span class="badge muted">{{ recommendation_label }}</span>{% endif %}

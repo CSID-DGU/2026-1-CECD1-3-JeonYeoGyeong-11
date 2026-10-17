@@ -66,7 +66,9 @@
 </p>
 <div class="grid cols-4">
   {% for arm in result.arms %}
-  <div class="card arm{{ '' if arm.available else ' unavailable' }}">
+  <div class="card arm{{ '' if arm.available else ' unavailable' }}" data-arm="{{ arm.arm_id }}"
+       data-arm-state="{{ ('fallback' if arm.recommendation.fallback_reason else 'model') if arm.available else (arm.unavailable_reason or 'unavailable') }}"
+       {% if arm.available %}data-base-model="{{ arm.base_model_version }}"{% endif %}>
     <div class="arm-head">
       <span class="arm-id">{{ arm.arm_id }}</span>
       <span class="badge {{ 'brand' if arm.mode == 'global' else 'muted' }}">{{ '공통' if arm.mode == 'global' else '개인화' }}</span>
