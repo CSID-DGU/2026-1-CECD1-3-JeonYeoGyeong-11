@@ -104,3 +104,5 @@ Tony Webster | CC BY 2.0 | https://commons.wikimedia.org/wiki/Sparkling_Water_wi
 | staple-cola.jpg | Glass cola.jpg | pic_p_ter | Public domain | https://commons.wikimedia.org/wiki/Glass_cola.jpg |
 | staple-rice.jpg | Steamed rice in bowl 01.jpg | Anna Frodesiak | CC0 | https://commons.wikimedia.org/wiki/Steamed_rice_in_bowl_01.jpg |
 | staple-soju.jpg | Soju in korean restaurant.JPG | Clément Bucco-Lechat | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/Soju_in_korean_restaurant.JPG |
+
+팀이 따로 준비한 사진 6장(bb-shoulder, bs-cheese-ramyeon, bs-coolpis, bs-mala, cn-shrimp, gb-ricotta)은 공개 미러에 올릴 수 있는 라이선스가 확인되지 않아 저장소에 두지 않는다. 각 PC의 `commerce/deploy/var/menu_photos/`(gitignore)에 넣고 `restaurant_dataset --photos-only`로 가게에 붙인다.

@@ -229,6 +229,9 @@ STYLE = {  # service mode, table time limit (minutes, 0 none), takeout, colour t
 }
 PHOTOS = Path(__file__).resolve().parents[2] / "apps" / "static" / "menu"  # one JPEG per menu id, with credits.json
 LOGOS = Path(__file__).resolve().parents[2] / "apps" / "static" / "logos"  # one SVG mark per store key
+# Photos the team supplied for menus without a CC photo. They are not cleared for the public mirror,
+# so they live in the gitignored var folder of each machine (copy them there by hand).
+TEAM_PHOTOS = VAR / "menu_photos"
 
 
 def install_logo(store: Restaurant, media_folder: Optional[Path]) -> bool:
@@ -252,6 +255,8 @@ def install_menu_photos(conn, seller_id: str, store: Restaurant, media_folder: O
     now = _iso(dt.datetime.now(dt.timezone.utc))
     for item_id, *_ in store.menu:
         src = PHOTOS / (item_id + ".jpg")
+        if not src.is_file():
+            src = TEAM_PHOTOS / (item_id + ".jpg")
         if have.get(item_id) or not src.is_file():
             continue
         media_folder.mkdir(parents=True, exist_ok=True)
@@ -630,7 +635,21 @@ def main(argv: Optional[list[str]] = None) -> None:
     parser.add_argument("--var", default=str(VAR), help="launcher var folder (default commerce/deploy/var)")
     parser.add_argument("--export", help="write each store's SellerInput JSON and a summary here")
     parser.add_argument("--now", help="end of the history: 'today' (now) or an ISO time (default %s)" % DEFAULT_NOW.isoformat())
+    parser.add_argument("--photos-only", action="store_true",
+                        help="only add menu photos that are missing in existing stores (keeps all data; servers may run)")
     args = parser.parse_args(argv)
+    if args.photos_only:
+        for i in range(1, args.stores + 1):
+            seller_id, store = "merchant-%d" % i, store_index(i)
+            folder = Path(args.var) / ("merchant_%d" % i)
+            if not (folder / "orders.sqlite").exists():
+                continue
+            conn = orders_db.connect(folder / "orders.sqlite", schemas=(shop_db.ensure_schema,))
+            try:
+                print("%s %s: 사진 +%d" % (seller_id, store.name, install_menu_photos(conn, seller_id, store, folder / "media")))
+            finally:
+                conn.close()
+        return
     now = _resolve_now(args.now)
     totals = []
     for i in range(1, args.stores + 1):
