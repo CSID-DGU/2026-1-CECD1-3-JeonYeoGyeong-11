@@ -67,7 +67,9 @@
 
 `gate docs`가 첫 줄을 이 서비스 디렉터리의 코드 전체와 대조한다. 코드에서 새 값을 읽으면 같은 PR에서 이 줄을 고친다.
 
-- 현재 코드가 읽는 값: `REGISTRY_DIR`, `AUTH_FILE`, `ROUND_STATE_DIR`, `FL_MODE`, `FL_MODEL_VARIANT`, `FL_AUTO_COHORT`, `FL_AUTO_STEP_SECONDS`, `FL_AUTO_JOIN_SECONDS`, `FL_AUTO_GAP_SECONDS`
+- 현재 코드가 읽는 값: `REGISTRY_DIR`, `AUTH_FILE`, `ROUND_STATE_DIR`, `FL_MODE`, `FL_MODEL_VARIANT`, `FL_AUTO_COHORT`, `FL_AUTO_STEP_SECONDS`, `FL_AUTO_JOIN_SECONDS`, `FL_AUTO_GAP_SECONDS`, `FL_AUTO_DEADLINE_SECONDS`
 - `REGISTRY_DIR`·`ROUND_STATE_DIR`는 디렉터리, `AUTH_FILE`은 파일이다. 셋은 함께 주며, variant마다 따로 둔다([작업 규칙](../../../docs/team/working-agreement.md) §3).
 - `FL_AUTO_COHORT`(선택, `true`/`false`, 기본 `false`): `true`면 앱이 떠 있는 동안 `AutoCohort.step()`을 `FL_AUTO_STEP_SECONDS`(기본 5)초마다 불러 출석한 판매자로 보호 라운드를 연다(D0029). `FL_MODE=protected`에서만 켤 수 있다. 결과가 바뀔 때만 개수만 담은 한 줄을 로그에 남긴다. `FL_AUTO_JOIN_SECONDS`(기본 60)는 첫 출석 뒤 모집 시간, `FL_AUTO_GAP_SECONDS`(기본 60)는 라운드가 끝난 뒤 다음 모집까지의 간격이다. 모집 시간을 하루 몇 시간으로 길게 두면 여는 시각이 다른 매장도 같은 라운드에 들어간다.
+- `FL_AUTO_DEADLINE_SECONDS`(선택, 양의 정수 초, 없으면 라운드 기본 600초): 자동 cohort 라운드의 deadline. cohort가 정해진 뒤 사라진 매장을 언제 포기하고 라운드를 폐기할지다. 정상이면 학습은 매장당 10초 안쪽이라(model-lab.md §5) 그보다 훨씬 먼저 끝난다. 폐기돼도 각 매장은 마감 저장한 데이터를 다음 라운드에 다시 보낸다(D0029).
+- **영업용 권장 설정(OQ11).** 시연·리허설은 기본값(모집 60초, deadline 600초)을 쓴다. 실제 영업에서는 하루 단위로 둔다: 첫 매장이 접속한 뒤 오전 영업 시간 동안 모으고(예: `FL_AUTO_JOIN_SECONDS=10800`, 3시간), deadline은 그 뒤 1시간(`FL_AUTO_DEADLINE_SECONDS=3600`), 라운드가 끝난 뒤 다음 모집은 다음 날 영업 전까지 열지 않도록 간격을 길게(예: `FL_AUTO_GAP_SECONDS=72000`, 20시간). 키를 보낸 매장은 cohort가 정해질 때까지 켜져 있어야 마스크 벡터를 낼 수 있다. 오픈 시간이 다른 매장은 모집 시간 안에만 접속하면 같은 라운드에 들어가고, 그 뒤에 연 매장은 다음 날 라운드로 간다.
 - `FL_MODEL_VARIANT`(선택): 주면 기동할 때 registry의 최신 release가 그 variant의 architecture_version(D0024: text_only 1, text_relation 2)인지 확인하고, 아니면 기동을 거부한다. `import_release --variant`도 같은 확인을 한다.
