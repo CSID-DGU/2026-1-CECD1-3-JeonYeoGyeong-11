@@ -45,9 +45,25 @@ from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
-COORDINATOR_PORT = 8250  # apart from run_local's 8200 so both can run
-CENTRAL_PORT = 8249  # A's central app, apart from run_local's 8000
-MERCHANT_BASE_PORT = 8150  # seller i listens on 8150 + i
+PORT_BASE = 8150  # apart from run_local's 8000/8200 so both can run; --port-base moves it
+
+
+@dataclass(frozen=True)
+class Ports:
+    """Every port of one demo from one base: seller i on base + i, A's central app on base + 99
+    and the coordinator on base + 100. Two demos with bases 100 or more apart never collide."""
+    base: int = PORT_BASE
+
+    @property
+    def coordinator(self) -> int:
+        return self.base + 100
+
+    @property
+    def central(self) -> int:
+        return self.base + 99
+
+    def merchant(self, i: int) -> int:
+        return self.base + i
 GENERATOR = "commerce.packages.recommender.scenario.g3"
 PLATFORM_GENERATOR = "commerce.services.merchant_api.platform_dataset"
 MODES = ("synthetic_plaintext", "protected")
@@ -266,7 +282,7 @@ def _tamper(root: Path, seller_id: str, tiny: bool, encoder_dir: str | None, sou
     print("tampered: %s got one purchase outside its attestation" % seller_id, flush=True)
 
 
-def _serve_coordinator(root: Path, variant: str, mode: str):
+def _serve_coordinator(root: Path, variant: str, mode: str, port: int):
     import uvicorn
     from commerce.services.fl_coordinator.main import CoordinatorSettings, create_app
     base = root / "fl" / variant
@@ -279,7 +295,7 @@ def _serve_coordinator(root: Path, variant: str, mode: str):
         logger = logging.getLogger(name)
         logger.handlers, logger.propagate = [log], False
         logger.setLevel(logging.INFO)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=COORDINATOR_PORT,
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port,
                                            log_config=None, access_log=True))
     thread = threading.Thread(target=server.run, name="fl-demo-coordinator", daemon=True)
     thread.start()
@@ -349,9 +365,10 @@ def run(args) -> int:
     # Temp files go under the demo root, central ones apart from each seller's, so R9 can read
     # what the central side left there.
     tempfile.tempdir = str(_temp_dir(root / "fl"))
-    coordinator, server, thread = _serve_coordinator(root, args.variant, args.mode)
-    coordinator_url = "http://127.0.0.1:%d" % COORDINATOR_PORT
-    central_url = "http://127.0.0.1:%d" % CENTRAL_PORT
+    ports = Ports(args.port_base)
+    coordinator, server, thread = _serve_coordinator(root, args.variant, args.mode, ports.coordinator)
+    coordinator_url = "http://127.0.0.1:%d" % ports.coordinator
+    central_url = "http://127.0.0.1:%d" % ports.central
     processes: list[subprocess.Popen] = []
     logs: list = []
     try:
@@ -361,11 +378,11 @@ def run(args) -> int:
         logs.append(log)
         processes.append(subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "commerce.services.central_api.main:app", "--host", "127.0.0.1",
-             "--port", str(CENTRAL_PORT)], cwd=ROOT, env=central_env, stdout=log,
+             "--port", str(ports.central)], cwd=ROOT, env=central_env, stdout=log,
             stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0))
         _wait_health(central_url, "central")
         for i, (seller_id, info) in enumerate(plan.items(), start=1):
-            port = MERCHANT_BASE_PORT + i
+            port = ports.merchant(i)
             command = [sys.executable, "-m", "commerce.deploy.fl_demo", "merchant", "--root", str(root),
                        "--seller", seller_id, "--port", str(port), "--coordinator", coordinator_url,
                        "--variant", args.variant, "--mode", args.mode]
@@ -647,7 +664,12 @@ def main(argv=None) -> int:
                         help="fill merchant-1..N with A's platform dataset (4-6); the last store stays out of the cohort")
     parser.add_argument("--rehearse", action="store_true",
                         help="fill the seller outside the cohort through A's demo seed and check the whole flow")
+    parser.add_argument("--port-base", type=int, default=PORT_BASE, metavar="P",
+                        help="sellers on P+1.., A's central app on P+99, the coordinator on P+100 "
+                             "(default %d); another base 100 or more apart runs a second demo" % PORT_BASE)
     args = parser.parse_args(argv)
+    if args.command != "merchant" and not 1024 <= args.port_base <= 65535 - 100:
+        parser.error("--port-base takes 1024 to %d (it uses P+1 to P+100)" % (65535 - 100))
     if args.command != "merchant" and args.platform_stores:
         if not 4 <= args.platform_stores <= 6:  # a cohort of three or more; A's dataset has six stores
             parser.error("--platform-stores takes 4 to 6 (a cohort of three; A's dataset has six stores)")

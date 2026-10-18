@@ -9,7 +9,7 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 
 합성 FL 시연은 `python -m commerce.deploy.fl_demo`만 켠다([결정](../../docs/design/decisions.md) D0025).
 - 새 시연 폴더(`commerce/deploy/var/fl_demo/<시각>/`)에 B의 g3 시나리오로 판매자 4곳을 만들고, 판매자마다 생성한 입력의 내용 해시를 확인 파일로 남긴다.
-- coordinator(8250)는 이 프로세스에서, A의 중앙 앱(8249)과 판매자 앱(8151~)은 별도 프로세스에서 띄우고 `--rounds`만큼 라운드를 연다. 네 번째 판매자는 cohort 밖이라 새 base만 설치한다.
+- coordinator(8250)는 이 프로세스에서, A의 중앙 앱(8249)과 판매자 앱(8151~)은 별도 프로세스에서 띄우고 `--rounds`만큼 라운드를 연다. 포트는 `--port-base P`(기본 8150)에서 판매자 P+i, 중앙 앱 P+99, coordinator P+100으로 정해지므로, 리허설 두 개를 함께 돌릴 때는 한쪽에 `--port-base 9150`처럼 100 이상 떨어진 값을 준다. 네 번째 판매자는 cohort 밖이라 새 base만 설치한다.
 - 기본은 CI 크기 모델이라 인코더가 필요 없다. 실제 모델은 `--encoder-dir`·`--release-dir`을 준다. `--keep`이면 끝난 뒤에도 판매자 앱을 유지한다.
 - `--tamper <판매자>`는 확인 파일을 쓴 뒤 생성기 밖 구매를 한 건 넣는다. 그 판매자는 제출하지 않고 라운드는 폐기된다(OQ17 보호의 시연).
 - B runtime의 `snapshot_digest`(!83)로 입력을 확인한다. runtime에 그 메서드가 없으면 준비 단계에서 멈춘다.
