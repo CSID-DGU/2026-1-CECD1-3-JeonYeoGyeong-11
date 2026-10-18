@@ -106,6 +106,19 @@ def atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
+def tensors_digest(tensors: TensorMap) -> str:
+    """SHA-256 of the weights themselves: each tensor's name, shape and float32 bytes, by name.
+
+    The release's weights_sha256 hashes the npz file, and the same weights saved in another
+    tensor order give other bytes, so that hash does not tell two bases apart (D0026)."""
+    digest = hashlib.sha256()
+    for name in sorted(tensors):
+        array = np.ascontiguousarray(tensors[name], dtype="<f4")
+        digest.update(ids.canonical_json([name, list(array.shape)]))
+        digest.update(array.tobytes())
+    return digest.hexdigest()
+
+
 class ModelRegistry:
     """Immutable releases. The descriptor and latest pointer are published after the weights.
 
@@ -218,6 +231,9 @@ class ModelRegistry:
         if self._root is None:
             return {}
         return json.loads((self._root / model_version / "provenance.json").read_bytes())
+
+    def versions(self) -> list[str]:
+        return sorted(self._releases)
 
     def latest(self) -> Payload | None:
         return None if self._latest is None else dict(self._releases[self._latest][0])

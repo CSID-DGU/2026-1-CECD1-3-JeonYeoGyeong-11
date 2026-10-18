@@ -9,15 +9,30 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 
 합성 FL 시연은 `python -m commerce.deploy.fl_demo`만 켠다([결정](../../docs/design/decisions.md) D0025).
 - 새 시연 폴더(`commerce/deploy/var/fl_demo/<시각>/`)에 B의 g3 시나리오로 판매자 4곳을 만들고, 판매자마다 생성한 입력의 내용 해시를 확인 파일로 남긴다.
-- coordinator(8250)는 이 프로세스에서, 판매자 앱(8151~)은 별도 프로세스에서 띄우고 `--rounds`만큼 라운드를 연다. 네 번째 판매자는 cohort 밖이라 새 base만 설치한다.
+- coordinator(8250)는 이 프로세스에서, A의 중앙 앱(8249)과 판매자 앱(8151~)은 별도 프로세스에서 띄우고 `--rounds`만큼 라운드를 연다. 네 번째 판매자는 cohort 밖이라 새 base만 설치한다.
 - 기본은 CI 크기 모델이라 인코더가 필요 없다. 실제 모델은 `--encoder-dir`·`--release-dir`을 준다. `--keep`이면 끝난 뒤에도 판매자 앱을 유지한다.
 - `--tamper <판매자>`는 확인 파일을 쓴 뒤 생성기 밖 구매를 한 건 넣는다. 그 판매자는 제출하지 않고 라운드는 폐기된다(OQ17 보호의 시연).
-- B runtime의 `snapshot_digest`가 있어야 돈다. 없으면 준비 단계에서 멈춘다.
-- 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에 남는다.
+- B runtime의 `snapshot_digest`(!83)로 입력을 확인한다. runtime에 그 메서드가 없으면 준비 단계에서 멈춘다.
+- 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에, 중앙 앱의 출력은 `<시연 폴더>/central/central.log`에 남는다.
+- `--mode protected`는 같은 흐름을 D0026 보호 라운드로 돈다. 보호 라운드는 3곳 이상이면 열리지만(D0029), 전송 실패 뒤 재시도를 받을 수 있는 5곳으로 시연하려고 같은 생성기로 판매자 2곳(`g3-seller-d`·`g3-seller-e`)을 더 만들어 cohort 5곳 + cohort 밖 1곳이 된다. coordinator는 마스크 벡터의 합만 보고, release의 `provenance.json`에 `"mode":"protected"`가 남는다. 확인 파일은 그대로 필요하다(실데이터 보호 라운드는 G4의 마지막 단계). 이 모드는 D0025 수정(2026-10-17)으로 허용한다.
+
+### A 플랫폼 데이터셋으로 시연
+
+`python -m commerce.deploy.fl_demo --rounds 2 --rehearse --platform-stores 6`
+
+- A의 `platform_dataset`(#49)으로 판매자 `merchant-1`~`merchant-N`을 채운다. A 코드가 각 판매자의 `orders.sqlite`에 계정·상품·주문을 쓰고, A의 outbox 전달로 B 원장에 넣는다. 그래서 A 화면에 보이는 가게가 그대로 학습한다.
+- 앞의 N−1곳이 cohort이고, 마지막 가게(6곳이면 반찬가게)는 설치 전용이다. A가 신규 판매자 사례로 만든 가게다.
+- 확인 파일은 A 생성기만 빈 임시 DB에 한 번 더 돌려 export한 내용의 해시다(generator `commerce.services.merchant_api.platform_dataset`). 매장의 B 원장이 그와 다르면 확인 파일을 쓰지 않고 멈춘다. A 생성기는 끝 시각과 주문 ID를 고정하므로 어느 PC에서 만들어도 같다.
+- 리허설은 마지막 가게에서 A의 시연 계정(`master`)으로 로그인·주문하고, 판매자 화면은 `owner-1`로 본다. 확인 항목 R1~R9는 아래와 같다.
+- N은 4~6이다. 마지막 가게를 빼면 cohort가 3곳 이상이어야 라운드가 열린다(평문은 `MIN_SYNTHETIC_CLIENTS`, 보호는 D0029). 보호 모드의 빠른 재시도(5곳 이상이 보냈을 때)는 cohort가 5곳인 6에서만 시연된다. 4·5면 전송 실패 뒤 보통 라운드로 다시 열린다.
+- 이 경로는 A의 `platform_dataset`(!49)이 있어야 돈다. 없으면 시작할 때 그렇게 알리고 멈춘다.
+- 측정(2026-10-18, Windows 11, A의 `commerce/a/rehearsal` f097ce23을 임시로 합침, CI 크기 모델, `--rounds 2 --deadline 60`): `--mode protected --platform-stores 4` 9/9(약 3분), 평문 `--platform-stores 6` 9/9(약 3분 30초). 2026-10-13에는 실제 모델(MiniLM, `ic100-R_lm-r500` base)로도 9/9였다.
 
 ### 전체 기능 리허설
 
 `python -m commerce.deploy.fl_demo --rounds 2 --rehearse`
+
+R7은 일부러 폐기되는 라운드라 라운드 마감(`--deadline`, 기본 300초)을 끝까지 기다린다. 그래서 리허설은 마감보다 조금 더 걸린다. 빨리 확인하려면 `--deadline 60`을 준다(CI 크기 모델 기준, 2026-10-17 이 PC에서 평문 약 112초·보호 약 124초. 실제 모델은 한 라운드가 60초를 넘을 수 있어 기본값을 쓴다).
 
 - **판매자 구성:**
   - cohort 3곳은 위와 같이 B 시나리오로 채운다.
@@ -33,11 +48,13 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
   | R4 | A의 JSON 경로로 주문 → 수락 → 완료되고, B가 반영한다 |
   | R5 | 주문 뒤 구매자 홈에 모델 추천(FL base)이 나온다 |
   | R6 | 판매자 비교 화면에 T-G·R-G·T-P·R-P가 나온다 |
-  | R7 | cohort 판매자에 A 경로로 상품을 하나 등록하면 확인 파일과 내용이 달라져 그 판매자가 제출하지 않고, 다음 라운드는 폐기된다 |
+  | R7 | cohort 판매자에 A 경로로 상품을 하나 등록하면 확인 파일과 내용이 달라져 그 판매자가 제출하지 않고, 다음 라운드는 폐기된다. 나머지 두 판매자는 제출했다가 `round_discarded`를 받고, 상품을 등록한 판매자의 결과는 없다(NOT_FOUND). `--mode protected`에서는 키 단계에서 멈추므로 그 판매자만 키를 보내지 않았는지 본다. 그 판매자의 `merchant.log`에만 입력 확인 거부 경고가 있어야 한다. 마감만 지나 폐기된 라운드나 멈춘 판매자와 이렇게 구별한다 |
+  | R8 | 어느 판매자 앱의 `merchant.log`에도, coordinator의 `fl/<variant>/coordinator.log`에도, A 중앙 앱의 `central/central.log`에도 처리되지 않은 예외(Traceback)가 없다. R5는 홈을 다시 불러오므로 중간의 500을 놓칠 수 있어 따로 본다 |
+  | R9 | 중앙 쪽이 쓴 파일 어디에도 판매자 원장의 고객·주문(basket)·purchase_event ID와 토큰 비밀이 없다. 판매자 폴더를 뺀 시연 폴더 전체를 본다: coordinator의 registry·라운드 원장·인증 파일·요청 로그(`fl/<variant>/coordinator.log`), A의 중앙 앱 로그(`central/central.log`), 두 쪽의 임시 폴더(`fl/tmp`·`central/tmp`). 판매자 앱의 임시 파일은 각 판매자 폴더(`<seller>/tmp`)에 둔다. 상품 ID는 공개 정보라 보지 않는다 |
 
-- 사람이 직접 보려면 `--keep`을 붙이고 `http://127.0.0.1:8154/buyer/g3-seller-new/`(고객), `http://127.0.0.1:8154/seller/g3-seller-new/compare`(판매자)를 연다. 비밀번호는 A의 seed 출력에 있다.
+- 사람이 직접 보려면 `--keep`을 붙이고 `http://127.0.0.1:8154/buyer/g3-seller-new/`(고객), `http://127.0.0.1:8154/seller/g3-seller-new/compare`(판매자)를 연다. fl_demo는 seed 출력을 버리므로 계정은 A의 `commerce/services/merchant_api/seed_demo_data.py`를 본다(판매자 `_SELLER_ACCOUNT`, 고객 `cust-eunji` 등은 `_DEMO_PASSWORD`).
 - **실제 모델:** 인코더를 B가 고정한 revision으로 받은 뒤 `--encoder-dir <…/paraphrase-multilingual-MiniLM-L12-v2/e8f8c21…>`를 준다. 받는 방법은 `python -m commerce.evaluation.encoder_probe --download --only minilm-l12`이다. 학습된 release가 있으면 `--release-dir`, 없으면 base-0은 random init이다.
-- **측정** (2026-10-07, Windows 11·16 GB·Python 3.11.4, base-0 random init, B의 `snapshot_digest`는 아래 제안 구현을 임시로 넣어 실행):
+- **측정** (2026-10-07, Windows 11·16 GB·Python 3.11.4, base-0 random init, B의 `snapshot_digest`는 !83 이전의 제안 구현을 임시로 넣어 실행):
   - CI 크기 모델: 2라운드와 리허설 7/7 통과, 약 54초.
   - 실제 모델(MiniLM, R_lm): 1라운드 63초, 2라운드 71초, 리허설 7/7 통과.
   - 실제 모델 10라운드: 10라운드 모두 집계, 리허설 7/7, 152초, 판매자 로그 오류 0건.

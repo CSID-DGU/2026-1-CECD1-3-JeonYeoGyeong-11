@@ -10,6 +10,9 @@ passes validation at this size. After the round, whether the rebuilt copy beats 
 depends on the round's numbers, which differ between PCs (thread count, CPU), so step 4
 checks the rebuild on the new base and B's validation rule, not that it always installs.
 """
+import contextlib
+import importlib.util
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -151,6 +154,65 @@ class G3Flow(unittest.TestCase):
             b, self.data.sellers[b].customers[2], self.data.sellers[b].catalog[0]["item_id_local"]))
         self.assertEqual(self.runtimes[b].store.feature_epoch, epoch + 1)
         self.assertGreater(abs(score() - s0), 1e-6)
+
+
+
+class FlDemoPlatformStores(unittest.TestCase):
+    """fl_demo --platform-stores: a cohort of three or more, and A's dataset must be there."""
+
+    def error(self, argv, find_spec=None):
+        import contextlib
+        import io
+        from unittest import mock
+        from commerce.deploy import fl_demo
+        stderr = io.StringIO()
+        patch = mock.patch("importlib.util.find_spec", find_spec) if find_spec else contextlib.nullcontext()
+        with patch, contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
+            fl_demo.main(argv)
+        return stderr.getvalue()
+
+    def test_two_or_three_stores_or_seven_are_refused(self):
+        for n in ("2", "3", "7"):
+            self.assertIn("4 to 6", self.error(["--platform-stores", n]))
+
+    def test_without_a_platform_dataset_it_says_what_is_missing(self):
+        message = self.error(["--platform-stores", "6"], find_spec=lambda name, *a: None)
+        self.assertIn("platform_dataset", message)
+        self.assertIn("!49", message)
+
+
+@unittest.skipUnless(importlib.util.find_spec("commerce.services.merchant_api.platform_dataset"),
+                     "A's platform dataset (!49) is not in this tree")
+class FlDemoPlatformAttestation(unittest.TestCase):
+    """The attestation hashes what A's generator alone writes, not what the store happens to hold."""
+
+    def prepare(self, fill=None):
+        from unittest import mock
+        from commerce.deploy import fl_demo
+        root = Path(tempfile.mkdtemp(prefix="fl-demo-attest-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        patch = mock.patch.object(fl_demo, "_fill_platform_store", fill) if fill else contextlib.nullcontext()
+        with patch:
+            return root, fl_demo.prepare(root, tiny=True, encoder_dir=None, release_dir=None, variant="text_only",
+                                         source=fl_demo.inputs("synthetic_plaintext", 4))
+
+    def test_each_cohort_store_is_attested_with_the_generator_output(self):
+        from commerce.deploy import fl_demo
+        from commerce.packages.fl_client.attestation import load_attestation
+        root, plan = self.prepare()
+        for index, store in enumerate(("merchant-1", "merchant-2", "merchant-3"), start=1):
+            self.assertTrue(plan[store]["in_cohort"])
+            expected = fl_demo._expected_digest(fl_demo._generated_platform_input(store, index))
+            self.assertEqual(load_attestation(fl_demo._paths(root, store)[2]).snapshot_digest, expected)
+
+    def test_a_store_holding_anything_else_is_refused(self):
+        # store i filled with store i+1's history: the store and B agree, but it is not what the
+        # generator writes for store i, so nothing may be attested
+        from commerce.deploy import fl_demo
+        original = fl_demo._fill_platform_store
+        with self.assertRaises(SystemExit) as refused:
+            self.prepare(lambda root, store, index, runtime: original(root, store, index % 6 + 1, runtime))
+        self.assertIn("merchant-1", str(refused.exception))
 
 
 if __name__ == "__main__":

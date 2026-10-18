@@ -2,12 +2,13 @@
 
 진입점: `lifecycle.create_client(runtime, jobs, config)`.
 A가 제공한 B runtime과 동일한 jobs 객체를 사용한다. `await start()` / `await stop()`은 앱 lifespan에서 호출한다.
-현재 기본 enabled=false로 네트워크/학습을 하지 않는다. protected는 g4 전까지 FeatureNotImplemented로 시작을 거부한다. synthetic_plaintext는 coordinator URL·토큰·합성 입력 확인 파일이 모두 있어야 시작하며([결정](../../../docs/design/decisions.md) D0025), 판매자 앱의 환경변수 경로에는 확인 파일이 없어 계속 거부된다. 이 설정은 `commerce/deploy/fl_demo.py`만 만든다(policy 게이트).
+현재 기본 enabled=false로 네트워크/학습을 하지 않는다. 두 모드 모두 coordinator URL·토큰이 있어야 시작한다. 평문은 합성 입력 확인 파일이 있어야 하고([결정](../../../docs/design/decisions.md) D0025), 보호는 확인 파일 또는 `real_data=True`(판매자 자기 원장, D0030)를 받는다. 런타임이 `has_training_examples`로 학습 예제가 없다고 알려 주면 라운드를 묻지 않는다(OQ20 A안). 판매자 앱의 환경변수 경로에는 확인 파일이 없어 계속 거부된다. protected에도 확인 파일을 요구하는 것은 임시다: 실데이터 보호 라운드는 G4의 마지막 단계라 그 앞 검사가 끝날 때까지 켜지 않는다. 이 설정은 `commerce/deploy/fl_demo.py`만 만든다(policy 게이트).
 작업 순서는 [C 카드](../../../docs/team/tasks/C.md)를 따른다. B 호출은 주입된 jobs에서 실행하고, 실데이터 유래 평문 제출을 허용하지 않는다. 보호 프로토콜 선정과 메시지 계약은 별도 작업이다.
 
 합성 라운드의 판매자 쪽 구성 요소다. `start()`가 synthetic_plaintext에서 폴링 루프(`tick`)로 쓴다: 더 새 release를 먼저 설치하고, 이 판매자의 열린 라운드에 한 번만 참여한다.
 
 - `install_only`: cohort 밖 판매자(신규 판매자 등)용 설치 전용 모드다. 확인 파일 없이 시작하며, 최신 release를 받아 설치만 하고 라운드에는 참여하지 않는다. 학습도 제출도 하지 않는다.
+- `close_snapshot`·`state_dir`(D0029, 기본 꺼짐): 마감(`stop`) 때 학습할 스냅숏의 `local_data_ref`만 `state_dir/closing.json`에 적는다. 오픈(`start`) 뒤에는 이 파일이 있을 때만 `/rounds/current`를 불러 출석하고, 저장한 스냅숏으로 학습한다. 라운드가 합으로 끝나면 파일을 지우고, 폐기되면 남겨 다음 라운드에 다시 낸다. 켜는 것은 판매자 앱 설정(A)이다.
 - `attestation`: 합성 입력 확인 파일(`c.synthetic_attestation.v1`). 학습 직전 B runtime의 `snapshot_digest(local_data_ref)`가 파일의 내용 해시와 다르거나 runtime에 그 메서드가 없으면 `SyntheticInputRefused`로 아무것도 제출하지 않는다. `source` 필드는 보지 않는다.
 
 - `submission.build_submission`: B의 `TrainingResult.shared_delta`만으로 round_submission과 npz를 만든다.
@@ -21,7 +22,8 @@ A가 제공한 B runtime과 동일한 jobs 객체를 사용한다. `await start(
   - round_config의 manifest·architecture가 B의 manifest와 다르면 학습하지 않는다.
   - 설정한 variant를 B 호출에 그대로 넘긴다.
 - `rounds.install_latest`: latest → manifest·weights 검증 → B `install_release`. 라운드 참가 이력이 없는 신규 판매자도 같다.
-- `secure_mask.MaskingSession`: D0026 보호 라운드의 판매자 쪽. 아직 `start()`에 연결하지 않았고 g4가 생성 tensor로 실행한다.
+- `secure_mask.MaskingSession`: D0026 보호 라운드의 판매자 쪽.
+- `rounds.participate_protected`: 보호 라운드 한 번. 라운드 모델과 입력을 확인한 뒤 새 키를 보내고, 학습한 뒤 peers를 기다려 마스크 벡터를 낸다. 학습을 끝내지 못하면 아무것도 내지 않고 라운드는 deadline에 폐기된다. `FLClient`는 `mode="protected"`일 때 이 함수로 참여한다. 키를 보내기 전에 일시 오류가 나면 다음 폴링에 같은 라운드를 다시 시도하고, 키를 보낸 뒤에는 그 라운드에 다시 참여하지 않는다. `cryptography`는 이 함수 안에서만 불러오므로 FL을 끈 판매자 앱은 없어도 시작한다.
   - 라운드마다 새 X25519 키를 만들고, 상대마다 HKDF-SHA256으로 키를 유도해 ChaCha20 키스트림을 마스크로 쓴다(`cryptography`).
   - delta를 manifest 순서로 펼쳐 `[-clip, clip]`·소수 20비트로 양자화하고, 지표 4칸(loss·grad norm의 합과 유효 수, 64·소수 10비트)을 붙인다.
   - peers 목록에서 자기 공개키가 바뀌었으면 `FORBIDDEN`으로 제출하지 않는다. 마스크를 만든 뒤 비밀키를 버리고, 재시도에는 같은 바이트를 돌려준다.

@@ -1,14 +1,14 @@
 """g2 selfcheck: order -> features -> real recommendation through A's app and B's runtime, CI-sized.
 
 Exit codes follow commerce/tools/gate.py: 0 all items, 3 implemented items pass but some
-remain, 1 a check failed. A runs this gate (working-agreement §4); C writes it.
+remain, 1 a check failed. A runs this gate (working-agreement section 4); C writes it.
 """
 import os
 import unittest
 
 REMAINING = (
-    "redelivery after a B failure reflected exactly once, checked through the real runtime",
     "the same flow as separate processes is commerce.deploy.fl_demo --rehearse (manual)",
+    "the compare screen's arms use the same snapshot and candidates (working-agreement section 4)",
 )
 
 

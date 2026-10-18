@@ -1,15 +1,19 @@
 """Coordinator side of a protected round (D0026): pairwise masking without dropout recovery.
 
-States: keys -> masked -> aggregated | discarded. The cohort (five or more) is fixed when
-the round opens. Every member sends one X25519 public key; once all keys are in, one
+States: keys -> masked -> aggregated | discarded. The cohort (three or more, D0029) is fixed
+when the round opens. Every member sends one X25519 public key; once all keys are in, one
 protected_peers.v1 is published and never changes. Masked vectors are summed only when
 every member has submitted against that peers message; a partial sum is never computed,
 because without dropout recovery it would be meaningless, and it is never published,
 because a subset sum must not leak (G4). Past the deadline the round is discarded and the
 last model stays. Only the mean delta and the metric sums leave this object.
 
-HTTP-free like SyntheticRound; the service path keeps FL_MODE=protected fail-closed until
-this round is wired in (architecture.md §3).
+D0029: a round discarded at its deadline keeps `responded`, the members that finished the
+step the round had reached (key, or masked vector once the peers were out), so the
+scheduler can try them once more in a new round. The masked vectors are gone either way.
+
+HTTP-free like SyntheticRound; service.Coordinator runs it when FL_MODE=protected and the
+HTTP routes are in main.py (architecture.md §3).
 """
 from __future__ import annotations
 
@@ -78,6 +82,7 @@ class ProtectedRound:
         self.state = "keys"
         self.release: Payload | None = None
         self.metrics: dict | None = None
+        self.responded: tuple[str, ...] | None = None  # set only when the deadline discards the round
 
     @property
     def round_id(self) -> str:
@@ -184,6 +189,7 @@ class ProtectedRound:
 
     def expire(self) -> None:
         if self.state in ("keys", "masked") and self._now() > self._deadline:
+            self.responded = tuple(sorted(self._slots if self.state == "masked" else self._keys))
             self._discard()
 
     def _validate(self, seller_id: str, envelope: Payload, payload: bytes) -> np.ndarray:

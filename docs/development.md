@@ -17,7 +17,7 @@ python -m venv .venv
 .venv\Scripts\python -m commerce.deploy.run_local --smoke --merchants 2
 ```
 
-Linux/macOS에서는 `.venv/bin/python`을 사용한다. PATH의 `python`은 다른 프로젝트의 가상환경일 수 있으므로 쓰지 않는다. Git Bash처럼 UTF-8로 읽는 콘솔에서 게이트의 한국어 요약 줄이 깨지면 `PYTHONUTF8=1`을 준다. 판정은 영어 마지막 줄로 하므로 결과는 같다. Python 3.11 기준이며 프로젝트 루트에서 실행한다. lock은 검증한 초기 개발 환경이다. 의존성을 바꾸면 작성자가 아닌 팀원 한 명이 자기 PC에서 다시 설치해 게이트가 통과하는지 확인한다. CI는 B의 Windows PC에서 같은 lock을 설치하고 위 게이트와 smoke를 돌린다([작업 규칙](team/working-agreement.md) §3 '머신이 세 대라는 전제'). lock에는 PyTorch(CPU 빌드)와 transformers가 들어 있다(OQ18). 보호 집계용 `cryptography`도 있다(D0026). 모델 가중치와 frozen 인코더 파일은 lock으로 설치되지 않는다. frozen 인코더 파일은 Git에 없고, 모델 파일은 `commerce/models/releases/` 아래에 Instacart로 학습한 공통 base release 묶음만 Git에 둔다([데이터](design/data.md) §6).
+Linux/macOS에서는 `.venv/bin/python`을 사용한다. PATH의 `python`은 다른 프로젝트의 가상환경일 수 있으므로 쓰지 않는다. Git Bash처럼 UTF-8로 읽는 콘솔에서 게이트의 한국어 요약 줄이 깨지면 `PYTHONUTF8=1`을 준다. 판정은 영어 마지막 줄로 하므로 결과는 같다. cp949 콘솔에서는 그대로 돌며, cp949에 없는 문자(예: `—`)만 `\u2014`처럼 바꿔 쓴다. Python 3.11 기준이며 프로젝트 루트에서 실행한다. lock은 검증한 초기 개발 환경이다. 의존성을 바꾸면 작성자가 아닌 팀원 한 명이 자기 PC에서 다시 설치해 게이트가 통과하는지 확인한다. CI는 B의 Windows PC에서 같은 lock을 설치하고 위 게이트와 smoke를 돌린다([작업 규칙](team/working-agreement.md) §3 '머신이 세 대라는 전제'). lock에는 PyTorch(CPU 빌드)와 transformers가 들어 있다(OQ18). 보호 집계용 `cryptography`도 있다(D0026). 판매자 앱과 policy 게이트는 보호 라운드에 참여할 때만 이 패키지를 불러온다. coordinator를 불러오는 scaffold·business 게이트와 테스트·리허설은 쓰므로 lock이 바뀌면 venv를 다시 설치한다. 모델 가중치와 frozen 인코더 파일은 lock으로 설치되지 않는다. frozen 인코더 파일은 Git에 없고, 모델 파일은 `commerce/models/releases/` 아래에 Instacart로 학습한 공통 base release 묶음만 Git에 둔다([데이터](design/data.md) §6).
 
 `scaffold` 성공은 기능 완성을 뜻하지 않는다. `a1/b1/b2/c1/g2/g3/g4`는 담당이 selfcheck를 추가하기 전까지 종료 코드 3의 `NOT_IMPLEMENTED`이고, `business`는 이들 중 실패가 없다는 뜻일 뿐이다. health의 200은 프로세스 기동이며 `ready=false`가 업무 미준비를 뜻한다. 런처는 FL를 비활성으로 고정하며 데이터·모델을 만들지 않는다.
 
@@ -83,6 +83,7 @@ from commerce.packages.fl_client.lifecycle import create_client, FLClientConfig
 | C client → B | `get_local_data_ref`, `get_shared_manifest`, `export_shared_state` | 로컬 snapshot 참조·실제 manifest·공통 base. 개인화 export 금지 |
 | C client → B | `train_round`, `install_release` | 공통 base에서 학습한 delta 반환, 검증 후 새 release 설치 |
 | C client → B | `snapshot_digest(local_data_ref)` (`ports.SnapshotDigest`, 선택 capability) | 고정한 snapshot의 내용 해시. synthetic_plaintext client가 매 라운드 학습 전에 확인 파일과 비교한다(D0025). 없으면 그 판매자는 제출하지 않는다 |
+| C client → B | `has_training_examples(local_data_ref, model_variant)` (`ports.TrainingReadiness`, 선택 capability) | 그 snapshot에 학습 예제가 있는지. 없으면 client가 라운드를 묻지 않아 출석하지 않는다(D0030, OQ20). 없는 런타임에서는 지금처럼 참여한다 |
 | 판매자 로컬 작업 → B | `personalize_local` | 해당 base의 query_proj/scorer만 개인화. 결과는 중앙 미제출 |
 | A → C client | `create_client(runtime, jobs, config)`, `await start()`, `await stop()` | 동일 runtime/작업 실행기를 주입하고 lifespan에서 수명 관리 |
 
@@ -110,7 +111,7 @@ flowchart LR
 
 `ContractError`는 기존 v1 코드와 로컬 `field_path`를 가진다. `to_payload()`는 고객/상품 ID 누출을 막기 위해 상세 경로와 원문을 제거하고 유효한 `contract_error.v1`을 만든다. A가 실제 API를 추가할 때 인증 401, 권한 403, 없음 404, 충돌 409, 검증 422 등 동작에 맞춰 매핑한다.
 
-`FeatureNotImplemented`와 `JobBusyError`는 로컬 예외다. v1 JSON enum에 새 코드를 넣지 않았다. 미구현 예외를 잡아 정상 추천·delivered·학습 완료로 바꾸지 않는다. 현재 FL enabled=true에서 protected는 g4 전까지 시작 실패한다. synthetic_plaintext는 coordinator·토큰·합성 입력 확인 파일이 모두 있을 때만 시작하고, 그 확인 파일을 넘기는 곳은 `commerce/deploy/fl_demo.py`뿐이다(D0025, policy 게이트가 검사한다).
+`FeatureNotImplemented`와 `JobBusyError`는 로컬 예외다. v1 JSON enum에 새 코드를 넣지 않았다. 미구현 예외를 잡아 정상 추천·delivered·학습 완료로 바꾸지 않는다. FL enabled=true는 protected/synthetic_plaintext 모두 coordinator URL·토큰·합성 입력 확인 파일이 있어야 시작한다(D0025, policy 게이트가 검사한다). 판매자 앱의 환경변수 경로에는 확인 파일이 없어 시작 실패하며, 확인 파일은 `commerce/deploy/fl_demo.py`만 만든다. 예외로 `install_only`는 확인 파일 없이 시작하지만 라운드에 참여하지 않고 공개된 base만 설치한다. fl_demo의 cohort 밖 가게가 이 방식이다. 실데이터 보호 라운드는 G4의 마지막 단계에서 켠다.
 
 ## 남은 결정과 인계
 

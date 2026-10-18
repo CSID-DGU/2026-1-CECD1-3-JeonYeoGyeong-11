@@ -2,7 +2,7 @@
 
 Five sellers mask their deltas pairwise; the coordinator sums only a complete cohort
 and never holds a plaintext delta. Failure cases: a missing seller, duplicate or
-changed submissions, a round or key list that does not match, a cohort below five,
+changed submissions, a round or key list that does not match, an empty cohort,
 a clip that would wrap the sum or does not follow the round config, a low-order or
 padded key, a payload that does not match its hash, a late first submission, and reuse
 of a spent key.
@@ -327,9 +327,41 @@ class Failures(_Case):
         self.assertEqual(self.code(rnd.register_key, SELLERS[0], padded), "SCHEMA_INVALID")
         self.assertEqual(rnd.state, "keys")
 
-    def test_a_cohort_below_five_or_a_wrapping_clip_is_refused(self):
-        self.assertEqual(self.code(self.open, SELLERS[:4]), "SCHEMA_INVALID")
-        self.assertEqual(self.code(self.open, SELLERS[:4], min_clients=2), "SCHEMA_INVALID")  # five, not min_clients
+    def _small_round(self, n):
+        # D0029: three sellers are enough. With one, its mask is empty and the release minus the
+        # base is its delta; with two, each learns the other's. A metric mean still needs five.
+        given = deltas(self.manifest)
+        rnd = self.open(SELLERS[:n], min_clients=1)
+        sessions, peers = self.keys(rnd, SELLERS[:n])
+        for seller in SELLERS[:n]:
+            envelope, payload = sessions[seller].submit(peers, self.manifest, given[seller], {"loss_mean": 1.0})
+            ack = rnd.submit(seller, envelope, payload)
+        self.assertEqual(ack["disposition"], "aggregated_on_time")
+        published, base = self.registry.tensors(rnd.release["model_version"]), dummy.base_tensors(self.manifest)
+        for name in published:
+            plain = base[name] + np.mean([given[s][name].astype(np.float64) for s in SELLERS[:n]], axis=0)
+            self.assertLessEqual(float(np.abs(published[name] - plain).max()), 0.5 / 2 ** FRAC_BITS + 1e-6)
+        self.assertEqual(rnd.metrics["loss_count"], n)
+        self.assertIsNone(rnd.metrics["loss_mean"])
+
+    def test_three_open_sellers_give_a_round(self):
+        self._small_round(3)
+
+    def test_one_or_two_sellers_never_open_a_round(self):
+        for n in (1, 2):
+            self.assertEqual(self.code(self.open, SELLERS[:n], min_clients=1), "SCHEMA_INVALID", n)
+
+    def test_a_seller_masks_nothing_against_fewer_than_three_peers(self):
+        rnd = self.open(SELLERS[:3], min_clients=1)
+        sessions, peers = self.keys(rnd, SELLERS[:3])
+        two = dict(peers, keys=[k for k in peers["keys"] if k["seller_id"] != SELLERS[2]])
+        with self.assertRaises(ContractError) as caught:
+            sessions[SELLERS[0]].submit(two, self.manifest, deltas(self.manifest)[SELLERS[0]], {})
+        self.assertEqual(caught.exception.code, "SCHEMA_INVALID")
+
+    def test_an_empty_cohort_or_a_wrapping_clip_is_refused(self):
+        self.assertEqual(self.code(self.open, ()), "SCHEMA_INVALID")
+        self.assertEqual(self.code(self.open, SELLERS[:2], min_clients=3), "SCHEMA_INVALID")  # min_clients holds
         self.assertEqual(self.code(self.open, SELLERS, round_id="round-p9", clip=500.0), "SCHEMA_INVALID")
         # The bound is on the quantized value: rint(c x 2^20) rounds up past 2^31 / 5 here.
         edge = 429496729.55 / 2 ** FRAC_BITS

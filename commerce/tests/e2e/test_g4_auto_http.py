@@ -1,0 +1,262 @@
+"""g4: the automatic cohort (D0029) over the coordinator HTTP and the seller FL client.
+
+Six generated-tensor stores run the client loop's tick against an in-process coordinator
+with FL_AUTO_COHORT on. A closed store never polls, so the five open ones are the cohort.
+A store whose connection drops after the round opened makes the round fail at its deadline;
+the five that sent go again and their sum is the new base. The step is called by the test
+so the order is fixed; the app's own loop is checked to start and stop with the app.
+
+Closing and opening (close_snapshot): a store pins its snapshot at closing and only then
+asks for a round; it trains on what it pinned, drops it after a sum and keeps it after a
+discarded round. A store with nothing pinned is not present.
+"""
+import asyncio
+import json
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from commerce.packages.contracts.errors import JobBusyError
+from commerce.packages.fl_client import rounds
+from commerce.packages.fl_client.attestation import load_attestation, write_attestation
+from commerce.packages.fl_client.lifecycle import FLClient, FLClientConfig
+from commerce.packages.fl_client.transport import CoordinatorTransport
+from commerce.services.fl_coordinator import auth
+from commerce.services.fl_coordinator.main import CoordinatorSettings, create_app
+from commerce.services.fl_coordinator.round_core import ModelRegistry
+from commerce.services.fl_coordinator.scheduler import AutoSettings
+from commerce.services.fl_coordinator.service import RoundSettings
+from commerce.services.merchant_api.jobs import SellerJobs
+from commerce.tests.e2e import dummy_round as dummy
+
+STORES = tuple("seller-a%d" % n for n in range(1, 7))
+VARIANT = "text_only"
+AUTO = AutoSettings(join_seconds=0, presence_seconds=30, gap_seconds=0)
+
+
+class _AutoHttpCase(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.manifest = dummy.dummy_manifest()
+        self.settings = CoordinatorSettings(self.root / "registry", self.root / "auth.json", self.root / "rounds",
+                                            auto_cohort=True, auto_step_seconds=3600)  # the test steps itself
+        ModelRegistry(self.settings.registry_dir).register("model-0", self.manifest, dummy.base_tensors(self.manifest))
+        self.tokens = {store: auth.issue(self.settings.auth_file, store) for store in STORES}
+        self.http = TestClient(create_app(self.settings, auto_settings=AUTO,
+                                          round_settings=RoundSettings(deadline_seconds=3)))
+        self.addCleanup(self.http.close)
+        self.coordinator, self.auto = self.http.app.state.coordinator, self.http.app.state.auto
+
+    def client(self, store, *, close=False):
+        runtime = dummy.DummyRuntime(store, self.manifest, 0.01 * (STORES.index(store) + 1), model_variant=VARIANT)
+        jobs = SellerJobs()
+        self.addCleanup(jobs.close)
+        path = self.root / ("%s.attest.json" % store)
+        write_attestation(path, store, runtime.expected_digest(), "g4-auto-test")
+        client = FLClient(runtime, jobs, FLClientConfig(
+            enabled=True, mode="protected", model_variant=VARIANT, coordinator_url="http://unused",
+            token=self.tokens[store], synthetic_attestation=path, poll_seconds=0.05,
+            close_snapshot=close, state_dir=self.root / "state" / store if close else None))
+        client._transport = CoordinatorTransport(self.http, self.tokens[store])
+        client._attestation = load_attestation(path)  # skip start()'s socket
+        return client
+
+    def tick(self, clients):
+        """One poll of every client at once, as separate store processes would."""
+        def one(client):
+            try:
+                client.tick()
+            except Exception as exc:  # the client loop logs and retries on the next poll
+                client.last_outcome = "error:%s" % type(exc).__name__
+            return client.last_outcome
+        with ThreadPoolExecutor(len(clients)) as pool:
+            return list(pool.map(one, clients))
+
+    def states(self):
+        return sorted(e["state"] for e in (self.coordinator.ledger.get(p.stem)
+                                           for p in (self.root / "rounds").glob("*.json")))
+
+
+class AutoCohortOverHttp(_AutoHttpCase):
+    def test_a_closed_store_is_left_out_and_the_open_five_give_a_sum(self):
+        clients = [self.client(s) for s in STORES[:5]]  # the sixth store is closed today
+        self.tick(clients)  # install the base, ask for a round: present
+        self.assertEqual(self.auto.step(), "opened:5")
+        self.tick(clients)
+        self.assertEqual(self.states(), ["aggregated"])
+        self.assertEqual({c.last_outcome for c in clients}, {"round:aggregated_on_time", "round:accepted_on_time"})
+
+    def test_a_dropped_connection_fails_the_round_and_the_five_that_sent_go_again(self):
+        clients = [self.client(s) for s in STORES]
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:6")
+        self.tick(clients[:5])  # the sixth lost its connection: no key; the others wait out the deadline
+        self.assertEqual(self.states(), ["discarded"])
+        self.assertEqual(self.auto.step(), "retried:5")
+        self.tick(clients[:5])
+        self.assertEqual(self.states(), ["aggregated", "discarded"])
+        new = self.coordinator.registry.latest()["model_version"]
+        late = self.client(STORES[5])  # back online: installs the new base, no round for it
+        self.tick([late])
+        self.assertEqual(late.installed, new)
+        self.assertEqual(self.states(), ["aggregated", "discarded"])
+
+    def test_the_auto_loop_survives_any_error_and_logs_only_its_type(self):
+        from commerce.services.fl_coordinator.main import _auto_loop
+
+        class Flaky:
+            calls = 0
+
+            def step(self):
+                Flaky.calls += 1
+                if Flaky.calls == 1:
+                    raise OSError("disk full at C:/secret/seller-990101")
+                return "idle"
+
+        async def run():
+            task = asyncio.create_task(_auto_loop(Flaky(), 0.01))
+            for _ in range(200):  # two seconds at most
+                if Flaky.calls >= 3 or task.done():
+                    break
+                await asyncio.sleep(0.01)
+            self.assertGreaterEqual(Flaky.calls, 3)  # it went on after the error
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        with self.assertLogs("fl_coordinator.auto", "INFO") as logs:
+            asyncio.run(run())
+        self.assertIn("auto cohort: error:OSError", logs.output[0])
+        self.assertNotIn("seller-990101", "".join(logs.output))
+
+    def test_the_join_window_and_the_gap_come_from_the_environment(self):
+        # A long daily window lets day and night stores meet in one round (B's !88 proposal).
+        from unittest import mock
+        from commerce.services.fl_coordinator.main import settings_from_env
+        env = {"REGISTRY_DIR": str(self.root / "registry"), "AUTH_FILE": str(self.root / "auth.json"),
+               "ROUND_STATE_DIR": str(self.root / "rounds"), "FL_AUTO_COHORT": "true",
+               "FL_AUTO_JOIN_SECONDS": "14400", "FL_AUTO_GAP_SECONDS": "3600"}
+        with mock.patch.dict("os.environ", env):
+            settings = settings_from_env()
+        auto = create_app(settings).state.auto
+        self.assertEqual((auto.settings.join_seconds, auto.settings.gap_seconds), (14400.0, 3600.0))
+        for name in ("FL_AUTO_STEP_SECONDS", "FL_AUTO_JOIN_SECONDS", "FL_AUTO_GAP_SECONDS"):
+            for bad in ("-1", "inf", "nan"):  # an infinite gap would never open a second round (B, !88)
+                with mock.patch.dict("os.environ", dict(env, **{name: bad})), self.assertRaises(ValueError):
+                    settings_from_env()
+
+    def test_the_app_starts_and_stops_its_auto_loop(self):
+        with TestClient(create_app(self.settings, auto_settings=AUTO)) as http:
+            self.assertIsNotNone(http.app.state.auto)
+            self.assertEqual(http.get("/healthz").json()["ready"], True)
+        off = CoordinatorSettings(self.root / "registry", self.root / "auth.json", self.root / "rounds")
+        self.assertIsNone(TestClient(create_app(off)).app.state.auto)
+        with self.assertRaises(ValueError):
+            CoordinatorSettings(self.root / "registry", self.root / "auth.json", self.root / "rounds",
+                                mode="synthetic_plaintext", auto_cohort=True)
+
+
+class NothingToTrainOn(_AutoHttpCase):
+    """OQ20, decided (A): a store with no training example does not ask for a round, so it is
+    left out like a closed store; presence cannot tell the two apart."""
+
+    def test_a_store_with_no_training_example_is_not_present(self):
+        clients = [self.client(s) for s in STORES[:4]]
+        asked = []
+
+        def ready(local_data_ref, model_variant):
+            asked.append(local_data_ref)
+            return False
+
+        clients[3].runtime.has_training_examples = ready
+        for _ in range(3):
+            self.tick(clients)
+        self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
+        self.assertEqual(len(asked), 1)  # asked once per snapshot, not on every poll
+
+    def test_a_busy_store_takes_part_instead_of_failing_the_poll(self):
+        # B's training or personalization holds the job slot: no warning on every poll, just take part
+        clients = [self.client(s) for s in STORES[:3]]
+
+        def busy():
+            raise JobBusyError("a training or personalization job is already running for this seller")
+
+        clients[2].runtime.has_training_examples = lambda local_data_ref, model_variant: False
+        clients[2].runtime.get_local_data_ref = busy
+        self.tick(clients)
+        self.assertFalse(clients[2].last_outcome.startswith("error"), clients[2].last_outcome)
+        self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
+
+    def test_a_runtime_without_the_check_takes_part_as_before(self):
+        clients = [self.client(s) for s in STORES[:3]]
+        self.tick(clients)
+        self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
+
+
+class ClosingAndOpening(_AutoHttpCase):
+    def closing(self, store):
+        return self.root / "state" / store / "closing.json"
+
+    def test_closing_writes_only_the_snapshot_reference(self):
+        client = self.client(STORES[0], close=True)
+        self.assertEqual(client.close_day(), "synthetic:" + STORES[0])
+        self.assertEqual(set(json.loads(self.closing(STORES[0]).read_text(encoding="utf-8"))),
+                         {"local_data_ref", "saved_at"})
+
+    def test_a_store_with_nothing_pinned_is_not_present(self):
+        clients = [self.client(s, close=True) for s in STORES[:3]]
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "idle")
+
+    def test_the_pinned_snapshot_is_sent_at_opening_and_dropped_after_the_sum(self):
+        clients = [self.client(s, close=True) for s in STORES[:5]]
+        for client in clients:
+            client.close_day()
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:5")
+        self.tick(clients)
+        self.assertEqual(self.states(), ["aggregated"])
+        self.tick(clients)  # the last ack said accepted; the result says the sum is out
+        for store, client in zip(STORES, clients):
+            self.assertIsNone(client.pending)
+            self.assertFalse(self.closing(store).exists())
+            self.assertEqual(client.runtime.calls.count("get_local_data_ref"), 1)  # pinned at closing only
+        self.coordinator._seen.clear()  # forget earlier polls; the clients have nothing left to send
+        self.tick(clients)
+        self.assertEqual(self.coordinator.present(60), ())
+
+    def test_a_discarded_round_keeps_the_snapshot_for_the_retry(self):
+        clients = [self.client(s, close=True) for s in STORES]
+        for client in clients:
+            client.close_day()
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:6")
+        self.tick(clients[:5])  # the sixth dropped
+        self.assertTrue(all(self.closing(s).exists() for s in STORES))
+        self.assertEqual(self.auto.step(), "retried:5")
+        self.tick(clients[:5])
+        self.tick(clients[:5])
+        self.assertEqual(self.states(), ["aggregated", "discarded"])
+        self.assertEqual([self.closing(s).exists() for s in STORES], [False] * 5 + [True])
+
+    def test_opening_reads_what_closing_pinned(self):
+        client = self.client(STORES[0], close=True)
+        client.close_day()
+        reopened = self.client(STORES[0], close=True)
+
+        async def open_and_close():
+            await reopened.start()
+            pending = reopened.pending
+            await reopened.stop()
+            return pending
+        self.assertEqual(asyncio.run(open_and_close()), "synthetic:" + STORES[0])
+        self.assertTrue(self.closing(STORES[0]).exists())  # closing again pins again
+
+
+if __name__ == "__main__":
+    unittest.main()

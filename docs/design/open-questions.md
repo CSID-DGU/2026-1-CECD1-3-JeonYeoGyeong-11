@@ -12,14 +12,13 @@
 | OQ14 | A, C · 공개 목록 구현 전 | 사람 (보안 원칙) | 판매자가 중앙에 catalog_snapshot을 올릴 때의 판매자 인증. [인터페이스](interfaces.md) §3은 중앙이 인증된 판매자의 snapshot만 받는다고 하고, [작업 규칙](../team/working-agreement.md) §3은 중앙에 판매자 비밀키를 넣지 않는다 | 인증 방식 결정, 다른 판매자 행 교체 거부 사례 |
 | OQ15 | A · 판매자 주문 화면 전 | 사람 (개인정보 원칙) | 판매자 origin URL에 order_id를 넣어도 되는지. [아키텍처](architecture.md)는 고객·주문 ID를 URL·중앙 로그에 넣지 않는다고 하고, [인터페이스](interfaces.md) §1은 판매자 로컬에서 고객 ID만 금지한다 | 허용 범위 결정과 판매자 access log 확인 |
 | OQ19 | A, C · 공개 목록 구현 전 | 담당 합의 · 계약을 바꾸면 사람 | 중앙이 판매자 홈 링크를 어디서 얻는지. [아키텍처](architecture.md)는 중앙이 판매자 홈 링크를 준다고 하지만 `catalog_snapshot.v1`에는 URL 필드가 없다 | 설정으로 둘지 계약 필드를 더할지 결정, 링크가 다른 판매자로 바뀌지 않는 사례 |
-| OQ20 | C, B · 실데이터 FL 실행 전 | 사람 (중앙에 새로 알리는 정보) | 학습 예제가 없는 판매자는 completed=false를 내고([모델 경계](model.md) §4), 전원 완료 규칙상 라운드 전체가 폐기된다. 소형 판매자가 섞인 표본에서 FL이 진행되지 않을 수 있다. cohort 자격 기준(예: 등록 때 '학습 가능' 여부를 알림)과 그 공개 범위 | 소형 판매자가 있는 표본에서 라운드가 진행되는 사례와 중앙에 공개되는 항목 목록 |
 
 ## 이미 열린 구현 선택
 
 - B: NLP model ID/revision·라이선스·tokenizer·길이/차원, 관계 이웃/시간쌍 예산, 개인화 최소 데이터 기준(step·lr은 모델 경계 §8에서 정함).
 - B: 관계 이웃/시간쌍 예산은 관계 특징의 첫 소형 실행에서 정한다. E-G0는 텍스트만 쓰는 실행이라 정할 수 없다. support 척도(원 count의 log1p를 그대로 쓸지, 판매자 크기 차이를 줄이도록 판매자 안 분위수로 바꿀지). 최근 10방문 밖의 반복 이력을 모델에 줄지(P-TopFreq와의 차이를 본 뒤).
 - B/C: IC α 민감도(α=∞와 0.25에서 FL−local, P−G)와 중앙 통합 학습 상한(FL 결과가 아님을 표시)을 추가 실행할지. C-natural의 후보를 train 구간 카탈로그로 제한할지.
-- C: 보호 집계의 프로토콜·위협 가정·참여 하한·양자화·메시지 schema·실패/재시도는 D0026으로 정했다(이탈 복구 없는 pairwise masking, semi-honest 중앙, Z_2^32, 소수 20비트, clip = 2 × local_steps × learning_rate, 이탈 허용 0, 최소 5명). 남은 것은 `gate g4`가 출력하는 남은 항목이다. 학습된 release와 큰 판매자로 delta 크기를 다시 재는 일은 2026-10-12에 끝났다(24건 모두 잘림 0, [보호 집계 선정](secure-aggregation.md) §5). 런처의 판매자 상한은 8명이다(보호 cohort 5명과 보류 판매자). 전송 한도(npz 8 MiB)는 B의 첫 release 크기(T_lm 990,162 B, R_lm 1,148,760 B)의 7배 이상이다.
+- C: 보호 집계의 프로토콜·위협 가정·참여 하한·양자화·메시지 schema·실패/재시도는 D0026으로 정했다(이탈 복구 없는 pairwise masking, semi-honest 중앙, Z_2^32, 소수 20비트, clip = 2 × local_steps × learning_rate, 이탈 허용 0). 참여 하한은 D0029로 3곳이 됐고 5곳은 전송 실패 뒤 바로 다시 열 때만 따진다(1~2곳이면 release나 상대 매장으로 업데이트가 드러나므로 열지 않는다). 남은 것은 `gate g4`가 출력하는 남은 항목이다. 학습된 release와 큰 판매자로 delta 크기를 다시 재는 일은 2026-10-12에 끝났다(24건 모두 잘림 0, [보호 집계 선정](secure-aggregation.md) §5). 런처의 판매자 상한은 8명이다(보호 cohort 5명과 보류 판매자). 전송 한도(npz 8 MiB)는 B의 첫 release 크기(T_lm 990,162 B, R_lm 1,148,760 B)의 7배 이상이다.
 - B/C: 화면 없는 실험에서 재사용할 집계 core API와 초기 release 등록 절차.
 - 팀: 제출일·발표 요구(남은 일정은 GitLab 이전 뒤 사람이 다시 정한다, [작업 규칙](../team/working-agreement.md) §8). GitLab 보호 설정의 확인 기준은 [Git 협업](../team/git-workflow.md) 'CI와 저장소 설정'을 따른다.
 

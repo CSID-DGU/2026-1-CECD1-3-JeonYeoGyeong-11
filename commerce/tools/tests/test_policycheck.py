@@ -283,5 +283,44 @@ class FlEnablers(unittest.TestCase):
                                                   "commerce/services/x/test_app.py": self.ON})
         self.assertEqual((checked, failures), (1, []))
 
+    def test_fl_demo_takes_either_constant_mode_and_always_the_attestation(self):
+        # D0025 as amended for D0026: protected too, still with the attestation; nothing else.
+        cases = {
+            'FLClientConfig(enabled=True, mode="protected", synthetic_attestation=path)\n': [],
+            'FLClientConfig(enabled=True, mode="protected", install_only=True)\n': [],
+            'FLClientConfig(enabled=True, mode="protected")\n': ["commerce/deploy/fl_demo.py:1"],
+            'FLClientConfig(enabled=True, mode=name, synthetic_attestation=path)\n': ["commerce/deploy/fl_demo.py:1"],
+            'FLClientConfig(enabled=True, mode="plaintext", synthetic_attestation=path)\n':
+                ["commerce/deploy/fl_demo.py:1"],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self._check("work", {"commerce/deploy/fl_demo.py": text}), (1, expected))
+
+    def test_real_data_is_turned_on_outside_fl_demo_only_in_constant_protected_mode(self):
+        # D0030: the seller app may run protected rounds on real data; plaintext never does.
+        app = "commerce/services/x/app.py"
+        cases = {
+            'FLClientConfig(enabled=on, mode="protected", real_data=True)\n': [],
+            'FLClientConfig(enabled=True, mode="protected", real_data=flag)\n': [],
+            'FLClientConfig(enabled=on, mode=name, real_data=True)\n': [app + ":1"],
+            'FLClientConfig(enabled=on, mode="synthetic_plaintext", real_data=True)\n': [app + ":1"],
+            'FLClientConfig(enabled=on, mode="protected", real_data=True, synthetic_attestation=p)\n': [app + ":1"],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self._check("work", {app: text}), (1, expected))
+        demo = 'FLClientConfig(enabled=True, mode="protected", real_data=True)\n'
+        self.assertEqual(self._check("work", {"commerce/deploy/fl_demo.py": demo}),
+                         (1, ["commerce/deploy/fl_demo.py:1"]))  # the demo runs generated input only
+
+    def test_double_star_arguments_fail_because_the_gate_cannot_see_them(self):
+        # **kw could carry enabled, mode, real_data or an attestation; the gate reads keywords only
+        for path in ("commerce/services/x/app.py", "commerce/deploy/fl_demo.py"):
+            for text in ("FLClientConfig(**kw)\n", 'FLClientConfig(mode="protected", **kw)\n'):
+                with self.subTest(path=path, text=text):
+                    self.assertEqual(self._check("work", {path: text}), (1, [path + ":1"]))
+
+
 if __name__ == "__main__":
     unittest.main()
