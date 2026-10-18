@@ -29,6 +29,7 @@
 - `auth.py`: 판매자 토큰 `<seller_id>.<secret>`. `AUTH_FILE`(파일)에는 scrypt 해시만 둔다.
   - 발급과 교체: `python -m commerce.services.fl_coordinator.auth issue --auth-file <AUTH_FILE> --seller <id>`. 토큰은 그때 한 번만 출력된다. 폐기는 `revoke`다.
   - variant마다 별도 파일을 쓴다.
+  - 중앙 공개 목록의 판매자 등록 파일도 같은 형식이다(D0033). 중앙 전용 파일을 따로 두고, 운영자가 `issue --home-url <주소>`로 토큰과 홈 링크를 함께 등록하거나 `link --home-url <주소>`로 링크만 바꾼다. 링크는 http(s) 주소만 받고 계정 정보·조각(#)이 있으면 거부한다. 토큰을 교체해도 링크는 남는다. 중앙 앱은 `SellerAuth(파일)`의 `seller_for`로 업로드한 판매자를, `home_url`·`home_urls`로 링크를 읽는다.
 - `import_release.py`: 초기 release를 업로드 API 없이 coordinator 호스트에서 넣는다.
   - `python -m commerce.services.fl_coordinator.import_release --registry <REGISTRY_DIR> --manifest <json> --weights <npz> --model-version <id> --kind trained|random_init`.
   - B의 불변 architecture config 등록값과의 대조는 그 등록부가 생긴 뒤 추가한다.
