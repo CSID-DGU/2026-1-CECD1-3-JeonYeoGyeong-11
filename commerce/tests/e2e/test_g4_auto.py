@@ -132,6 +132,14 @@ class OpeningWithPresentStores(_AutoCase):
         self.assertEqual(self.auto.step(), "opened:4")
 
 
+class Settings(unittest.TestCase):
+    def test_auto_settings_take_finite_non_negative_seconds(self):
+        for bad in (-1.0, float("inf"), float("nan")):
+            for field in ("join_seconds", "presence_seconds", "gap_seconds"):
+                with self.assertRaises(ValueError):
+                    AutoSettings(**{field: bad})
+
+
 class NotReopening(_AutoCase):
     def test_a_summed_base_waits_for_a_new_one_and_the_gap(self):
         self.assertEqual(self.open_with(STORES[:5]), "opened:5")
@@ -143,6 +151,15 @@ class NotReopening(_AutoCase):
         # the summed base imported again under another name still counts as summed (D0026)
         self.registry.register("model-again", self.manifest, self.registry.tensors("model-0"))
         self.assertEqual(self.auto.step(), "summed")
+
+    def test_steps_hash_each_base_once(self):
+        # A's !88 note: the loop runs every few seconds, so the base digest is kept per version.
+        calls, original = [], self.registry.tensors
+        self.registry.tensors = lambda version: calls.append(version) or original(version)
+        for _ in range(10):
+            self.auto.step()
+            self.clock.tick(1)
+        self.assertEqual(calls, ["model-0"])
 
     def test_a_running_round_is_left_alone(self):
         self.open_with(STORES[:3])

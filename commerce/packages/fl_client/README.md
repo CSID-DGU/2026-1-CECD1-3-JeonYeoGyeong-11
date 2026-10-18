@@ -2,7 +2,7 @@
 
 진입점: `lifecycle.create_client(runtime, jobs, config)`.
 A가 제공한 B runtime과 동일한 jobs 객체를 사용한다. `await start()` / `await stop()`은 앱 lifespan에서 호출한다.
-현재 기본 enabled=false로 네트워크/학습을 하지 않는다. 두 모드 모두 coordinator URL·토큰·합성 입력 확인 파일이 모두 있어야 시작하며([결정](../../../docs/design/decisions.md) D0025), 판매자 앱의 환경변수 경로에는 확인 파일이 없어 계속 거부된다. protected에도 확인 파일을 요구하는 것은 임시다: 실데이터 보호 라운드는 G4의 마지막 단계라 그 앞 검사가 끝날 때까지 켜지 않는다. 이 설정은 `commerce/deploy/fl_demo.py`만 만든다(policy 게이트).
+현재 기본 enabled=false로 네트워크/학습을 하지 않는다. 두 모드 모두 coordinator URL·토큰이 있어야 시작한다. 평문은 합성 입력 확인 파일이 있어야 하고([결정](../../../docs/design/decisions.md) D0025), 보호는 확인 파일 또는 `real_data=True`(판매자 자기 원장, D0030)를 받는다. 런타임이 `has_training_examples`로 학습 예제가 없다고 알려 주면 라운드를 묻지 않는다(OQ20 A안). 판매자 앱의 환경변수 경로에는 확인 파일이 없어 계속 거부된다. protected에도 확인 파일을 요구하는 것은 임시다: 실데이터 보호 라운드는 G4의 마지막 단계라 그 앞 검사가 끝날 때까지 켜지 않는다. 이 설정은 `commerce/deploy/fl_demo.py`만 만든다(policy 게이트).
 작업 순서는 [C 카드](../../../docs/team/tasks/C.md)를 따른다. B 호출은 주입된 jobs에서 실행하고, 실데이터 유래 평문 제출을 허용하지 않는다. 보호 프로토콜 선정과 메시지 계약은 별도 작업이다.
 
 합성 라운드의 판매자 쪽 구성 요소다. `start()`가 synthetic_plaintext에서 폴링 루프(`tick`)로 쓴다: 더 새 release를 먼저 설치하고, 이 판매자의 열린 라운드에 한 번만 참여한다.

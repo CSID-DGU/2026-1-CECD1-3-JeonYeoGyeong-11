@@ -20,11 +20,11 @@ injected clock.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 
 from commerce.packages.fl_client.secure_mask import MIN_COHORT, RETRY_MIN
-from commerce.services.fl_coordinator.round_core import tensors_digest
 from commerce.services.fl_coordinator.service import Coordinator, RoundSettings
 
 
@@ -35,8 +35,8 @@ class AutoSettings:
     gap_seconds: float = 60.0  # between the end of one round and the next join window
 
     def __post_init__(self):
-        if min(self.join_seconds, self.presence_seconds, self.gap_seconds) < 0:
-            raise ValueError("AutoSettings values must not be negative")
+        if not all(math.isfinite(s) and s >= 0 for s in (self.join_seconds, self.presence_seconds, self.gap_seconds)):
+            raise ValueError("AutoSettings values must be finite and not negative")
 
 
 class AutoCohort:
@@ -54,7 +54,7 @@ class AutoCohort:
         retry = self._retry()
         if retry is not None:
             return retry
-        now = coordinator._now()
+        now = coordinator.now()
         if coordinator.closed_at is not None and (now - coordinator.closed_at).total_seconds() < settings.gap_seconds:
             return "gap"
         if coordinator.registry.latest() is None or coordinator.base_summed():
@@ -80,8 +80,7 @@ class AutoCohort:
             return None
         round_id, sent = failure
         self._handled.add(round_id)
-        latest = self.coordinator.registry.latest()
-        base = tensors_digest(self.coordinator.registry.tensors(latest["model_version"]))  # as D0026 compares bases
+        base = self.coordinator.base_digest(self.coordinator.registry.latest()["model_version"])  # as D0026 compares
         if len(sent) < RETRY_MIN or base in self._retried:
             return "dropped:%d" % len(sent)
         self._retried.add(base)

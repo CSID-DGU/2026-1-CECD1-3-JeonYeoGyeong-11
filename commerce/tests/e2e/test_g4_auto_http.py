@@ -19,6 +19,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from commerce.packages.contracts.errors import JobBusyError
 from commerce.packages.fl_client import rounds
 from commerce.packages.fl_client.attestation import load_attestation, write_attestation
 from commerce.packages.fl_client.lifecycle import FLClient, FLClientConfig
@@ -144,8 +145,10 @@ class AutoCohortOverHttp(_AutoHttpCase):
             settings = settings_from_env()
         auto = create_app(settings).state.auto
         self.assertEqual((auto.settings.join_seconds, auto.settings.gap_seconds), (14400.0, 3600.0))
-        with mock.patch.dict("os.environ", dict(env, FL_AUTO_GAP_SECONDS="-1")), self.assertRaises(ValueError):
-            settings_from_env()
+        for name in ("FL_AUTO_STEP_SECONDS", "FL_AUTO_JOIN_SECONDS", "FL_AUTO_GAP_SECONDS"):
+            for bad in ("-1", "inf", "nan"):  # an infinite gap would never open a second round (B, !88)
+                with mock.patch.dict("os.environ", dict(env, **{name: bad})), self.assertRaises(ValueError):
+                    settings_from_env()
 
     def test_the_app_starts_and_stops_its_auto_loop(self):
         with TestClient(create_app(self.settings, auto_settings=AUTO)) as http:
@@ -156,6 +159,43 @@ class AutoCohortOverHttp(_AutoHttpCase):
         with self.assertRaises(ValueError):
             CoordinatorSettings(self.root / "registry", self.root / "auth.json", self.root / "rounds",
                                 mode="synthetic_plaintext", auto_cohort=True)
+
+
+class NothingToTrainOn(_AutoHttpCase):
+    """OQ20, decided (A): a store with no training example does not ask for a round, so it is
+    left out like a closed store; presence cannot tell the two apart."""
+
+    def test_a_store_with_no_training_example_is_not_present(self):
+        clients = [self.client(s) for s in STORES[:4]]
+        asked = []
+
+        def ready(local_data_ref, model_variant):
+            asked.append(local_data_ref)
+            return False
+
+        clients[3].runtime.has_training_examples = ready
+        for _ in range(3):
+            self.tick(clients)
+        self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
+        self.assertEqual(len(asked), 1)  # asked once per snapshot, not on every poll
+
+    def test_a_busy_store_takes_part_instead_of_failing_the_poll(self):
+        # B's training or personalization holds the job slot: no warning on every poll, just take part
+        clients = [self.client(s) for s in STORES[:3]]
+
+        def busy():
+            raise JobBusyError("a training or personalization job is already running for this seller")
+
+        clients[2].runtime.has_training_examples = lambda local_data_ref, model_variant: False
+        clients[2].runtime.get_local_data_ref = busy
+        self.tick(clients)
+        self.assertFalse(clients[2].last_outcome.startswith("error"), clients[2].last_outcome)
+        self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
+
+    def test_a_runtime_without_the_check_takes_part_as_before(self):
+        clients = [self.client(s) for s in STORES[:3]]
+        self.tick(clients)
+        self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
 
 
 class ClosingAndOpening(_AutoHttpCase):

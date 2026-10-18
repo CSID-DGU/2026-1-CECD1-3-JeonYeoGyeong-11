@@ -90,6 +90,13 @@ def _check_fl_enablers(fail, root: pathlib.Path = REPO_ROOT) -> int:
     coordinator에 접속하므로 같은 규칙으로 묶는다. 거기서는 mode가 상수 "synthetic_plaintext"이거나
     "protected"(D0026 보호 시연, 판매자 5곳)여야 한다. 두 모드 모두 확인 파일이 있어야 학습한다.
     판매자 앱의 환경변수 경로(FL_ENABLED)는 확인 파일을 넘기지 않으므로 켜도 시작이 거부된다.
+
+    D0030: 실데이터 보호 라운드는 real_data 인자로 켠다. real_data를 넘기는 곳은 fl_demo.py 밖이어야
+    하고(시연은 생성 입력만), mode가 상수 "protected"여야 하며, 확인 파일을 함께 넘기지 않는다.
+    평문 모드에는 실데이터가 가지 않는다(D0020).
+
+    게이트는 키워드 인자만 읽으므로 **인자 호출은 어디서든 실패로 본다. 별칭이나
+    dataclasses.replace로 우회해 평문 mode에 real_data가 붙어도 client가 학습 전에 거부한다.
     """
     checked = 0
     fl_demo = root / FL_DEMO.relative_to(REPO_ROOT)
@@ -102,6 +109,22 @@ def _check_fl_enablers(fail, root: pathlib.Path = REPO_ROOT) -> int:
                     == "FLClientConfig"):
                 continue
             keywords = {k.arg: k.value for k in node.keywords if k.arg}
+            where = "%s:%d" % (path.relative_to(root).as_posix(), node.lineno)
+            if any(k.arg is None for k in node.keywords):
+                checked += 1
+                fail(where, "FLClientConfig에 **인자를 넘기면 무엇을 켜는지 게이트가 볼 수 없다. 키워드로 쓴다"
+                            "(D0025, D0030)")
+                continue
+            mode = keywords.get("mode")
+            if "real_data" in keywords:
+                checked += 1
+                if path == fl_demo:
+                    fail(where, "fl_demo.py는 생성 입력만 쓴다. real_data는 판매자 앱에서 켠다(D0030)")
+                elif not (isinstance(mode, ast.Constant) and mode.value == "protected"
+                          and "synthetic_attestation" not in keywords):
+                    fail(where, "real_data를 넘기는 FLClientConfig는 상수 mode=\"protected\"이고 "
+                                "synthetic_attestation을 함께 넘기지 않는다(D0020, D0030)")
+                continue
             enabled = keywords.get("enabled")
             install_only = keywords.get("install_only")
             turns_on = ("synthetic_attestation" in keywords
@@ -110,8 +133,6 @@ def _check_fl_enablers(fail, root: pathlib.Path = REPO_ROOT) -> int:
             if not turns_on:
                 continue
             checked += 1
-            where = "%s:%d" % (path.relative_to(root).as_posix(), node.lineno)
-            mode = keywords.get("mode")
             if path != fl_demo:
                 fail(where, "FL을 켜는 FLClientConfig는 commerce/deploy/fl_demo.py에만 둔다(D0025)")
             elif not (isinstance(mode, ast.Constant) and mode.value in ("synthetic_plaintext", "protected")

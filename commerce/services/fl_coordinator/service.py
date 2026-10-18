@@ -125,6 +125,7 @@ class Coordinator:
         self._round: SyntheticRound | ProtectedRound | None = None
         self._declared: dict[str, Payload] = {}
         self._seen: dict[str, datetime] = {}  # D0029 presence, memory only
+        self._digests: dict[str, str] = {}  # model_version -> tensors_digest; a release never changes
         self.closed_at: datetime | None = None  # when the last round stopped running
         self._lock = threading.RLock()
         # A stop between publishing a release and writing "aggregated" left the round open, and the
@@ -156,7 +157,7 @@ class Coordinator:
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/seed")
         base_tensors = None
         if self.mode == "protected":
-            base_tensors = tensors_digest(self.registry.tensors(latest["model_version"]))
+            base_tensors = self.base_digest(latest["model_version"])
         if base_tensors is not None and self.ledger.summed(base_tensors):
             # D0026: one protected sum per base. Two sums on the same base whose cohorts differ by
             # one seller give that seller's delta by difference. Matched by the weights themselves,
@@ -208,11 +209,22 @@ class Coordinator:
             return None
         return rnd.round_id, rnd.responded
 
+    def now(self) -> datetime:
+        return self._now()
+
+    @_locked
+    def base_digest(self, model_version: str) -> str:
+        """tensors_digest of a release, kept per version: AutoCohort asks every few seconds."""
+        if model_version not in self._digests:
+            self._digests[model_version] = tensors_digest(self.registry.tensors(model_version))
+        return self._digests[model_version]
+
     @_locked
     def base_summed(self) -> bool:
         """Whether the latest base already gave a protected sum in this run (D0026)."""
         latest = self.registry.latest()
-        return self.mode == "protected" and latest is not None and self.ledger.summed(tensors_digest(self.registry.tensors(latest["model_version"])))
+        return (self.mode == "protected" and latest is not None
+                and self.ledger.summed(self.base_digest(latest["model_version"])))
 
     @_locked
     def round_state(self, round_id: str) -> str | None:
