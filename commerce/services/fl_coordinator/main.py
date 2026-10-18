@@ -13,7 +13,8 @@ Request bodies, tokens and tensors are never logged or echoed in an error.
 FL_AUTO_COHORT=true (protected only, default false) runs scheduler.AutoCohort every
 FL_AUTO_STEP_SECONDS (default 5) while the app is up (D0029). Its log line has counts only.
 FL_AUTO_JOIN_SECONDS and FL_AUTO_GAP_SECONDS (default 60 each) set its join window and the gap
-after a round; a long daily window lets stores open at different hours meet in one round.
+after a round; a long daily window lets stores open at different hours meet in one round, as long
+as their apps are up when the window closes (the cohort is who is present then).
 FL_AUTO_DEADLINE_SECONDS (default: RoundSettings, 600) is when such a round gives up on a store
 that vanished after the cohort was fixed; normal training ends long before it.
 """
