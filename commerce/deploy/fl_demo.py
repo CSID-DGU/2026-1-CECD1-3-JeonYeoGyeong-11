@@ -350,11 +350,26 @@ def _wait_round(coordinator, round_id: str, deadline_seconds: float, processes: 
     return state
 
 
+def _default_root() -> Path:
+    """A new folder under var/fl_demo named by the start time; a second run in the same second
+    (two demos at once, --port-base) gets <time>-2 and so on instead of sharing the first one's."""
+    base = ROOT / "commerce/deploy/var/fl_demo"
+    base.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    n = 1
+    while True:
+        root = base / (stamp if n == 1 else "%s-%d" % (stamp, n))
+        try:
+            root.mkdir()  # atomic: only one run creates it
+            return root
+        except FileExistsError:
+            n += 1
+
+
 def run(args) -> int:
     from commerce.services.fl_coordinator.service import RoundSettings
 
-    root = Path(args.root) if args.root else ROOT / "commerce/deploy/var/fl_demo" / datetime.now(
-        timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    root = Path(args.root) if args.root else _default_root()
     tiny = not args.encoder_dir
     print("demo root: %s (%s model, %s)" % (root, "CI-sized" if tiny else "real", args.mode), flush=True)
     source = inputs(args.mode, args.platform_stores)

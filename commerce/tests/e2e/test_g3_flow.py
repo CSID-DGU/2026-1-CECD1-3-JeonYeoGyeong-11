@@ -208,6 +208,20 @@ class FlDemoPorts(unittest.TestCase):
             self.assertIn("--port-base", stderr.getvalue())
 
 
+class FlDemoDefaultRoot(unittest.TestCase):
+    def test_two_runs_started_in_the_same_second_get_their_own_folders(self):
+        # both used to take var/fl_demo/<second> and the second run seeded the first one's stores
+        from unittest import mock
+        from commerce.deploy import fl_demo
+        root = Path(tempfile.mkdtemp(prefix="fl-demo-roots-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        with mock.patch.object(fl_demo, "ROOT", root):
+            first, second = fl_demo._default_root(), fl_demo._default_root()
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.is_dir() and second.is_dir())
+        self.assertEqual(first.parent, root / "commerce/deploy/var/fl_demo")
+
+
 @unittest.skipUnless(importlib.util.find_spec("commerce.services.merchant_api.platform_dataset"),
                      "A's platform dataset (!49) is not in this tree")
 class FlDemoPlatformAttestation(unittest.TestCase):
