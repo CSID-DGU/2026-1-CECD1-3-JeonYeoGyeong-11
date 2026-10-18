@@ -72,7 +72,7 @@ purchase_event_id = SHA-256(정규 JSON [seller_id, source, basket_id_local])의
 
 A는 catalog_item을 상품 생성/수정과 함께 outbox에 기록한다. B의 upsert_catalog_item(item, source_seq)에 전달한다. source_seq는 판매자 outbox의 증가 정수이며 함수 인자다. JSON에 없는 필드로 덧붙이지 않는다. B는 상품별 최신 순번을 저장하여 역순 전달을 무시한다. 같은 순번·다른 본문은 충돌로 거부한다.
 
-공개 catalog_snapshot은 seller_id, snapshot_at 및 items의 item_id_local/title_text/description_text/listing_status만 포함한다. 구매 횟수·재고·최초 판매 시점·고객 통계·관계·벡터를 넣지 않는다. 중앙은 인증된 판매자의 최신 스냅샷으로 교체하며 오래된 시각의 갱신을 거부한다.
+공개 catalog_snapshot은 seller_id, snapshot_at 및 items의 item_id_local/title_text/description_text/listing_status만 포함한다. 구매 횟수·재고·최초 판매 시점·고객 통계·관계·벡터를 넣지 않는다. 중앙은 인증된 판매자의 최신 스냅샷으로 교체하며 오래된 시각의 갱신을 거부한다. 판매자 인증은 판매자별 bearer 토큰이고 중앙에는 토큰의 scrypt 해시만 둔다. 토큰의 판매자와 snapshot의 seller_id가 다르면 403 `FORBIDDEN`, 토큰이 없거나 틀리면 401 `UNAUTHENTICATED`다. 판매자 홈 링크는 snapshot이 아니라 중앙의 판매자 등록 파일에서 읽는다(D0033).
 
 상품 inactive는 추천 후보에서 제외하되 과거 이력을 삭제하지 않는다. 상세와 주문 가능 여부는 판매자에서 최종 확인한다. 첫 플랫폼은 판매자별 장바구니·주문이며 여러 판매자의 주문을 중앙에서 합치지 않는다.
 
