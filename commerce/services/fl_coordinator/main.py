@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,10 +63,11 @@ class CoordinatorSettings:
             raise ValueError("Unknown FL mode")
         if self.auto_cohort and self.mode != "protected":
             raise ValueError("FL_AUTO_COHORT runs protected rounds only")
-        if not self.auto_step_seconds > 0:
-            raise ValueError("FL_AUTO_STEP_SECONDS must be positive")
-        if not (self.auto_join_seconds >= 0 and self.auto_gap_seconds >= 0):
-            raise ValueError("FL_AUTO_JOIN_SECONDS and FL_AUTO_GAP_SECONDS must not be negative")
+        if not (math.isfinite(self.auto_step_seconds) and self.auto_step_seconds > 0):
+            raise ValueError("FL_AUTO_STEP_SECONDS must be a positive number")
+        if not all(math.isfinite(s) and s >= 0 for s in (self.auto_join_seconds, self.auto_gap_seconds)):
+            # an infinite gap would never open a second round
+            raise ValueError("FL_AUTO_JOIN_SECONDS and FL_AUTO_GAP_SECONDS must be finite and not negative")
         if self.model_variant is not None and self.model_variant not in ARCHITECTURE_OF_VARIANT:
             raise ValueError("Unknown model variant")
         if self.registry_dir.exists() and not self.registry_dir.is_dir():

@@ -144,8 +144,10 @@ class AutoCohortOverHttp(_AutoHttpCase):
             settings = settings_from_env()
         auto = create_app(settings).state.auto
         self.assertEqual((auto.settings.join_seconds, auto.settings.gap_seconds), (14400.0, 3600.0))
-        with mock.patch.dict("os.environ", dict(env, FL_AUTO_GAP_SECONDS="-1")), self.assertRaises(ValueError):
-            settings_from_env()
+        for name in ("FL_AUTO_STEP_SECONDS", "FL_AUTO_JOIN_SECONDS", "FL_AUTO_GAP_SECONDS"):
+            for bad in ("-1", "inf", "nan"):  # an infinite gap would never open a second round (B, !88)
+                with mock.patch.dict("os.environ", dict(env, **{name: bad})), self.assertRaises(ValueError):
+                    settings_from_env()
 
     def test_the_app_starts_and_stops_its_auto_loop(self):
         with TestClient(create_app(self.settings, auto_settings=AUTO)) as http:
