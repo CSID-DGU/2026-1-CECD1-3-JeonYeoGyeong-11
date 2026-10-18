@@ -258,6 +258,15 @@ class StartRules(_LoopCase):
                                       coordinator_url="http://127.0.0.1:9", token="t"))
         self.assertIn("real_data=True", repr(FLClientConfig(enabled=True, real_data=True)))
 
+    def test_real_data_forced_into_plaintext_is_refused_before_training(self):
+        # frozen and __post_init__ can be bypassed (object.__setattr__); the input check still refuses
+        config = FLClientConfig(enabled=True, mode="protected", real_data=True)
+        object.__setattr__(config, "mode", "synthetic_plaintext")
+        client = FLClient(dummy.DummyRuntime("seller-a", self.manifest, 0.0), SellerJobs(), config)
+        self.addCleanup(client.jobs.close)
+        with self.assertRaises(ValueError):
+            client._check_input("synthetic:seller-a")
+
     def test_attestation_for_another_seller_is_refused_at_start(self):
         path = self.root / "other.json"
         write_attestation(path, "seller-b", "1" * 64, "test")

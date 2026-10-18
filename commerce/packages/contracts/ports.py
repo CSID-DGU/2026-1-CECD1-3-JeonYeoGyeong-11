@@ -38,7 +38,10 @@ class SnapshotDigest(Protocol):
 class TrainingReadiness(Protocol):
     """Optional runtime capability (OQ20, decided A): whether the snapshot local_data_ref pins
     has any training example for the variant. A store without one does not ask for a round,
-    so it is left out like a closed store. Without this method the client takes part as before."""
+    so it is left out like a closed store. Without this method the client takes part as before.
+    The answer is a rough one that does not know the round's seed, so a runtime that holds some
+    examples out for validation may answer conservatively (True only when training is sure to
+    have an example)."""
     def has_training_examples(self, local_data_ref: str, model_variant: ModelVariant) -> bool: ...
 
 

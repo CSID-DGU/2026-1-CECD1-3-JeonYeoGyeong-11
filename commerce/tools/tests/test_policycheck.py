@@ -314,6 +314,13 @@ class FlEnablers(unittest.TestCase):
         self.assertEqual(self._check("work", {"commerce/deploy/fl_demo.py": demo}),
                          (1, ["commerce/deploy/fl_demo.py:1"]))  # the demo runs generated input only
 
+    def test_double_star_arguments_fail_because_the_gate_cannot_see_them(self):
+        # **kw could carry enabled, mode, real_data or an attestation; the gate reads keywords only
+        for path in ("commerce/services/x/app.py", "commerce/deploy/fl_demo.py"):
+            for text in ("FLClientConfig(**kw)\n", 'FLClientConfig(mode="protected", **kw)\n'):
+                with self.subTest(path=path, text=text):
+                    self.assertEqual(self._check("work", {path: text}), (1, [path + ":1"]))
+
 
 if __name__ == "__main__":
     unittest.main()

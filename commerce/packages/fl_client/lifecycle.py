@@ -236,18 +236,27 @@ class FLClient:
 
     def _check_input(self, local_data_ref: str) -> None:
         if self.config.real_data:
+            if self.config.mode != "protected":  # only a config forced past __post_init__ gets here
+                raise ValueError("real_data trains only in protected rounds (D0020, D0030)")
             return  # D0030: the seller's own ledger; there is no generated input to compare with
         attestation.check_snapshot(self.runtime, local_data_ref, self._attestation)
 
     def _nothing_to_train(self) -> bool:
-        """OQ20 (A): the runtime says this snapshot has no training example. Asked once per snapshot."""
+        """OQ20 (A): the runtime says this snapshot has no training example. Asked once per snapshot.
+
+        A busy job slot (B training or personalizing) counts as having examples: the store takes part
+        rather than failing every poll, and a round it joins waits for the slot like any other."""
         check = getattr(self.runtime, "has_training_examples", None)
         if check is None:
             return False  # a runtime without the check takes part as before
-        ref = self.pending if self.config.close_snapshot else self.jobs.submit(self.runtime.get_local_data_ref).result()
-        if self._ready is None or self._ready[0] != ref:
-            variant = self.config.model_variant
-            self._ready = (ref, bool(self.jobs.submit(lambda: check(ref, variant)).result()))
+        try:
+            ref = (self.pending if self.config.close_snapshot
+                   else self.jobs.submit(self.runtime.get_local_data_ref).result())
+            if self._ready is None or self._ready[0] != ref:
+                variant = self.config.model_variant
+                self._ready = (ref, bool(self.jobs.submit(lambda: check(ref, variant)).result()))
+        except JobBusyError:
+            return False
         return not self._ready[1]
 
 

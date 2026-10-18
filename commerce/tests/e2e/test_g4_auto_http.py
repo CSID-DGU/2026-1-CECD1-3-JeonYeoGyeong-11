@@ -19,6 +19,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from commerce.packages.contracts.errors import JobBusyError
 from commerce.packages.fl_client import rounds
 from commerce.packages.fl_client.attestation import load_attestation, write_attestation
 from commerce.packages.fl_client.lifecycle import FLClient, FLClientConfig
@@ -160,7 +161,7 @@ class AutoCohortOverHttp(_AutoHttpCase):
 
 class NothingToTrainOn(_AutoHttpCase):
     """OQ20, decided (A): a store with no training example does not ask for a round, so it is
-    left out like a closed store and tells the centre nothing new."""
+    left out like a closed store; presence cannot tell the two apart."""
 
     def test_a_store_with_no_training_example_is_not_present(self):
         clients = [self.client(s) for s in STORES[:4]]
@@ -175,6 +176,19 @@ class NothingToTrainOn(_AutoHttpCase):
             self.tick(clients)
         self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
         self.assertEqual(len(asked), 1)  # asked once per snapshot, not on every poll
+
+    def test_a_busy_store_takes_part_instead_of_failing_the_poll(self):
+        # B's training or personalization holds the job slot: no warning on every poll, just take part
+        clients = [self.client(s) for s in STORES[:3]]
+
+        def busy():
+            raise JobBusyError("a training or personalization job is already running for this seller")
+
+        clients[2].runtime.has_training_examples = lambda local_data_ref, model_variant: False
+        clients[2].runtime.get_local_data_ref = busy
+        self.tick(clients)
+        self.assertFalse(clients[2].last_outcome.startswith("error"), clients[2].last_outcome)
+        self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
 
     def test_a_runtime_without_the_check_takes_part_as_before(self):
         clients = [self.client(s) for s in STORES[:3]]
