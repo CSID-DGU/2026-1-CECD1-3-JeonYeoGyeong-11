@@ -144,13 +144,31 @@ def _platform_input(conn, seller_id: str):
     return sc.SellerInput(data["seller_id"], tuple(data["catalog"]), tuple(data["events"]), tuple(data["customers"]))
 
 
+def _generated_platform_input(seller_id: str, index: int):
+    """What A's generator alone writes for this store, seeded into a throwaway DB.
+
+    The attestation hashes this, not the store's own DB: re-reading the store would only show that
+    B holds what the store holds, not that the store holds the generator's output (as the g3 path
+    hashes the generated scenario itself).
+    """
+    from commerce.services.merchant_api import orders_db, platform_dataset as pd
+
+    with tempfile.TemporaryDirectory(prefix="fl-demo-generated-") as folder:
+        conn = orders_db.connect(Path(folder) / "orders.sqlite")
+        try:
+            pd.seed_store(conn, seller_id, pd.store_index(index))
+            return _platform_input(conn, seller_id)
+        finally:
+            conn.close()
+
+
 def _fill_platform_store(root: Path, seller_id: str, index: int, runtime):
     """Fill one store with A's platform dataset through A's own code; return what B now holds.
 
     A's generator writes accounts, catalog, orders and the rest into the seller's orders.sqlite
     (next to features.sqlite, where the merchant app looks). A's outbox delivery then hands the
     catalog and purchase events to B's runtime, as the app does at start (interfaces.md §2). The
-    returned SellerInput is A's export of the same history, which the attestation is computed from.
+    returned SellerInput is A's export of the same history.
     """
     from commerce.services.merchant_api import orders_db, orders_service, platform_dataset as pd
 
@@ -200,7 +218,8 @@ def prepare(root: Path, *, tiny: bool, encoder_dir: str | None, release_dir: str
                 seller = source.scenario.sellers[seller_id]
                 sc.load_seller(runtime, seller)
             if in_cohort:
-                expected = _expected_digest(seller)
+                expected = _expected_digest(_generated_platform_input(seller_id, index) if source.platform
+                                            else seller)
                 if not hasattr(runtime, "snapshot_digest"):
                     raise SystemExit("B's runtime has no snapshot_digest (D0025); the demo cannot attest its input")
                 if runtime.snapshot_digest(runtime.get_local_data_ref()) != expected:
