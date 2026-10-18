@@ -31,7 +31,7 @@ import http.client
 import os
 import re
 from http.cookies import SimpleCookie
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SELLER = re.compile(r"^/(?:pos|seller|kiosk|media|favicon)/merchant-(\d+)(?:[/.]|$)")
@@ -48,10 +48,20 @@ def _gate_token(code: str) -> str:
     return hmac.new(code.encode("utf-8"), b"oioo-gateway", hashlib.sha256).hexdigest()
 
 
+def routed_path(raw: str) -> str | None:
+    """The path the store app will route, percent-decoded once as the server does; None for any
+    form that could route differently from how it reads here (B review on !49: /sign%75p reached
+    sign-up): a '%' left after decoding (double encoding), '.'/'..' segments, '//' or a backslash."""
+    path = unquote(urlsplit(raw).path)
+    if "%" in path or "\\" in path or "//" in path or any(seg in (".", "..") for seg in path.split("/")):
+        return None
+    return path
+
+
 def allowed(path: str) -> bool:
     """Whether a path is one of the demo screens (see the module doc); everything else is 404."""
-    path = urlsplit(path).path
-    if SIGNUP.match(path):
+    path = routed_path(path)
+    if path is None or SIGNUP.match(path):
         return False
     return bool(SELLER.match(path)) or path.startswith(SHARED)
 
@@ -66,7 +76,7 @@ def make_handler(merchants: int, base_port: int = 8100, access_code: str | None 
             pass
 
         def _target(self) -> int | None:
-            m = SELLER.match(self.path)
+            m = SELLER.match(routed_path(self.path) or "")
             if m:
                 n = int(m.group(1))
                 return base_port + n if 1 <= n <= merchants else None
@@ -230,7 +240,11 @@ def main(argv=None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--access-code", default=os.environ.get("GATEWAY_ACCESS_CODE") or None,
                         help="require this code once per browser before anything is served (default: env GATEWAY_ACCESS_CODE)")
+    parser.add_argument("--require-access-code", action="store_true",
+                        help="refuse to start without an access code (the public server's run.sh passes it)")
     args = parser.parse_args(argv)
+    if args.require_access_code and not args.access_code:
+        parser.error("--require-access-code: no access code (--access-code or GATEWAY_ACCESS_CODE)")
     server = serve(args.port, args.merchants, args.host, args.access_code)
     print(f"gateway http://{args.host}:{args.port}/ -> 127.0.0.1:8101..{8100 + args.merchants}"
           f"{' (access code on)' if args.access_code else ''}", flush=True)

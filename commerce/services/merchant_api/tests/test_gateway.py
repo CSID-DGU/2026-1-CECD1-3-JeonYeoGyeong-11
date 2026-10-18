@@ -1,8 +1,10 @@
 """The one-address gateway: paths carrying a seller id reach that store's port, everything else the
 first store, and what the store answers (status, cookies, body) comes back untouched."""
 import http.client
+import os
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from commerce.services.merchant_api import gateway
@@ -105,6 +107,24 @@ class GatewayTest(unittest.TestCase):
         r, _ = self._req("POST", "/sellers/merchant-1/orders", body=b"{}")
         self.assertEqual(r.status, 404)
         self.assertTrue(gateway.allowed("/kiosk/merchant-3/api/orders") and gateway.allowed("/static/pos.css"))
+
+    def test_encoded_and_dotted_paths_do_not_pass(self):
+        """B review on !49: /sign%75p reached sign-up. The gate reads the path the app will route."""
+        for path in ("/seller/merchant-1/sign%75p", "/%73eller/merchant-1/signup", "/seller/merchant-1/%2573ignup",
+                     "/pos/merchant-1/../../seller/merchant-1/signup", "/pos/merchant-1/%2e%2e/%2e%2e/sellers/merchant-1/orders",
+                     "/pos/merchant-1/..%2f..%2fsellers/merchant-1/orders", "/seller//merchant-1/signup",
+                     "//seller/merchant-1/signup", "/pos/merchant-1/%5c..%5csellers"):
+            self.assertFalse(gateway.allowed(path), path)
+            r, _ = self._req("GET", path)
+            self.assertEqual(r.status, 404, path)
+        self.assertTrue(gateway.allowed("/pos/merchant-%31/"))  # decoded like the app does, still a POS page
+        self.assertTrue(gateway.allowed("/kiosk/merchant-3/?q=%2e%2e"))  # the query is not the path
+
+    def test_require_access_code_refuses_to_start_without_one(self):
+        with mock.patch.dict("os.environ", {}, clear=False):
+            os.environ.pop("GATEWAY_ACCESS_CODE", None)
+            with self.assertRaises(SystemExit):
+                gateway.main(["--require-access-code", "--port", "0"])
 
     def test_access_code_gates_everything_until_shown_once(self):
         gw = gateway.ThreadingHTTPServer(("127.0.0.1", 0), gateway.make_handler(2, base_port=self.base, access_code="오이-2026"))

@@ -116,6 +116,7 @@
         {% for z in table_choices %}<optgroup label="{{ z.zone }}">{% for t in z.tables %}<option value="{{ t.no }}" {{ 'disabled' if t.busy }}>{{ t.label }} · {{ t.seats }}석{{ ' (사용 중)' if t.busy }}</option>{% endfor %}</optgroup>{% endfor %}
       </select></label>
     <div class="sheet-actions">
+      <button type="button" class="btn-link danger" id="cancel-paid" hidden>받은 금액 취소</button>
       <button type="button" class="btn-link danger" id="void">주문 전체 취소</button>
       <span class="grow"></span>
       <button type="button" class="key accent" data-close>닫기</button>
@@ -210,6 +211,7 @@
     sum += '<div class="total"><span>' + (t.paid ? '남은 금액' : '합계') + '</span><span>' + won(t.paid ? t.due : t.total) + '</span></div>';
     if (t.member && t.points_preview) sum += '<div class="pts"><span>적립 예정</span><span>' + t.points_preview.toLocaleString('ko-KR') + 'P (' + t.point_rate + '%)</span></div>';
     $('check-sum').innerHTML = sum;
+    $('cancel-paid').hidden = !t.paid;
     $('send').textContent = t.unsent ? '주방 전송 (' + t.unsent + ')' : '주방 전송';
     $('send').disabled = !t.unsent;
     $('send').hidden = PREPAY && !t.paid;
@@ -309,7 +311,11 @@
   document.querySelectorAll('[data-dc]').forEach(function (b) { b.onclick = function () { call('/details', {discount_percent: Number(b.dataset.dc), discount: 0}); }; });
   document.querySelectorAll('[data-dcw]').forEach(function (b) { b.onclick = function () { call('/details', {discount: Number(b.dataset.dcw)}); }; });
   $('move-table').onchange = function (e) { if (e.target.value) call('/details', {table_no: Number(e.target.value)}).then(function (j) { if (j) { posToast('테이블을 옮겼습니다'); closeModals(); } e.target.value = ''; }); };
-  $('void').onclick = function () { if (confirm('이 주문을 전부 취소하시겠습니까? 결제 기록이 남지 않습니다.')) call('/void', {reason: '주문 취소'}); };
+  $('cancel-paid').onclick = function () { if (confirm('받은 ' + won(S.ticket.paid) + '을 모두 취소하시겠습니까? 쓴 포인트도 돌려드립니다.')) call('/payments/cancel').then(function (j) { if (j) posToast('받은 금액을 취소했습니다'); }); };
+  $('void').onclick = function () {
+    if (S.ticket.paid) { posToast('받은 금액이 있습니다. 먼저 받은 금액을 취소해 주세요', true); return; }
+    if (confirm('이 주문을 전부 취소하시겠습니까? 결제 기록이 남지 않습니다.')) call('/void', {reason: '주문 취소'});
+  };
   // leaving a table before ordering anything frees it (a tap by mistake would otherwise keep it taken)
   document.querySelector('.check-back').addEventListener('click', function (e) {
     var t = S.ticket;

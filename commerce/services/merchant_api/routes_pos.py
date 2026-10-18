@@ -24,6 +24,7 @@ ERRORS = {
     "/table_no": "그 테이블은 지금 다른 주문이 있습니다.", "/lines": "담긴 메뉴가 없습니다.", "/discount": "할인 금액을 확인해 주세요.",
     "/member": "포인트를 쓴 주문은 회원을 바꿀 수 없습니다.", "/open_tickets": "아직 결제하지 않은 테이블이 있습니다.",
     "/table": "지금 배치도에 없는 테이블입니다. 사장님 화면의 테이블 배치를 확인해 주세요.",
+    "/paid": "이미 받은 금액보다 적어집니다. 받은 금액을 먼저 취소해 주세요.",
 }
 
 
@@ -249,6 +250,11 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
                  staff=Depends(require_api)):
         return mutate(seller_id, ticket_id, request, conn, lambda: pos.void_ticket(conn, seller_id, ticket_id, payload.get("reason", "")),
                       lambda _: {"redirect": f"/pos/{seller_id}/"})
+
+    @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/payments/cancel")
+    def api_cancel_payments(seller_id: str, ticket_id: str, request: Request, conn=Depends(d.get_conn),
+                            staff=Depends(require_api)):
+        return mutate(seller_id, ticket_id, request, conn, lambda: pos.cancel_payments(conn, seller_id, ticket_id))
 
     @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/pay")
     def api_pay(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),

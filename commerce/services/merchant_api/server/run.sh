@@ -8,6 +8,8 @@ set -euo pipefail
 ROOT=~/oioo
 cd "$ROOT/app"
 set -a; . "$ROOT/env"; set +a
+# the tunnel makes this address public: no access code, no start (B review on !49, fail closed)
+: "${GATEWAY_ACCESS_CODE:?GATEWAY_ACCESS_CODE must be set in ~/oioo/env}"
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 PY="$ROOT/venv/bin/python"
 
@@ -26,7 +28,7 @@ sleep 1
 # env file itself (MERCHANT_SECRET, GATEWAY_ACCESS_CODE), so no secret shows up in a command line
 ENV_LOAD="set -a; . $ROOT/env; set +a"
 tmux new-window -t oioo -n stores "$ENV_LOAD; cd $ROOT/app && $PY -m commerce.services.merchant_api.serve_demo --merchants 6 2>&1 | tee $ROOT/stores.log"
-tmux new-window -t oioo -n gateway "$ENV_LOAD; cd $ROOT/app && $PY -m commerce.services.merchant_api.gateway --port 8100 2>&1 | tee $ROOT/gateway.log"
+tmux new-window -t oioo -n gateway "$ENV_LOAD; cd $ROOT/app && $PY -m commerce.services.merchant_api.gateway --port 8100 --require-access-code 2>&1 | tee $ROOT/gateway.log"
 if ! tmux list-windows -t oioo -F '#W' | grep -qx tunnel; then
   rm -f "$ROOT/tunnel.log"
   tmux new-window -t oioo -n tunnel "$TUNNEL"

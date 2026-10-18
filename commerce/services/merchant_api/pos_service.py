@@ -283,8 +283,11 @@ def _line_request(conn, seller_id: str, line: dict[str, Any]) -> tuple[Any, Opti
 
 
 def set_line_quantity(conn, seller_id: str, ticket_id: str, line_id: str, quantity: int, at: Optional[str] = None) -> None:
-    """0 removes a line not yet sent, or voids one the kitchen already has (shown struck through)."""
-    _open(conn, seller_id, ticket_id)
+    """0 removes a line not yet sent, or voids one the kitchen already has (shown struck through).
+
+    A change that would leave the bill at or below what was already paid is refused: the check
+    would sit open with nothing due (B review on !49). Cancel the partial payment first."""
+    t = _open(conn, seller_id, ticket_id)
     line = row(conn, "SELECT * FROM pos_lines WHERE seller_id = ? AND ticket_id = ? AND line_id = ?", (seller_id, ticket_id, line_id))
     if line is None or line["voided_at"]:
         raise ContractError("NOT_FOUND", "/line_id")
@@ -302,6 +305,24 @@ def set_line_quantity(conn, seller_id: str, ticket_id: str, line_id: str, quanti
         else:
             conn.execute("UPDATE pos_lines SET quantity = ? WHERE seller_id = ? AND ticket_id = ? AND line_id = ?",
                          (min(99, quantity), seller_id, ticket_id, line_id))
+        paid = _paid(conn, seller_id, ticket_id)
+        if paid and paid >= _subtotal(conn, seller_id, ticket_id) - t["discount_minor"]:
+            raise ContractError("ILLEGAL_STATE_TRANSITION", "/paid")  # rolls the change back
+
+
+def cancel_payments(conn, seller_id: str, ticket_id: str, at: Optional[str] = None) -> None:
+    """Take back the partial payments of a check still open (the guest changed their mind, or
+    before voiding it). Points spent on it go back to the member; nothing reached B."""
+    t = _open(conn, seller_id, ticket_id)
+    if not _paid(conn, seller_id, ticket_id):
+        raise ContractError("ILLEGAL_STATE_TRANSITION", "/paid")
+    with conn:
+        conn.execute("UPDATE pos_payments SET refunded_at = ? WHERE seller_id = ? AND ticket_id = ? AND refunded_at IS NULL",
+                     (at or _now(), seller_id, ticket_id))
+        if t["member_id"] and t["points_used"]:
+            conn.execute("UPDATE pos_members SET points = points + ? WHERE seller_id = ? AND member_id = ?",
+                         (t["points_used"], seller_id, t["member_id"]))
+        conn.execute("UPDATE pos_tickets SET points_used = 0 WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))
 
 
 def set_line_memo(conn, seller_id: str, ticket_id: str, line_id: str, memo: Optional[str]) -> None:

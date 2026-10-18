@@ -631,5 +631,55 @@ class RestaurantDatasetTest(unittest.TestCase):
         self.assertGreater(conn.execute("SELECT MAX(call_no) FROM pos_tickets WHERE seller_id = 'merchant-3'").fetchone()[0], 1)
 
 
+class PartialPaymentTest(unittest.TestCase):
+    """B review on !49: a check paid in part could fall to nothing due and stay open for good
+    (pay, void and refund all refused). Now the change is refused, and a partial payment can be
+    taken back so the check can be voided or paid again."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conn = _db(Path(tmp.name))
+        self.addCleanup(self.conn.close)
+        self.t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
+        pos.add_line(self.conn, S, self.t, "m-kimchi", 1)  # 9,000
+        pos.add_line(self.conn, S, self.t, "m-cola", 1)    # 2,000
+        pos.send_to_kitchen(self.conn, S, self.t)
+        pos.pay(self.conn, S, self.t, method="card", amount=5000)
+
+    def _line(self, item):
+        return next(l["line_id"] for l in pos.view(self.conn, S, self.t)["lines"] if l["item_id_local"] == item)
+
+    def test_a_change_below_what_was_paid_is_refused_and_rolled_back(self):
+        with self.assertRaises(ContractError) as caught:
+            pos.set_line_quantity(self.conn, S, self.t, self._line("m-kimchi"), 0)  # would leave 2,000 against 5,000 paid
+        self.assertEqual(caught.exception.field_path, "/paid")
+        v = pos.view(self.conn, S, self.t)
+        self.assertEqual((v["total"], v["paid"], v["due"], v["status"]), (11000, 5000, 6000, "open"))
+        self.assertFalse(any(l["state"] == "void" for l in v["lines"]))
+        pos.set_line_quantity(self.conn, S, self.t, self._line("m-cola"), 0)  # 9,000 against 5,000 is still fine
+        self.assertEqual(pos.view(self.conn, S, self.t)["due"], 4000)
+
+    def test_a_partial_payment_can_be_cancelled_then_the_check_voided(self):
+        with self.assertRaises(ContractError):
+            pos.void_ticket(self.conn, S, self.t)
+        pos.cancel_payments(self.conn, S, self.t)
+        v = pos.view(self.conn, S, self.t)
+        self.assertEqual((v["paid"], v["due"], v["status"]), (0, 11000, "open"))
+        pos.set_line_quantity(self.conn, S, self.t, self._line("m-kimchi"), 0)  # allowed again
+        pos.void_ticket(self.conn, S, self.t)
+        self.assertEqual(pos.view(self.conn, S, self.t)["status"], "void")
+        with self.assertRaises(ContractError):
+            pos.cancel_payments(self.conn, S, self.t)
+
+    def test_points_spent_come_back(self):
+        m = pos.attach_member(self.conn, S, self.t, "01012345678")
+        with self.conn:
+            self.conn.execute("UPDATE pos_members SET points = 3000 WHERE seller_id = ? AND member_id = ?", (S, m["member_id"]))
+        pos.pay(self.conn, S, self.t, method="points", amount=1000)
+        pos.cancel_payments(self.conn, S, self.t)
+        self.assertEqual(pos.member(self.conn, S, m["member_id"])["points"], 3000)
+        self.assertEqual(pos.view(self.conn, S, self.t)["points_used"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

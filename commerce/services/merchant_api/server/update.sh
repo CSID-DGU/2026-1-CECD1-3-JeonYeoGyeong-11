@@ -9,7 +9,10 @@ main() {  # read the whole script before running: the cp below replaces this ver
 ROOT=~/oioo
 export PATH="$HOME/.local/bin:$PATH" PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 cd "$ROOT/app"
-git pull -q "$ROOT/oioo.bundle" commerce/a/rehearsal
+# fetch + reset, not pull: the server never edits the checkout, and a rewritten branch (the
+# 2026-10-18 history clean-up for the policy gate) must not be merged into its old self
+git fetch -q "$ROOT/oioo.bundle" commerce/a/rehearsal
+git reset -q --hard FETCH_HEAD
 echo "code: $(git log --oneline -1)"
 uv pip install -q --index-strategy unsafe-best-match --python "$ROOT/venv/bin/python" -r commerce/requirements-lock.txt
 cp commerce/services/merchant_api/server/run.sh commerce/services/merchant_api/server/update.sh commerce/services/merchant_api/server/watchdog.sh "$ROOT/" && chmod +x "$ROOT"/run.sh "$ROOT"/update.sh "$ROOT"/watchdog.sh
