@@ -246,6 +246,27 @@ class StartRules(_LoopCase):
             with self.assertRaises(FeatureNotImplemented):
                 self.run_start(config)
 
+    def test_real_data_is_protected_only_explicit_and_never_with_an_attestation(self):
+        # D0030: real data needs real_data=True, and only in protected mode.
+        with self.assertRaises(ValueError):
+            FLClientConfig(enabled=True, mode="synthetic_plaintext", real_data=True)
+        path = self.root / "a.json"
+        write_attestation(path, "seller-a", "1" * 64, "test")
+        with self.assertRaises(ValueError):
+            FLClientConfig(enabled=True, mode="protected", real_data=True, synthetic_attestation=path)
+        self.run_start(FLClientConfig(enabled=True, mode="protected", real_data=True,
+                                      coordinator_url="http://127.0.0.1:9", token="t"))
+        self.assertIn("real_data=True", repr(FLClientConfig(enabled=True, real_data=True)))
+
+    def test_real_data_forced_into_plaintext_is_refused_before_training(self):
+        # frozen and __post_init__ can be bypassed (object.__setattr__); the input check still refuses
+        config = FLClientConfig(enabled=True, mode="protected", real_data=True)
+        object.__setattr__(config, "mode", "synthetic_plaintext")
+        client = FLClient(dummy.DummyRuntime("seller-a", self.manifest, 0.0), SellerJobs(), config)
+        self.addCleanup(client.jobs.close)
+        with self.assertRaises(ValueError):
+            client._check_input("synthetic:seller-a")
+
     def test_attestation_for_another_seller_is_refused_at_start(self):
         path = self.root / "other.json"
         write_attestation(path, "seller-b", "1" * 64, "test")

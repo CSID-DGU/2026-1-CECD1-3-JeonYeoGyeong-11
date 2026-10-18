@@ -1,13 +1,19 @@
 """Seller FL client lifecycle: one round loop for synthetic_plaintext (D0025) and protected (D0026).
 
-Both modes start only with a coordinator URL, a seller token and a synthetic input
-attestation (D0025). For protected rounds the attestation is a temporary limit: protected
-FL on real data is the last G4 step and stays off until the checks before it are done
-(C card, G4 completion order). install_only (a seller outside every cohort, such as a new
-seller) needs no attestation: it only installs released models and never submits. The loop polls the coordinator: it installs a newer release
-first, then joins an open round of this seller's cohort after checking that the pinned
-snapshot is the attested synthetic input. A failed check submits nothing. Every B call
-goes through the injected seller jobs executor. Default config: disabled, protected.
+Both modes start only with a coordinator URL and a seller token. synthetic_plaintext also
+needs a synthetic input attestation (D0025), always. Protected rounds take either the
+attestation (the fl_demo runner's generated input) or real_data=True, which trains on the
+seller's own ledger (D0030): masking (D0026) with three sellers or more (D0029) is what
+protects it then, and plaintext never carries real data (D0020). install_only (a seller
+outside every cohort, such as a new seller) needs neither: it only installs released models
+and never submits. The loop polls the coordinator: it installs a newer release first, then
+joins an open round of this seller's cohort; with an attestation it first checks that the
+pinned snapshot is the attested synthetic input, and a failed check submits nothing. Every B
+call goes through the injected seller jobs executor. Default config: disabled, protected.
+
+OQ20 (decided A): when the runtime can tell (ports.TrainingReadiness) that the snapshot has
+no training example, the client does not ask for a round, so it is left out like a closed
+store and the centre learns nothing new. It asks once per snapshot.
 
 close_snapshot (D0029, default off): at closing (stop) the client pins the snapshot it will
 train on, writing only its local_data_ref to `state_dir/closing.json`. At opening (start)
@@ -52,6 +58,7 @@ class FLClientConfig:
     poll_seconds: float = 2.0
     close_snapshot: bool = False  # D0029: pin at closing, send at opening
     state_dir: Path | None = None  # where closing.json lives; needed with close_snapshot
+    real_data: bool = False  # D0030: protected rounds on the seller's own ledger, no attestation
 
     def __post_init__(self):
         if self.mode not in ("protected", "synthetic_plaintext"):
@@ -62,10 +69,15 @@ class FLClientConfig:
             raise ValueError("poll_seconds must be positive")
         if self.close_snapshot and self.state_dir is None:
             raise ValueError("close_snapshot needs a state_dir")
+        if self.real_data and self.mode != "protected":
+            raise ValueError("real data is for protected rounds only (D0020, D0030)")
+        if self.real_data and self.synthetic_attestation is not None:
+            raise ValueError("real_data and a synthetic attestation exclude each other")
 
     def __repr__(self):  # never print the token
-        return "FLClientConfig(enabled=%r, mode=%r, model_variant=%r, install_only=%r, close_snapshot=%r)" % (
-            self.enabled, self.mode, self.model_variant, self.install_only, self.close_snapshot)
+        return ("FLClientConfig(enabled=%r, mode=%r, model_variant=%r, install_only=%r, close_snapshot=%r, "
+                "real_data=%r)" % (self.enabled, self.mode, self.model_variant, self.install_only,
+                                   self.close_snapshot, self.real_data))
 
 
 class FLClient:
@@ -82,16 +94,18 @@ class FLClient:
         self._attestation: attestation.Attestation | None = None
         self.pending: str | None = None  # close_snapshot: the pinned local_data_ref still to send
         self._sent: str | None = None  # close_snapshot: the round the pending snapshot went to
+        self._ready: tuple[str, bool] | None = None  # OQ20: (local_data_ref, has training examples)
 
     async def start(self) -> None:
         if not self.config.enabled:
             return
         cfg = self.config
-        if not (cfg.coordinator_url and cfg.token and (cfg.install_only or cfg.synthetic_attestation)):
-            # OQ17/D0025: rounds run only on attested synthetic input. Protected rounds on real
-            # data wait for the rest of G4, so the same attestation is required there for now.
-            raise FeatureNotImplemented("C: FL needs a coordinator, a token and a synthetic input attestation")
-        if not cfg.install_only:
+        if not (cfg.coordinator_url and cfg.token
+                and (cfg.install_only or cfg.synthetic_attestation or cfg.real_data)):
+            # D0025: plaintext rounds run only on attested synthetic input; D0030: protected rounds
+            # take the attestation or an explicit real_data=True.
+            raise FeatureNotImplemented("C: FL needs a coordinator, a token and an attestation or real_data")
+        if not cfg.install_only and not cfg.real_data:
             self._attestation = attestation.load_attestation(cfg.synthetic_attestation)
             if self._attestation.seller_id != self.runtime.seller_id:
                 raise ValueError("the synthetic attestation is for another seller")
@@ -141,6 +155,9 @@ class FLClient:
             self._settle()
             if self.pending is None or self._sent is not None:
                 return  # nothing to send, or waiting for the round it went to: not present
+        if self._nothing_to_train():
+            self.last_outcome = "absent:no_training_example"
+            return  # OQ20: not present, like a closed store
         config = transport.current_round()
         if config is None or config["round_id"] in self.joined:
             return
@@ -218,7 +235,29 @@ class FLClient:
             self._sent = None  # send the same snapshot to the next round
 
     def _check_input(self, local_data_ref: str) -> None:
+        if self.config.real_data:
+            if self.config.mode != "protected":  # only a config forced past __post_init__ gets here
+                raise ValueError("real_data trains only in protected rounds (D0020, D0030)")
+            return  # D0030: the seller's own ledger; there is no generated input to compare with
         attestation.check_snapshot(self.runtime, local_data_ref, self._attestation)
+
+    def _nothing_to_train(self) -> bool:
+        """OQ20 (A): the runtime says this snapshot has no training example. Asked once per snapshot.
+
+        A busy job slot (B training or personalizing) counts as having examples: the store takes part
+        rather than failing every poll, and a round it joins waits for the slot like any other."""
+        check = getattr(self.runtime, "has_training_examples", None)
+        if check is None:
+            return False  # a runtime without the check takes part as before
+        try:
+            ref = (self.pending if self.config.close_snapshot
+                   else self.jobs.submit(self.runtime.get_local_data_ref).result())
+            if self._ready is None or self._ready[0] != ref:
+                variant = self.config.model_variant
+                self._ready = (ref, bool(self.jobs.submit(lambda: check(ref, variant)).result()))
+        except JobBusyError:
+            return False
+        return not self._ready[1]
 
 
 def create_client(runtime: RecommenderRuntime, jobs: SellerJobExecutor, config: FLClientConfig) -> FLClient:

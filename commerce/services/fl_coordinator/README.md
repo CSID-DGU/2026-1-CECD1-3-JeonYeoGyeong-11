@@ -1,7 +1,7 @@
 # FL coordinator · C
 
 진입점: `main:app`. `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR`가 없으면 health만 제공한다. 런처는 지금 이 값을 넘기지 않는다. 셋을 주면 아래 라운드 경로를 연다. `FL_MODE`가 프로세스 하나의 라운드 종류를 정한다: `protected`(기본값, D0026)와 `synthetic_plaintext`(D0025). 보호 coordinator는 평문 제출을, 평문 coordinator는 키 교환을 403 `FORBIDDEN`으로 거부한다. 검사는 `gate c1`(합성)·`gate g4`(보호).
-작업 순서는 [C 카드](../../../docs/team/tasks/C.md)를 따른다. 합성 라운드는 생성 합성 텐서만 쓴다. 보호 프로토콜 미확정 상태에서 실데이터 경로를 활성화하지 않는다.
+작업 순서는 [C 카드](../../../docs/team/tasks/C.md)를 따른다. 합성 라운드는 생성 합성 텐서만 쓴다. 실데이터는 보호 라운드(`FL_MODE=protected`)에서만 받는다(D0020, D0030).
 
 ## 구성 요소
 

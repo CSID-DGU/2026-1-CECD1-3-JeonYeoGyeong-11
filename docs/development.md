@@ -83,6 +83,7 @@ from commerce.packages.fl_client.lifecycle import create_client, FLClientConfig
 | C client → B | `get_local_data_ref`, `get_shared_manifest`, `export_shared_state` | 로컬 snapshot 참조·실제 manifest·공통 base. 개인화 export 금지 |
 | C client → B | `train_round`, `install_release` | 공통 base에서 학습한 delta 반환, 검증 후 새 release 설치 |
 | C client → B | `snapshot_digest(local_data_ref)` (`ports.SnapshotDigest`, 선택 capability) | 고정한 snapshot의 내용 해시. synthetic_plaintext client가 매 라운드 학습 전에 확인 파일과 비교한다(D0025). 없으면 그 판매자는 제출하지 않는다 |
+| C client → B | `has_training_examples(local_data_ref, model_variant)` (`ports.TrainingReadiness`, 선택 capability) | 그 snapshot에 학습 예제가 있는지. 없으면 client가 라운드를 묻지 않아 출석하지 않는다(D0030, OQ20). 없는 런타임에서는 지금처럼 참여한다 |
 | 판매자 로컬 작업 → B | `personalize_local` | 해당 base의 query_proj/scorer만 개인화. 결과는 중앙 미제출 |
 | A → C client | `create_client(runtime, jobs, config)`, `await start()`, `await stop()` | 동일 runtime/작업 실행기를 주입하고 lifespan에서 수명 관리 |
 

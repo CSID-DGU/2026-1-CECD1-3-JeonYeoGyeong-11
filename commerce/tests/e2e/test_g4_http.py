@@ -127,6 +127,23 @@ class ProtectedRoundOverHttp(_ProtectedCase):
         for seller in COHORT:
             self.assertNotIn(seller.encode(), stored)  # no seller ID in the ledger or registry metadata
 
+    def test_the_client_loop_runs_a_protected_round_on_real_data_without_an_attestation(self):
+        # D0030: protected rounds may train on the seller's real ledger; no attestation is read.
+        clients = []
+        for seller_id in COHORT:
+            runtime, jobs, transport = self.seller(seller_id)
+            runtime.snapshot_digest = None  # a real-data round never asks for the digest
+            client = FLClient(runtime, jobs, FLClientConfig(
+                enabled=True, mode="protected", model_variant=VARIANT, coordinator_url="http://unused",
+                token=self.tokens[seller_id], real_data=True, poll_seconds=0.05))
+            client._transport = transport  # skip start()'s socket
+            clients.append(client)
+        config = self.open()
+        with ThreadPoolExecutor(len(clients)) as pool:
+            list(pool.map(lambda c: c.tick(), clients))
+        self.assertEqual({c.last_outcome for c in clients}, {"round:aggregated_on_time", "round:accepted_on_time"})
+        self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "aggregated")
+
     def test_the_client_loop_runs_a_protected_round_on_attested_input(self):
         clients = [self.client(seller_id) for seller_id in COHORT]
         config = self.open()
