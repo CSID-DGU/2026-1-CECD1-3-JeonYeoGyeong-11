@@ -190,7 +190,19 @@ def _usage_lines() -> str:
     return "\n".join(out)
 
 
+def _keep_output_writable() -> None:
+    """cp949 같은 콘솔에서 인코딩할 수 없는 문자(예: '—')를 \\u2014로 바꿔 쓴다.
+
+    인코딩은 그대로 두므로 한국어는 그 콘솔에서 읽히고, 문자 하나 때문에 게이트가
+    UnicodeEncodeError로 실패하지 않는다(PYTHONUTF8 없이도 돈다).
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    _keep_output_writable()
     parser = argparse.ArgumentParser(
         prog="commerce.tools.gate",
         description="단일 진입점 게이트 러너. 설명: docs/contracts.md.",
