@@ -161,7 +161,7 @@ class Refusals(_ClientCase):
         transport = CoordinatorTransport(self.http, "seller-a.forged")
         with self.assertRaises(CoordinatorRefused) as caught:
             transport.current_round()
-        self.assertEqual(caught.exception.status, 401)
+        self.assertEqual((caught.exception.status, caught.exception.code), (401, "UNAUTHENTICATED"))
 
 
 def verify_like_coordinator(payload, manifest):

@@ -5,9 +5,9 @@ interfaces.md §6 and §8. Without REGISTRY_DIR/AUTH_FILE/ROUND_STATE_DIR the ap
 the scaffold behaviour (health only). FL_MODE picks one round kind per process: protected
 (D0026, the default) adds the key and peers routes; synthetic_plaintext takes npz deltas.
 
-Interim, pending OQ13: contract_error.v1 has no authentication code, so a missing or
-invalid token gets 401 with `WWW-Authenticate: Bearer` and an empty body. Oversize
-transfers get 413 with a SCHEMA_INVALID body, the closest code in the v1 enum.
+A missing or invalid token gets 401 with `WWW-Authenticate: Bearer` and a contract_error.v1
+UNAUTHENTICATED body (D0031, OQ13). Oversize transfers get 413 with a SCHEMA_INVALID body,
+the closest code in the v1 enum.
 Request bodies, tokens and tensors are never logged or echoed in an error.
 
 FL_AUTO_COHORT=true (protected only, default false) runs scheduler.AutoCohort every
@@ -40,7 +40,7 @@ from commerce.services.fl_coordinator.service import MODES, Coordinator, RoundLe
 
 MAX_ENVELOPE_BYTES = 1024 * 1024
 _STATUS = {
-    "FORBIDDEN": 403, "NOT_FOUND": 404,
+    "UNAUTHENTICATED": 401, "FORBIDDEN": 403, "NOT_FOUND": 404,
     "SCHEMA_INVALID": 422, "UNKNOWN_FIELD": 422, "MISSING_REQUIRED_FIELD": 422, "INVALID_TYPE": 422,
     "INVALID_ENUM_VALUE": 422, "VERSION_MISMATCH": 422,
 }  # every other code is a state, duplicate or manifest conflict: 409
@@ -210,7 +210,9 @@ def create_app(settings: CoordinatorSettings | None = None, *, now=None,
         if request.url.path != "/healthz":
             seller = sellers.seller_for(request.headers.get("authorization"))
             if seller is None:
-                return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+                response = _error("UNAUTHENTICATED")  # D0031: the token is never echoed
+                response.headers["WWW-Authenticate"] = "Bearer"
+                return response
             request.state.seller = seller
         return await call_next(request)
 
