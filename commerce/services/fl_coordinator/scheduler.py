@@ -2,7 +2,9 @@
 
 A seller is present while it keeps asking `/rounds/current` (Coordinator.present). The
 first present seller opens a join window; when it closes, every seller present then is
-the cohort, MIN_COHORT (three) or more. With fewer it stays open until a third seller is
+the cohort, MIN_COHORT (three) or more. With cohort_from="window" (D0034) the cohort is
+every seller that asked during the window, so a store that opened and closed early counts
+with one that opens late; the window then stays open while every store is closed. With fewer it stays open until a third seller is
 present; their pinned data waits and goes into that later round. The cohort is fixed from
 then on (D0017). A base that already
 gave a protected sum is never opened again (D0026), and a new round waits `gap_seconds`
@@ -22,7 +24,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from commerce.packages.fl_client.secure_mask import MIN_COHORT, RETRY_MIN
 from commerce.services.fl_coordinator.service import Coordinator, RoundSettings
@@ -33,10 +35,13 @@ class AutoSettings:
     join_seconds: float = 60.0  # how long the first present seller waits for the others
     presence_seconds: float = 10.0  # a seller polls every 2 s, so five missed polls mean it is gone
     gap_seconds: float = 60.0  # between the end of one round and the next join window
+    cohort_from: str = "present"  # "window" (D0034): every seller seen in the join window
 
     def __post_init__(self):
         if not all(math.isfinite(s) and s >= 0 for s in (self.join_seconds, self.presence_seconds, self.gap_seconds)):
             raise ValueError("AutoSettings values must be finite and not negative")
+        if self.cohort_from not in ("present", "window"):
+            raise ValueError("cohort_from is present or window")
 
 
 class AutoCohort:
@@ -61,11 +66,14 @@ class AutoCohort:
             self._window = None
             return "summed"  # wait for a new base
         present = coordinator.present(settings.presence_seconds)
-        if not present:
-            self._window = None
+        window = settings.cohort_from == "window"
+        if not present and (self._window is None or not window):
+            self._window = None  # "window" keeps an open window while every store is closed (D0034)
             return "idle"
         if self._window is None:
             self._window = now
+        if window:  # seen since the window opened; a seller present then had asked up to presence_seconds before
+            present = coordinator.present_since(self._window - timedelta(seconds=settings.presence_seconds))
         if (now - self._window).total_seconds() < settings.join_seconds:
             return "waiting:%d" % len(present)
         if len(present) < MIN_COHORT:

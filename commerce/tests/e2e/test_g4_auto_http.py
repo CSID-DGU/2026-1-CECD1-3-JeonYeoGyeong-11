@@ -163,7 +163,8 @@ class AutoCohortOverHttp(_AutoHttpCase):
         auto = create_app(settings).state.auto
         self.assertEqual(auto.round_settings.deadline_seconds, 3600)
         for bad in ("0", "-1", "inf", "nan", "1.5", "x"):  # a round must end, after a whole number of seconds
-            with mock.patch.dict("os.environ", dict(env, FL_AUTO_DEADLINE_SECONDS=bad)),                     self.assertRaises(ValueError):
+            with mock.patch.dict("os.environ", dict(env, FL_AUTO_DEADLINE_SECONDS=bad)), \
+                    self.assertRaises(ValueError):
                 settings_from_env()
 
     def test_the_app_starts_and_stops_its_auto_loop(self):
@@ -212,6 +213,39 @@ class NothingToTrainOn(_AutoHttpCase):
         clients = [self.client(s) for s in STORES[:3]]
         self.tick(clients)
         self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
+
+
+class KeyAcrossRestart(_AutoHttpCase):
+    """D0034: with a state_dir the round key outlives an app restart, so a store that went off
+    mid-round sends the same key again and the round still sums."""
+
+    def test_a_store_restarted_mid_round_finishes_the_round(self):
+        clients = [self.client(s, close=True) for s in STORES[:3]]
+        for client in clients:
+            client.close_day()
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:3")
+
+        def power_cut(*args, **kwargs):
+            raise RuntimeError("power cut")  # after its key went out, before it masked
+
+        clients[0].runtime.train_round = power_cut
+        self.tick(clients)
+        key_file = self.root / "state" / STORES[0] / "protected_key.json"
+        self.assertIn("private_key", json.loads(key_file.read_text(encoding="utf-8")))
+        restarted = self.client(STORES[0], close=True)  # a new process: nothing in memory
+        restarted.pending = restarted._load_closing()  # what start() does
+        self.tick([restarted])
+        self.assertEqual(self.states(), ["aggregated"])
+        self.assertFalse(key_file.exists())  # the round summed: nothing of its key is kept
+
+    def test_without_a_state_dir_the_key_stays_in_memory(self):
+        clients = [self.client(s) for s in STORES[:3]]
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:3")
+        self.tick(clients)
+        self.assertEqual(self.states(), ["aggregated"])
+        self.assertEqual(list(self.root.rglob("protected_key.json")), [])
 
 
 class ClosingAndOpening(_AutoHttpCase):

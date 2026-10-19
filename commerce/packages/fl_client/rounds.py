@@ -7,8 +7,11 @@ passed as `check_input`; c1 also drives them directly with a generated-tensor ru
 """
 from __future__ import annotations
 
+import json
+import os
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 
 from commerce.packages.contracts.errors import ContractError
@@ -55,7 +58,7 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
                           before_key: Callable[[], None] | None = None, poll_seconds: float = 1.0,
                           sleep: Callable[[float], None] = time.sleep,
                           now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                          local_data_ref: str | None = None) -> Payload | None:
+                          local_data_ref: str | None = None, key_file=None) -> Payload | None:
     """One protected round for this seller (D0026). Returns the ack, or None when nothing was submitted.
 
     The round's model and the input are checked first; then a fresh X25519 key is sent before
@@ -66,6 +69,8 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
     and masked; the private key is gone after that and only the masked bytes are sent.
     `local_data_ref` is as in participate().
     before_key runs just before the key goes out, so a caller knows from then on not to join again.
+    key_file (a RoundKeyFile, D0034) keeps this round's key until the mask is made, so after an app
+    restart the same key goes out again (the coordinator takes a repeated key) and the round can sum.
     """
     from commerce.packages.fl_client.secure_mask import MaskingSession  # cryptography: protected rounds only
     round_id = config["round_id"]
@@ -75,7 +80,10 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
         local_data_ref = jobs.submit(runtime.get_local_data_ref).result()
     if check_input is not None:
         jobs.submit(lambda: check_input(local_data_ref)).result()
-    session = MaskingSession(runtime.seller_id, round_id)
+    saved = key_file.load(round_id) if key_file is not None else None
+    session = MaskingSession(runtime.seller_id, round_id, saved)
+    if key_file is not None and saved is None:
+        key_file.save(round_id, session.private_key_bytes())  # before it goes out
     if before_key is not None:
         before_key()
     peers = transport.send_key(round_id, session.key_message())
@@ -89,7 +97,58 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
         sleep(poll_seconds)
         peers = transport.peers(round_id)
     envelope, payload = session.submit(peers, manifest, result.shared_delta, result.metrics)
-    return transport.submit(round_id, envelope, payload)
+    ack = transport.submit(round_id, envelope, payload)
+    if key_file is not None:
+        key_file.mark_submitted(round_id)  # the private key leaves the disk
+    return ack
+
+
+class RoundKeyFile:
+    """`<state_dir>/protected_key.json` (D0034): this seller's key for one open protected round.
+
+    Written before the key goes out, replaced by a "submitted" marker once the masked vector is
+    sent, removed when that round is no longer the current one. It never leaves the seller's host
+    and holds one round's key at a time (D0026: a key serves one round)."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def _read(self) -> dict | None:
+        if not self.path.exists():
+            return None
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) and isinstance(data.get("round_id"), str) else None
+
+    def _write(self, data: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(".tmp")
+        temp.write_text(json.dumps(data), encoding="utf-8")
+        if os.name == "posix":
+            os.chmod(temp, 0o600)
+        os.replace(temp, self.path)
+
+    def round_id(self) -> str | None:
+        data = self._read()
+        return data["round_id"] if data else None
+
+    def load(self, round_id: str) -> bytes | None:
+        data = self._read()
+        if not data or data["round_id"] != round_id or "private_key" not in data:
+            return None
+        return bytes.fromhex(data["private_key"])
+
+    def submitted(self, round_id: str) -> bool:
+        data = self._read()
+        return bool(data and data["round_id"] == round_id and data.get("submitted"))
+
+    def save(self, round_id: str, private_key: bytes) -> None:
+        self._write({"round_id": round_id, "private_key": private_key.hex()})
+
+    def mark_submitted(self, round_id: str) -> None:
+        self._write({"round_id": round_id, "submitted": True})
+
+    def clear(self) -> None:
+        self.path.unlink(missing_ok=True)
 
 
 def install_latest(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport: CoordinatorTransport,
