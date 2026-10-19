@@ -109,7 +109,7 @@ flowchart LR
 
 ## 실패와 미구현 처리
 
-`ContractError`는 기존 v1 코드와 로컬 `field_path`를 가진다. `to_payload()`는 고객/상품 ID 누출을 막기 위해 상세 경로와 원문을 제거하고 유효한 `contract_error.v1`을 만든다. A가 실제 API를 추가할 때 인증 401, 권한 403, 없음 404, 충돌 409, 검증 422 등 동작에 맞춰 매핑한다.
+`ContractError`는 기존 v1 코드와 로컬 `field_path`를 가진다. `to_payload()`는 고객/상품 ID 누출을 막기 위해 상세 경로와 원문을 제거하고 유효한 `contract_error.v1`을 만든다. A가 실제 API를 추가할 때 인증 401(`UNAUTHENTICATED`, D0031), 권한 403, 없음 404, 충돌 409, 검증 422 등 동작에 맞춰 매핑한다.
 
 `FeatureNotImplemented`와 `JobBusyError`는 로컬 예외다. v1 JSON enum에 새 코드를 넣지 않았다. 미구현 예외를 잡아 정상 추천·delivered·학습 완료로 바꾸지 않는다. FL enabled=true는 protected/synthetic_plaintext 모두 coordinator URL·토큰·합성 입력 확인 파일이 있어야 시작한다(D0025, policy 게이트가 검사한다). 판매자 앱의 환경변수 경로에는 확인 파일이 없어 시작 실패하며, 확인 파일은 `commerce/deploy/fl_demo.py`만 만든다. 예외로 `install_only`는 확인 파일 없이 시작하지만 라운드에 참여하지 않고 공개된 base만 설치한다. fl_demo의 cohort 밖 가게가 이 방식이다. 실데이터 보호 라운드는 G4의 마지막 단계에서 켠다.
 

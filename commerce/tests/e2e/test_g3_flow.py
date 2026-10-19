@@ -181,6 +181,47 @@ class FlDemoPlatformStores(unittest.TestCase):
         self.assertIn("!49", message)
 
 
+class FlDemoPorts(unittest.TestCase):
+    """--port-base moves every port together, so two demos can run side by side."""
+
+    def test_the_default_keeps_todays_ports(self):
+        from commerce.deploy import fl_demo
+        ports = fl_demo.Ports()
+        self.assertEqual((ports.coordinator, ports.central, ports.merchant(1), ports.merchant(8)),
+                         (8250, 8249, 8151, 8158))
+
+    def test_a_base_moves_them_all_and_none_collide(self):
+        from commerce.deploy import fl_demo
+        ports = fl_demo.Ports(9150)
+        taken = [ports.coordinator, ports.central] + [ports.merchant(i) for i in range(1, 9)]
+        self.assertEqual((ports.coordinator, ports.central, ports.merchant(1)), (9250, 9249, 9151))
+        self.assertEqual(len(set(taken)), len(taken))
+
+    def test_a_base_outside_the_user_ports_is_refused(self):
+        import contextlib
+        import io
+        from commerce.deploy import fl_demo
+        for base in ("80", "65500"):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
+                fl_demo.main(["--port-base", base])
+            self.assertIn("--port-base", stderr.getvalue())
+
+
+class FlDemoDefaultRoot(unittest.TestCase):
+    def test_two_runs_started_in_the_same_second_get_their_own_folders(self):
+        # both used to take var/fl_demo/<second> and the second run seeded the first one's stores
+        from unittest import mock
+        from commerce.deploy import fl_demo
+        root = Path(tempfile.mkdtemp(prefix="fl-demo-roots-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        with mock.patch.object(fl_demo, "ROOT", root):
+            first, second = fl_demo._default_root(), fl_demo._default_root()
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.is_dir() and second.is_dir())
+        self.assertEqual(first.parent, root / "commerce/deploy/var/fl_demo")
+
+
 @unittest.skipUnless(importlib.util.find_spec("commerce.services.merchant_api.platform_dataset"),
                      "A's platform dataset (!49) is not in this tree")
 class FlDemoPlatformAttestation(unittest.TestCase):

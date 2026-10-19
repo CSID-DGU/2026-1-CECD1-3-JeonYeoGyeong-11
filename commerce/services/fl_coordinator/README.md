@@ -60,7 +60,7 @@
 - 보호 라운드의 순서는 키 → peers → 마스크 벡터다. peers 공개 전 제출은 409 `ILLEGAL_STATE_TRANSITION`이다. 전원이 제출하기 전에는 합을 계산하지 않으며 부분합을 어디에도 내지 않는다.
 - PUT 전에 POST가 없으면 409 `ILLEGAL_STATE_TRANSITION`이다.
 - 전송 한도는 수신 중 누적 바이트에 적용한다.
-- **OQ13 전 임시 처리:** 토큰이 없거나 틀리면 401과 `WWW-Authenticate: Bearer`만 보내고 본문은 비운다. v1 enum에 인증 오류 코드가 없기 때문이다.
+- 토큰이 없거나 틀리면 401과 `WWW-Authenticate: Bearer`에 `contract_error.v1` `UNAUTHENTICATED` 본문을 보낸다(D0031). 토큰은 본문에 넣지 않는다.
 - **임시 처리:** 크기 초과는 413에 `SCHEMA_INVALID` 본문을 쓴다. v1 enum에 크기 초과 코드가 없어 가장 가까운 코드를 골랐다.
 
 ## 환경변수
