@@ -7,6 +7,7 @@ passed as `check_input`; c1 also drives them directly with a generated-tensor ru
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import time
@@ -71,9 +72,18 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
     before_key runs just before the key goes out, so a caller knows from then on not to join again.
     key_file (a RoundKeyFile, D0034) keeps this round's key until the mask is made, so after an app
     restart the same key goes out again (the coordinator takes a repeated key) and the round can sum.
+    The masked bytes are written to it before they go out, in the same write that drops the
+    private key; from then on only those bytes are sent again. Training again is allowed only
+    between the key and the mask: masking a second update with the same key would give the
+    centre the difference of the two (!97 review).
     """
     from commerce.packages.fl_client.secure_mask import MaskingSession  # cryptography: protected rounds only
     round_id = config["round_id"]
+    stored = key_file.masked(round_id) if key_file is not None else None
+    if stored is not None:  # masked before a restart or a lost upload: send those bytes, nothing new
+        ack = transport.submit(round_id, *stored)
+        key_file.mark_submitted(round_id)
+        return ack
     manifest = jobs.submit(lambda: runtime.get_shared_manifest(model_variant=model_variant)).result()
     check_round_matches(config, manifest)  # a different variant or base: do not train
     if local_data_ref is None:
@@ -97,6 +107,8 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
         sleep(poll_seconds)
         peers = transport.peers(round_id)
     envelope, payload = session.submit(peers, manifest, result.shared_delta, result.metrics)
+    if key_file is not None:
+        key_file.save_masked(round_id, envelope, payload)  # before it goes out; the private key goes
     ack = transport.submit(round_id, envelope, payload)
     if key_file is not None:
         key_file.mark_submitted(round_id)  # the private key leaves the disk
@@ -106,9 +118,12 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
 class RoundKeyFile:
     """`<state_dir>/protected_key.json` (D0034): this seller's key for one open protected round.
 
-    Written before the key goes out, replaced by a "submitted" marker once the masked vector is
-    sent, removed when that round is no longer the current one. It never leaves the seller's host
-    and holds one round's key at a time (D0026: a key serves one round)."""
+    Written before the key goes out; replaced by the masked bytes (protected_submission.v1 and
+    payload, no private key) just before they go out; replaced by a "submitted" marker once the
+    coordinator took them; removed when that round is no longer the current one. It never leaves
+    the seller's host and holds one round's key at a time (D0026: a key serves one round). The
+    file is created owner-only (0600) on POSIX; on Windows it follows the state_dir folder's ACL,
+    so state_dir belongs under the store user's profile."""
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -122,9 +137,10 @@ class RoundKeyFile:
     def _write(self, data: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(".tmp")
-        temp.write_text(json.dumps(data), encoding="utf-8")
-        if os.name == "posix":
-            os.chmod(temp, 0o600)
+        temp.unlink(missing_ok=True)  # left by a crash between create and replace
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # owner-only from the start
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump(data, out)
         os.replace(temp, self.path)
 
     def round_id(self) -> str | None:
@@ -137,12 +153,27 @@ class RoundKeyFile:
             return None
         return bytes.fromhex(data["private_key"])
 
+    def masked(self, round_id: str) -> tuple[Payload, bytes] | None:
+        """The masked bytes kept for `round_id`: (protected_submission.v1, payload), or None."""
+        data = self._read()
+        if not data or data["round_id"] != round_id or "payload" not in data:
+            return None
+        return data["envelope"], base64.b64decode(data["payload"])
+
+    def pending(self, round_id: str) -> bool:
+        """Whether something of `round_id` can still go out: its key, or its masked bytes."""
+        return self.load(round_id) is not None or self.masked(round_id) is not None
+
     def submitted(self, round_id: str) -> bool:
         data = self._read()
         return bool(data and data["round_id"] == round_id and data.get("submitted"))
 
     def save(self, round_id: str, private_key: bytes) -> None:
         self._write({"round_id": round_id, "private_key": private_key.hex()})
+
+    def save_masked(self, round_id: str, envelope: Payload, payload: bytes) -> None:
+        self._write({"round_id": round_id, "envelope": envelope,
+                     "payload": base64.b64encode(payload).decode("ascii")})
 
     def mark_submitted(self, round_id: str) -> None:
         self._write({"round_id": round_id, "submitted": True})

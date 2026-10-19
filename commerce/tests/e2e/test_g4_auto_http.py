@@ -12,6 +12,7 @@ discarded round. A store with nothing pinned is not present.
 """
 import asyncio
 import json
+import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -217,7 +218,76 @@ class NothingToTrainOn(_AutoHttpCase):
 
 class KeyAcrossRestart(_AutoHttpCase):
     """D0034: with a state_dir the round key outlives an app restart, so a store that went off
-    mid-round sends the same key again and the round still sums."""
+    mid-round sends the same key again and the round still sums. Once masked, the bytes are
+    written before they go out and only they are sent again: a second masking with the same
+    key would give the centre the difference of two updates (!97 review)."""
+
+    def capture(self, client, *, fail):
+        """Wrap the client's upload: `fail` is "before" (the network) or "after" (a power cut once
+        the coordinator has the bytes). Returns the list of payloads that went out."""
+        import httpx
+        real, sent = client._transport.submit, []
+
+        def wrapped(round_id, envelope, payload):
+            if fail == "before" and not sent:
+                sent.append(None)
+                raise httpx.ConnectError("connection reset")
+            sent.append(payload)
+            ack = real(round_id, envelope, payload)
+            if fail == "after" and len(sent) == 1:
+                raise RuntimeError("power cut")
+            return ack
+
+        client._transport.submit = wrapped
+        return sent
+
+    def test_a_power_cut_after_the_upload_sends_the_stored_bytes_again_without_training(self):
+        clients = [self.client(s, close=True) for s in STORES[:3]]
+        for client in clients:
+            client.close_day()
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:3")
+        sent = self.capture(clients[0], fail="after")
+        self.capture(clients[2], fail="before")  # keeps the round open until it sends again
+        self.tick(clients)
+        key_file = self.root / "state" / STORES[0] / "protected_key.json"
+        stored = json.loads(key_file.read_text(encoding="utf-8"))
+        self.assertNotIn("private_key", stored)  # gone in the same write that kept the masked bytes
+        restarted = self.client(STORES[0], close=True)  # a new process
+        restarted.close_day()  # closing again pinned a newer snapshot: it must not be trained on
+
+        def no_training(*args, **kwargs):
+            raise AssertionError("a masked round is never trained again")
+
+        restarted.runtime.train_round = no_training
+        again = self.capture(restarted, fail=None)
+        self.tick([restarted])
+        self.assertEqual(again, [sent[0]])  # the very bytes the coordinator already had
+        self.tick(clients[2:])
+        self.assertEqual(self.states(), ["aggregated"])
+        self.tick([restarted])  # it learns of the sum: nothing of the round is kept
+        self.assertFalse(key_file.exists())
+
+    def test_an_upload_lost_on_the_network_goes_again_from_the_file(self):
+        clients = [self.client(s, close=True) for s in STORES[:3]]
+        for client in clients:
+            client.close_day()
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:3")
+        sent = self.capture(clients[0], fail="before")
+        self.tick(clients)
+        self.assertEqual(clients[0].last_outcome, "error:ConnectError")
+        self.tick(clients[:1])
+        self.assertEqual(self.states(), ["aggregated"])
+        self.assertEqual(clients[0].runtime.calls.count("train_round"), 1)
+        self.assertEqual(len(sent), 2)
+
+    @unittest.skipUnless(os.name == "posix", "file modes are POSIX; Windows follows the folder's ACL")
+    def test_the_key_file_is_created_owner_only(self):
+        from commerce.packages.fl_client import rounds as rounds_module
+        key_file = rounds_module.RoundKeyFile(self.root / "state" / "k.json")
+        key_file.save("round-x", b"\x01" * 32)
+        self.assertEqual(os.stat(key_file.path).st_mode & 0o777, 0o600)
 
     def test_a_store_restarted_mid_round_finishes_the_round(self):
         clients = [self.client(s, close=True) for s in STORES[:3]]

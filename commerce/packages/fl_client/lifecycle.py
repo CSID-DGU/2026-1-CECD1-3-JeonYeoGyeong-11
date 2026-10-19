@@ -168,7 +168,7 @@ class FLClient:
         if config is None:
             return
         round_id = config["round_id"]
-        resume = keys is not None and keys.load(round_id) is not None  # its key went out before a restart
+        resume = keys is not None and keys.pending(round_id)  # its key or masked bytes went out before a restart
         if keys is not None and keys.submitted(round_id):
             self.joined.add(round_id)  # sent before a restart: never a second submission
         if round_id in self.joined and not resume:
@@ -192,7 +192,7 @@ class FLClient:
             _log.warning("FL client declined round: input differs from its attestation")  # no IDs, no digest
             return
         except TRANSIENT:
-            if not submitting or (keys is not None and keys.load(round_id) is not None):
+            if not submitting or (keys is not None and keys.pending(round_id)):
                 self.joined.discard(round_id)  # nothing went out, or the same key can go out again (D0034)
             raise
         self.last_outcome = "round:%s" % (ack["disposition"] if ack else "none")
