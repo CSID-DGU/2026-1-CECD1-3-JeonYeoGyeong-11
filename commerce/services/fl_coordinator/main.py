@@ -5,15 +5,18 @@ interfaces.md §6 and §8. Without REGISTRY_DIR/AUTH_FILE/ROUND_STATE_DIR the ap
 the scaffold behaviour (health only). FL_MODE picks one round kind per process: protected
 (D0026, the default) adds the key and peers routes; synthetic_plaintext takes npz deltas.
 
-Interim, pending OQ13: contract_error.v1 has no authentication code, so a missing or
-invalid token gets 401 with `WWW-Authenticate: Bearer` and an empty body. Oversize
-transfers get 413 with a SCHEMA_INVALID body, the closest code in the v1 enum.
+A missing or invalid token gets 401 with `WWW-Authenticate: Bearer` and a contract_error.v1
+UNAUTHENTICATED body (D0031, OQ13). Oversize transfers get 413 with a SCHEMA_INVALID body,
+the closest code in the v1 enum.
 Request bodies, tokens and tensors are never logged or echoed in an error.
 
 FL_AUTO_COHORT=true (protected only, default false) runs scheduler.AutoCohort every
 FL_AUTO_STEP_SECONDS (default 5) while the app is up (D0029). Its log line has counts only.
 FL_AUTO_JOIN_SECONDS and FL_AUTO_GAP_SECONDS (default 60 each) set its join window and the gap
-after a round; a long daily window lets stores open at different hours meet in one round.
+after a round; a long daily window lets stores open at different hours meet in one round, as long
+as their apps are up when the window closes (the cohort is who is present then).
+FL_AUTO_DEADLINE_SECONDS (default: RoundSettings, 600) is when such a round gives up on a store
+that vanished after the cohort was fixed; normal training ends long before it.
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ import json
 import logging
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -40,7 +43,7 @@ from commerce.services.fl_coordinator.service import MODES, Coordinator, RoundLe
 
 MAX_ENVELOPE_BYTES = 1024 * 1024
 _STATUS = {
-    "FORBIDDEN": 403, "NOT_FOUND": 404,
+    "UNAUTHENTICATED": 401, "FORBIDDEN": 403, "NOT_FOUND": 404,
     "SCHEMA_INVALID": 422, "UNKNOWN_FIELD": 422, "MISSING_REQUIRED_FIELD": 422, "INVALID_TYPE": 422,
     "INVALID_ENUM_VALUE": 422, "VERSION_MISMATCH": 422,
 }  # every other code is a state, duplicate or manifest conflict: 409
@@ -57,6 +60,7 @@ class CoordinatorSettings:
     auto_step_seconds: float = 5.0  # FL_AUTO_STEP_SECONDS
     auto_join_seconds: float = 60.0  # FL_AUTO_JOIN_SECONDS
     auto_gap_seconds: float = 60.0  # FL_AUTO_GAP_SECONDS
+    auto_deadline_seconds: int | None = None  # FL_AUTO_DEADLINE_SECONDS; None keeps RoundSettings' deadline
 
     def __post_init__(self):
         if self.mode not in MODES:
@@ -68,6 +72,9 @@ class CoordinatorSettings:
         if not all(math.isfinite(s) and s >= 0 for s in (self.auto_join_seconds, self.auto_gap_seconds)):
             # an infinite gap would never open a second round
             raise ValueError("FL_AUTO_JOIN_SECONDS and FL_AUTO_GAP_SECONDS must be finite and not negative")
+        if self.auto_deadline_seconds is not None and not (isinstance(self.auto_deadline_seconds, int)
+                                                        and self.auto_deadline_seconds > 0):
+            raise ValueError("FL_AUTO_DEADLINE_SECONDS must be a positive whole number of seconds")
         if self.model_variant is not None and self.model_variant not in ARCHITECTURE_OF_VARIANT:
             raise ValueError("Unknown model variant")
         if self.registry_dir.exists() and not self.registry_dir.is_dir():
@@ -94,7 +101,9 @@ def settings_from_env() -> CoordinatorSettings | None:
                                auto_cohort=auto == "true",
                                auto_step_seconds=float(os.environ.get("FL_AUTO_STEP_SECONDS", "5")),
                                auto_join_seconds=float(os.environ.get("FL_AUTO_JOIN_SECONDS", "60")),
-                               auto_gap_seconds=float(os.environ.get("FL_AUTO_GAP_SECONDS", "60")))
+                               auto_gap_seconds=float(os.environ.get("FL_AUTO_GAP_SECONDS", "60")),
+                               auto_deadline_seconds=int(deadline) if (deadline := os.environ.get(
+                                   "FL_AUTO_DEADLINE_SECONDS")) else None)
 
 
 class _TooLarge(Exception):
@@ -203,6 +212,8 @@ def create_app(settings: CoordinatorSettings | None = None, *, now=None,
     if settings.auto_cohort:  # D0029; off by default, so rounds open only when an operator opens them
         auto_settings = auto_settings or AutoSettings(join_seconds=settings.auto_join_seconds,
                                                       gap_seconds=settings.auto_gap_seconds)
+        if settings.auto_deadline_seconds is not None:  # e.g. an hour after a morning join window (OQ11)
+            round_settings = replace(round_settings, deadline_seconds=settings.auto_deadline_seconds)
         app.state.auto = holder["auto"] = AutoCohort(coordinator, round_settings, auto_settings)
 
     @app.middleware("http")
@@ -210,7 +221,9 @@ def create_app(settings: CoordinatorSettings | None = None, *, now=None,
         if request.url.path != "/healthz":
             seller = sellers.seller_for(request.headers.get("authorization"))
             if seller is None:
-                return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+                response = _error("UNAUTHENTICATED")  # D0031: the token is never echoed
+                response.headers["WWW-Authenticate"] = "Bearer"
+                return response
             request.state.seller = seller
         return await call_next(request)
 

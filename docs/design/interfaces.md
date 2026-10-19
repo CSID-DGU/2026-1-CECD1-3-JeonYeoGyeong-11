@@ -159,9 +159,9 @@ D0026의 메시지 순서는 다음과 같다. 세부 동작(경로·재시도 �
 ## 8. 오류, 버전, fixture 게이트
 
 오류 body는 contract_error.v1. code 우선순위는 validate.ERROR_CODE_ORDER이며 현재 다음 순서다:
-SCHEMA_INVALID → UNKNOWN_FIELD → MISSING_REQUIRED_FIELD → INVALID_TYPE → INVALID_ENUM_VALUE → VERSION_MISMATCH → DUPLICATE_EVENT → DUPLICATE_IDEMPOTENCY_KEY → ILLEGAL_STATE_TRANSITION → STALE_STATUS_VERSION → FORBIDDEN → NOT_FOUND → MANIFEST_MISMATCH → TENSOR_SET_MISMATCH → DUPLICATE_ROUND_SUBMIT → ROUND_DISCARDED.
+SCHEMA_INVALID → UNKNOWN_FIELD → MISSING_REQUIRED_FIELD → INVALID_TYPE → INVALID_ENUM_VALUE → VERSION_MISMATCH → DUPLICATE_EVENT → DUPLICATE_IDEMPOTENCY_KEY → ILLEGAL_STATE_TRANSITION → STALE_STATUS_VERSION → UNAUTHENTICATED → FORBIDDEN → NOT_FOUND → MANIFEST_MISMATCH → TENSOR_SET_MISMATCH → DUPLICATE_ROUND_SUBMIT → ROUND_DISCARDED.
 
-HTTP: 인증 실패 401/권한 403, 없음 404, 상태·중복·manifest/텐서 충돌·닫힌 라운드 409, payload 검증 422, 전송 크기 초과 413. 오류 detail은 고정된 비민감 설명으로 만든다. JSON 파싱 전 실패도 같은 안전한 오류 형식을 사용한다.
+HTTP: 인증 실패 401(`UNAUTHENTICATED`, `WWW-Authenticate` 헤더와 함께, D0031)/권한 403, 없음 404, 상태·중복·manifest/텐서 충돌·닫힌 라운드 409, payload 검증 422, 전송 크기 초과 413. 오류 detail은 고정된 비민감 설명으로 만든다. JSON 파싱 전 실패도 같은 안전한 오류 형식을 사용한다.
 
 추가 필드를 거부하므로 optional 필드/enum 추가도 자동 호환이 아니다. 기존 v1 생산자/소비자 호환 fixture를 검증하고, 불가능하면 새 major와 명시적 전환을 만든다. 구현 전 스키마 설명 정리는 동작 변경 여부를 별도로 기록한다.
 
