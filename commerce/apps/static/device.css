@@ -1,0 +1,218 @@
+/* The hardware around the screens: a counter POS terminal with its card reader, customer display,
+   receipt printer and cash drawer, and a floor-standing kiosk. Pure CSS (gradients, shadows, a
+   3D flip), no images. The scene is drawn at a fixed size and device.js scales it to the window;
+   "focus" maps only the screen to the window.
+
+   Proportions follow the two reference pages (OKPOS ZED-II: a flat 15" touch head on a white
+   stand with a black bezel and a card reader bolted to the right edge, a separate 80mm receipt
+   printer; BT.ONE: a tall stand kiosk whose lower front holds the card reader and the receipt
+   slot). Everything here is a simulation: no reader, printer or drawer is really driven. */
+
+:root {
+  --dev-black: #15171a; --dev-black-2: #23262b; --dev-edge: #3b3f46; --dev-white: #e9eaec; --dev-white-2: #cfd2d6;
+  --dev-steel: #9aa0a8; --dev-led-off: #3a3d42; --dev-led-green: #39d353; --dev-led-amber: #f5b53b; --dev-led-red: #ef5a4c;
+  --counter: #4a3f36; --wall: #e8e6e1;
+}
+.dev-stage { position: fixed; inset: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, #f3f1ec, var(--wall) 55%, #d9d6cf); }
+.dev-stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 24vh; z-index: 0;
+  background: linear-gradient(180deg, #6a5c50, var(--counter) 30%, #352d27); }
+.scene { position: absolute; left: 0; top: 0; width: 1560px; height: 960px; transform-origin: 0 0; z-index: 1; }
+.scene > * { position: absolute; }
+body.focus .dev-stage { background: #0b0c0e; }
+body.focus .dev-stage::after { display: none; }
+body.focus .scene > :not(.pos-terminal):not(.kiosk) { visibility: hidden; }
+body.focus .pos-terminal > :not(.pos-head), body.focus .pos-head > :not(.pos-screen) { visibility: hidden; }
+body.focus .pos-head { background: transparent; box-shadow: none; }
+body.focus .kiosk > :not(.kiosk-screen) { visibility: hidden; }
+body.focus .kiosk { background: transparent; box-shadow: none; }
+
+/* ── hover hints ───────────────────────────────────────────────────────── */
+[data-hint] { cursor: pointer; }
+.dev-hint { position: fixed; z-index: 90; pointer-events: none; padding: 6px 10px; border-radius: 6px; font-size: 13px; font-weight: 600;
+  background: rgba(21, 23, 26, .92); color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); transform: translate(-50%, -100%); white-space: nowrap; }
+.dev-hint[hidden] { display: none; }
+
+/* ── POS terminal (front) ────────────────────────────────────────────────── */
+.pos-terminal { left: 300px; top: 92px; width: 1120px; height: 820px; transform-style: preserve-3d; transition: transform .7s cubic-bezier(.4, 0, .2, 1); }
+.pos-terminal.flipped { transform: rotateY(180deg); }
+.pos-head { position: absolute; left: 0; top: 0; width: 1120px; height: 724px; border-radius: 16px; backface-visibility: hidden;
+  background: linear-gradient(160deg, #2a2d32, var(--dev-black) 40%, #0f1012);
+  box-shadow: 0 0 0 1.5px #45494f, 0 2px 0 2px #111, 0 30px 60px -20px rgba(0, 0, 0, .55), 0 60px 90px -30px rgba(0, 0, 0, .45); }
+.pos-head::before { content: ""; position: absolute; inset: 0; border-radius: 16px; pointer-events: none;
+  background: linear-gradient(115deg, rgba(255, 255, 255, .08), transparent 35%, transparent 70%, rgba(255, 255, 255, .04)); }
+.pos-screen { position: absolute; left: 34px; top: 30px; width: 1050px; height: 656px; overflow: clip; border-radius: 4px; background: #000;
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 24px rgba(0, 0, 0, .9); }
+.pos-screen-content { width: 1280px; height: 800px; transform: scale(.8203); transform-origin: 0 0; background: #e9ebee; position: relative; overflow: clip; }
+.pos-screen-glare { position: absolute; inset: 0; pointer-events: none; z-index: 5;
+  background: linear-gradient(105deg, rgba(255, 255, 255, .07) 0%, rgba(255, 255, 255, .02) 30%, transparent 48%, transparent 100%); }
+body.focus .pos-screen-glare { display: none; }
+.pos-chin { position: absolute; left: 34px; right: 34px; bottom: 10px; height: 20px; display: flex; align-items: center; justify-content: space-between; }
+.pos-logo { font: 800 11px/1 "Pretendard Variable", Pretendard, sans-serif; letter-spacing: .22em; color: #8d9299; }
+.pos-chin .leds { display: flex; gap: 10px; align-items: center; }
+.led { width: 8px; height: 8px; border-radius: 50%; background: var(--dev-led-off); box-shadow: inset 0 0 2px rgba(0, 0, 0, .8); transition: background .2s, box-shadow .2s; }
+.led.on { background: var(--dev-led-green); box-shadow: 0 0 6px var(--dev-led-green); }
+.led.amber { background: var(--dev-led-amber); box-shadow: 0 0 6px var(--dev-led-amber); }
+.led.red { background: var(--dev-led-red); box-shadow: 0 0 6px var(--dev-led-red); }
+.led.blink { animation: led-blink .5s steps(2) infinite; }
+@keyframes led-blink { to { opacity: .25; } }
+.pos-power { position: absolute; left: -8px; top: 300px; width: 10px; height: 54px; border-radius: 3px; background: linear-gradient(180deg, #3a3e45, #1b1d21);
+  box-shadow: 1px 0 0 #000, -1px 0 0 #4a4f57; cursor: pointer; }
+.pos-power:hover { background: linear-gradient(180deg, #4a4f57, #24272c); }
+.pos-power:active { transform: translateX(-2px); }
+.pos-neck { position: absolute; left: 480px; top: 716px; width: 160px; height: 60px; background: linear-gradient(90deg, #c9cbcf, #eceef0 40%, #d7d9dd 80%, #b9bcc1);
+  box-shadow: inset 0 -8px 10px -8px rgba(0, 0, 0, .4); backface-visibility: hidden; }
+.pos-base { position: absolute; left: 270px; top: 770px; width: 580px; height: 50px; border-radius: 10px 10px 14px 14px / 10px 10px 22px 22px;
+  background: linear-gradient(180deg, #f0f1f3, #cfd2d6 60%, #aeb2b8); box-shadow: 0 10px 18px -6px rgba(0, 0, 0, .5), inset 0 1px 0 #fff; backface-visibility: hidden; }
+.pos-base::after { content: ""; position: absolute; left: 6%; right: 6%; bottom: -16px; height: 18px; border-radius: 50%; background: rgba(0, 0, 0, .35); filter: blur(8px); z-index: -1; }
+
+/* card reader bolted to the right edge (IC slot above, contactless pad below) */
+.pos-reader { position: absolute; right: -78px; top: 180px; width: 82px; height: 300px; border-radius: 8px; backface-visibility: hidden;
+  background: linear-gradient(90deg, #2b2e33, #1a1c20 40%, #0e0f11); box-shadow: 0 0 0 1px #45494f, 8px 16px 30px -12px rgba(0, 0, 0, .6); cursor: pointer; }
+.pos-reader .slot { position: absolute; left: 18px; top: 26px; width: 46px; height: 6px; border-radius: 3px; background: #050506; box-shadow: inset 0 1px 2px #000, 0 1px 0 #3a3d42; }
+.pos-reader .slot::after { content: "IC"; position: absolute; left: 0; right: 0; top: 10px; font: 700 9px/1 sans-serif; color: #6e737a; text-align: center; letter-spacing: .1em; }
+.pos-reader .nfc { position: absolute; left: 17px; top: 120px; width: 48px; height: 48px; border-radius: 10px; border: 1.5px solid #4a4f57;
+  background: radial-gradient(circle at 50% 60%, #26292e, #15171a); }
+.pos-reader .nfc::before, .pos-reader .nfc::after { content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; border: 2px solid #8d9299; border-radius: 50%;
+  border-left-color: transparent; border-bottom-color: transparent; border-top-color: transparent; transform: translate(-60%, -50%) rotate(0); }
+.pos-reader .nfc::after { width: 26px; height: 26px; }
+.pos-reader .r-led { position: absolute; left: 36px; bottom: 56px; }
+.pos-reader .r-label { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font: 600 9.5px/1.3 sans-serif; color: #7c8188; letter-spacing: .04em; }
+.pos-card { position: absolute; left: 20px; top: -4px; width: 42px; height: 66px; border-radius: 4px; z-index: 2; pointer-events: none;
+  background: linear-gradient(160deg, #3a6ea5, #1d3d63); box-shadow: 0 6px 14px rgba(0, 0, 0, .4); opacity: 0; transform: translateY(-80px); transition: transform .6s ease-in, opacity .2s; }
+.pos-card::before { content: ""; position: absolute; left: 7px; top: 12px; width: 14px; height: 11px; border-radius: 2px; background: linear-gradient(135deg, #e7c76a, #b58b25); }
+.pos-card.in { opacity: 1; transform: translateY(0); }
+.pos-card.out { opacity: 1; transform: translateY(-80px); transition: transform .5s ease-out; }
+.pos-phone { position: absolute; left: 14px; top: 104px; width: 54px; height: 84px; border-radius: 9px; z-index: 2; pointer-events: none; background: #1a1c20;
+  box-shadow: 0 0 0 2px #45494f, 0 10px 20px rgba(0, 0, 0, .5); opacity: 0; transform: translate(60px, -30px) rotate(10deg); transition: transform .5s ease-out, opacity .2s; }
+.pos-phone::before { content: ""; position: absolute; inset: 6px 5px; border-radius: 5px; background: linear-gradient(160deg, #1e5fa8, #37b4e0); }
+.pos-phone.in { opacity: 1; transform: translate(0, 0) rotate(0); }
+
+/* rear face: the customer display */
+.pos-rear { position: absolute; left: 0; top: 0; width: 1120px; height: 724px; border-radius: 16px; transform: rotateY(180deg); backface-visibility: hidden;
+  background: linear-gradient(160deg, #f2f3f5, #d6d9dd 50%, #c3c7cc); box-shadow: 0 0 0 1.5px #b4b8bd, 0 30px 60px -20px rgba(0, 0, 0, .45); }
+.pos-rear::before { content: ""; position: absolute; left: 36px; right: 36px; top: 36px; bottom: 300px; border-radius: 10px;
+  background: repeating-linear-gradient(0deg, #c9ccd1 0 2px, #d8dbdf 2px 7px); opacity: .5; }
+.pos-cdisplay { position: absolute; left: 180px; top: 120px; width: 760px; height: 470px; border-radius: 12px; background: #1a1c20;
+  box-shadow: 0 0 0 10px #202327, 0 0 0 12px #3b3f46, 0 20px 40px -14px rgba(0, 0, 0, .6); overflow: hidden; cursor: pointer; }
+.pos-cdisplay .cd-screen { position: absolute; inset: 0; background: #fff; }
+.pos-rear .pos-logo { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; color: #8d9299; }
+
+/* ── receipt printer (80mm) ────────────────────────────────────────────── */
+.pos-printer { left: 44px; top: 606px; width: 230px; height: 214px; cursor: pointer; }  /* on the counter beside the terminal, never over the screen */
+.pos-printer .body { position: absolute; inset: 0; border-radius: 14px 14px 10px 10px; background: linear-gradient(180deg, #2a2d32, #1a1c20 70%, #111214);
+  box-shadow: 0 0 0 1.5px #45494f, 0 24px 40px -18px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 255, 255, .08); }
+.pos-printer .lid { position: absolute; left: 10px; right: 10px; top: 54px; height: 6px; border-radius: 3px; background: #0a0b0c; box-shadow: inset 0 1px 2px #000, 0 1px 0 #3a3d42; }
+.pos-printer .cutter { position: absolute; left: 24px; right: 24px; top: 46px; height: 3px; background: #4d5159; border-radius: 2px; }
+.pos-printer .p-led { position: absolute; right: 24px; top: 20px; }
+.pos-printer .feed { position: absolute; right: 44px; top: 14px; width: 40px; height: 20px; border-radius: 4px; background: #2f3238; box-shadow: inset 0 0 0 1px #4a4f57; font: 700 9px/20px sans-serif; color: #8d9299; text-align: center; letter-spacing: .1em; }
+.pos-printer .p-logo { position: absolute; left: 20px; bottom: 16px; font: 800 10px/1 sans-serif; letter-spacing: .2em; color: #6e737a; }
+.pos-printer .p-label { position: absolute; left: 20px; top: 16px; font: 600 10px/1.3 sans-serif; color: #8d9299; }
+.pos-paper { position: absolute; left: 22px; bottom: 160px; width: 186px; height: 0; overflow: hidden; z-index: 3; background: #fffdf7;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, .25), 0 10px 30px -10px rgba(0, 0, 0, .4); border-radius: 2px 2px 0 0;
+  transition: height 1.6s cubic-bezier(.3, .7, .3, 1); display: flex; align-items: flex-end; }
+.pos-paper .paper-inner { width: 186px; flex: none; }
+.pos-paper.printing, .pos-paper.printed { height: var(--paper-h, 420px); }
+.pos-paper.torn { transition: transform .35s ease-in, opacity .35s; transform: translateY(-30px) rotate(-3deg); opacity: 0; }
+.pos-paper::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .18)); }
+.receipt-sm { transform: scale(.62); transform-origin: 0 100%; width: 300px; }
+
+/* ── cash drawer under the terminal ─────────────────────────────────────── */
+.pos-drawer { left: 290px; top: 846px; width: 1140px; height: 74px; }
+.pos-drawer .box { position: absolute; inset: 0; border-radius: 8px; background: linear-gradient(180deg, #2b2e33, #1a1c20 60%, #121315);
+  box-shadow: 0 0 0 1.5px #45494f, 0 20px 36px -16px rgba(0, 0, 0, .7); }
+.pos-drawer .tray { position: absolute; left: 10px; right: 10px; top: 10px; height: 54px; border-radius: 5px; overflow: hidden; background: #0d0e10;
+  box-shadow: inset 0 6px 14px rgba(0, 0, 0, .9); }
+.pos-drawer .tray i { position: absolute; top: 10px; height: 34px; border-radius: 3px; background: linear-gradient(180deg, #3a3d42, #2a2d32); width: 150px; }
+.pos-drawer .tray i:nth-child(1) { left: 20px; } .pos-drawer .tray i:nth-child(2) { left: 190px; } .pos-drawer .tray i:nth-child(3) { left: 360px; } .pos-drawer .tray i:nth-child(4) { left: 530px; }
+.pos-drawer .tray b { position: absolute; top: 14px; width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #e9d08a, #9c7a2a); box-shadow: 0 2px 4px #000; }
+.pos-drawer .tray b:nth-of-type(1) { left: 760px; } .pos-drawer .tray b:nth-of-type(2) { left: 800px; } .pos-drawer .tray b:nth-of-type(3) { left: 840px; }
+.pos-drawer .front { position: absolute; inset: 0; border-radius: 8px; background: linear-gradient(180deg, #34373d, #202328 60%, #15171a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 2px 0 #000; transition: transform .45s cubic-bezier(.2, .9, .3, 1.1); }
+.pos-drawer .front::after { content: ""; position: absolute; left: 50%; top: 28px; width: 90px; height: 16px; margin-left: -45px; border-radius: 8px; background: #0e0f11; box-shadow: inset 0 1px 2px #000; }
+.pos-drawer.open .front { transform: translateY(58px); }
+.pos-drawer .d-label { position: absolute; left: 24px; top: 30px; font: 600 10px/1 sans-serif; color: #6e737a; letter-spacing: .14em; z-index: 1; pointer-events: none; }
+
+/* ── boot / power overlays inside the screen ─────────────────────────────── */
+.dev-off { position: absolute; inset: 0; z-index: 40; background: #050506; display: grid; place-items: center; color: #4a4f57; font: 600 15px/1.5 "Pretendard Variable", Pretendard, sans-serif; }
+.dev-off[hidden], .dev-boot[hidden] { display: none; }
+.dev-boot { position: absolute; inset: 0; z-index: 40; background: #0b0c0e; color: #d7dae0; display: grid; place-content: center; text-align: center; gap: 14px;
+  font: 500 14px/1.6 "Pretendard Variable", Pretendard, sans-serif; }
+.dev-boot .b-logo { font-size: 30px; font-weight: 800; letter-spacing: .18em; color: #fff; }
+.dev-boot .b-logo small { display: block; font-size: 11px; letter-spacing: .3em; color: #8d9299; margin-top: 6px; font-weight: 600; }
+.dev-boot ul { list-style: none; margin: 0; padding: 0; text-align: left; display: grid; gap: 4px; font-size: 13px; color: #9aa0a8; }
+.dev-boot li::before { content: "·"; margin-right: 8px; color: #4a4f57; }
+.dev-boot li.ok::before { content: "✓"; color: var(--dev-led-green); }
+.dev-boot .bar { width: 240px; height: 3px; background: #23262b; border-radius: 2px; overflow: hidden; justify-self: center; }
+.dev-boot .bar i { display: block; height: 100%; width: 0; background: #fff; transition: width 1.6s linear; }
+.dev-boot.go .bar i { width: 100%; }
+
+/* ── toolbar (outside the scene) ─────────────────────────────────────────── */
+.dev-bar { position: fixed; right: 14px; top: 12px; z-index: 80; display: flex; gap: 6px; align-items: center; }
+.dev-bar button, .dev-bar a { font: 600 12.5px/1 "Pretendard Variable", Pretendard, sans-serif; color: #e9eaec; background: rgba(21, 23, 26, .78); border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 6px; padding: 8px 11px; cursor: pointer; backdrop-filter: blur(6px); text-decoration: none; }
+.dev-bar button:hover, .dev-bar a:hover { background: rgba(21, 23, 26, .95); }
+.dev-bar button[aria-pressed="true"] { background: #fff; color: #15171a; border-color: #fff; }
+.dev-note { position: fixed; left: 14px; bottom: 12px; z-index: 80; font: 500 11.5px/1.4 "Pretendard Variable", Pretendard, sans-serif; color: rgba(255, 255, 255, .78);
+  background: rgba(21, 23, 26, .6); padding: 6px 10px; border-radius: 6px; max-width: 420px; }
+body.focus .dev-note { display: none; }
+
+/* ── receipt preview (torn off the printer) ───────────────────────────────── */
+.dev-modal { position: fixed; inset: 0; z-index: 85; background: rgba(0, 0, 0, .55); display: grid; place-items: center; padding: 20px; }
+.dev-modal[hidden] { display: none; }
+.dev-modal .sheet { background: transparent; display: grid; gap: 12px; justify-items: center; max-height: 100vh; overflow: auto; }
+.dev-modal .sheet .receipt { width: 340px; }
+.dev-modal .actions { display: flex; gap: 8px; }
+.dev-modal .actions button { font: 700 14px/1 "Pretendard Variable", Pretendard, sans-serif; padding: 11px 16px; border-radius: 6px; border: 0; cursor: pointer; background: #fff; color: #15171a; }
+.dev-modal .actions button.primary { background: #3f6124; color: #fff; }
+
+/* ── kiosk (floor stand, portrait 21.5") ─────────────────────────────────── */
+.kiosk { left: 560px; top: 20px; width: 440px; height: 930px; border-radius: 22px 22px 8px 8px;
+  background: linear-gradient(160deg, #2b2e33, #17191c 45%, #0f1012);
+  box-shadow: 0 0 0 1.5px #45494f, 0 40px 70px -24px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .06); }
+.kiosk::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(110deg, rgba(255, 255, 255, .07), transparent 40%, transparent 75%, rgba(255, 255, 255, .03)); }
+.kiosk .cam { position: absolute; left: 50%; top: 16px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #0a0b0c; box-shadow: 0 0 0 2px #2b2e33, inset 0 0 2px #4a90e2; }
+.kiosk-screen { position: absolute; left: 22px; top: 34px; width: 396px; height: 704px; overflow: clip; background: #000; border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 20px rgba(0, 0, 0, .9); }
+.kiosk-screen-content { width: 540px; height: 960px; transform: scale(.7333); transform-origin: 0 0; background: #fff; position: relative; overflow: clip; }
+.kiosk-panel { position: absolute; left: 22px; right: 22px; top: 756px; height: 150px; border-radius: 8px; background: linear-gradient(180deg, #202328, #15171a);
+  box-shadow: inset 0 0 0 1px #3b3f46; }
+.kiosk-panel .k-reader { position: absolute; left: 22px; top: 18px; width: 150px; height: 112px; border-radius: 8px; background: linear-gradient(180deg, #2b2e33, #1a1c20);
+  box-shadow: inset 0 0 0 1px #4a4f57; cursor: pointer; }
+.kiosk-panel .k-reader .slot { position: absolute; left: 24px; right: 24px; top: 22px; height: 7px; border-radius: 3px; background: #050506; box-shadow: inset 0 1px 2px #000, 0 1px 0 #3a3d42; }
+.kiosk-panel .k-reader .nfc { position: absolute; left: 50%; top: 44px; width: 40px; height: 40px; margin-left: -20px; border-radius: 8px; border: 1.5px solid #4a4f57; }
+.kiosk-panel .k-reader .nfc::before, .kiosk-panel .k-reader .nfc::after { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; border: 2px solid #8d9299; border-radius: 50%;
+  border-left-color: transparent; border-bottom-color: transparent; border-top-color: transparent; transform: translate(-60%, -50%); }
+.kiosk-panel .k-reader .nfc::after { width: 22px; height: 22px; }
+.kiosk-panel .k-reader .r-led { position: absolute; right: 12px; top: 12px; }
+.kiosk-panel .k-reader .r-label { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font: 600 9px/1.2 sans-serif; color: #7c8188; }
+.kiosk-panel .k-card { position: absolute; left: 50%; top: -10px; width: 52px; height: 34px; margin-left: -26px; border-radius: 4px; z-index: 2; pointer-events: none;
+  background: linear-gradient(160deg, #3a6ea5, #1d3d63); box-shadow: 0 6px 14px rgba(0, 0, 0, .4); opacity: 0; transform: translateY(-70px); transition: transform .55s ease-in, opacity .2s; }
+.kiosk-panel .k-card.in { opacity: 1; transform: translateY(0); }
+.kiosk-panel .k-card.out { opacity: 1; transform: translateY(-70px); transition: transform .5s ease-out; }
+.kiosk-panel .k-phone { position: absolute; left: 50%; top: 40px; width: 44px; height: 70px; margin-left: -22px; border-radius: 8px; z-index: 2; pointer-events: none; background: #1a1c20;
+  box-shadow: 0 0 0 2px #45494f, 0 10px 20px rgba(0, 0, 0, .5); opacity: 0; transform: translate(40px, -30px) rotate(10deg); transition: transform .5s ease-out, opacity .2s; }
+.kiosk-panel .k-phone::before { content: ""; position: absolute; inset: 5px 4px; border-radius: 5px; background: linear-gradient(160deg, #1e5fa8, #37b4e0); }
+.kiosk-panel .k-phone.in { opacity: 1; transform: translate(0, 0) rotate(0); }
+.kiosk-panel .k-printer { position: absolute; right: 22px; top: 18px; width: 180px; height: 112px; border-radius: 8px; background: linear-gradient(180deg, #2b2e33, #1a1c20);
+  box-shadow: inset 0 0 0 1px #4a4f57; cursor: pointer; }
+.kiosk-panel .k-printer .slot { position: absolute; left: 24px; right: 24px; top: 30px; height: 7px; border-radius: 3px; background: #050506; box-shadow: inset 0 1px 2px #000, 0 1px 0 #3a3d42; }
+.kiosk-panel .k-printer .p-led { position: absolute; right: 12px; top: 12px; }
+.kiosk-panel .k-printer .r-label { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font: 600 9px/1.2 sans-serif; color: #7c8188; }
+.kiosk-paper { position: absolute; left: 30px; width: 120px; height: 0; overflow: hidden; z-index: 3; background: #fffdf7; border-radius: 0 0 2px 2px; top: 38px;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, .25); transition: height 1.4s cubic-bezier(.3, .7, .3, 1); display: flex; align-items: flex-end; }
+.kiosk-paper.printing, .kiosk-paper.printed { height: var(--paper-h, 150px); }
+.kiosk-paper.torn { transition: transform .35s ease-in, opacity .35s; transform: translateY(-30px) rotate(-3deg); opacity: 0; }
+.kiosk-paper .paper-inner { width: 120px; flex: none; }
+.kiosk .k-foot { position: absolute; left: 60px; right: 60px; bottom: -14px; height: 26px; border-radius: 6px; background: linear-gradient(180deg, #44474d, #202328); box-shadow: 0 10px 20px -6px rgba(0, 0, 0, .6); }
+.kiosk .k-foot::after { content: ""; position: absolute; left: -40px; right: -40px; bottom: -14px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, .4); filter: blur(8px); z-index: -1; }
+.kiosk .k-logo { position: absolute; left: 0; right: 0; top: 740px; text-align: center; font: 800 9px/1 sans-serif; letter-spacing: .3em; color: #6e737a; }
+.kiosk .k-speaker { position: absolute; left: 190px; top: 918px; width: 60px; height: 6px; background: repeating-linear-gradient(90deg, #0b0c0e 0 2px, transparent 2px 5px); }
+
+/* the kiosk scene centres the device; the counter surface is replaced by a floor line */
+.dev-stage.kiosk-stage::after { height: 12vh; background: linear-gradient(180deg, #8d8a84, #5b5852 40%, #3d3b37); }
+
+@media (max-width: 820px) {
+  .dev-bar { top: auto; bottom: 10px; right: 10px; }
+  .dev-note { display: none; }
+}

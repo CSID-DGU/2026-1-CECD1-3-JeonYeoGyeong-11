@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko" data-theme="{{ store_theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ store_name }} · 라운드</title>
+  <link rel="icon" href="{{ '/favicon/%s.svg' % seller_id if store_logo else '/static/logo.svg' }}" type="image/svg+xml">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <style>
+    /* a stand-alone screen for the demo's fourth quadrant: one round, drawn as a concept with this
+       store's own numbers; nothing here reads another store */
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--brand-800); color: #fff; font-family: var(--font); min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 18px 28px; font-size: 14px; opacity: .85; }
+    header b { font-size: 16px; }
+    main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, .8fr); gap: 24px; padding: 0 28px 20px; align-items: center; }
+    svg { width: 100%; height: auto; display: block; }
+    .store rect { fill: rgba(255, 255, 255, .06); stroke: rgba(255, 255, 255, .35); stroke-width: 1.5; transition: fill .3s, stroke .3s; }
+    .store text { fill: #fff; font-family: var(--font); font-size: 14px; font-weight: 700; }
+    .store .db { fill: rgba(255, 255, 255, .6); font-size: 11.5px; font-weight: 500; }
+    .store.me rect { stroke: #fff; stroke-width: 2.5; }
+    .store.on rect { fill: rgba(255, 255, 255, .22); stroke: #fff; }
+    .hub rect { fill: rgba(255, 255, 255, .08); stroke: #fff; stroke-width: 2; }
+    .hub text { fill: #fff; font-family: var(--font); font-size: 15px; font-weight: 800; }
+    .hub .sub { font-weight: 500; font-size: 12px; fill: rgba(255, 255, 255, .7); }
+    .hub.on rect { fill: #fff; } .hub.on text { fill: var(--brand-800); } .hub.on .sub { fill: var(--brand-700); }
+    .link { stroke: rgba(255, 255, 255, .25); stroke-width: 1.5; fill: none; }
+    .pkt { opacity: 0; transition: opacity .25s; }
+    .pkt.show { opacity: 1; }
+    .pkt circle { fill: #fff; }
+    .pkt text { font-family: ui-monospace, monospace; font-size: 10px; fill: var(--brand-800); font-weight: 700; }
+    .pkt.down circle { fill: #ffe9a8; }
+    .lock { fill: #fff; font-size: 11px; font-family: var(--font); font-weight: 700; opacity: 0; transition: opacity .25s; }
+    .lock.show { opacity: 1; }
+    aside { display: grid; gap: 14px; }
+    .steps { display: flex; gap: 4px; flex-wrap: wrap; }
+    .steps button { font: 700 13px var(--font); padding: 7px 10px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .3); background: transparent; color: rgba(255, 255, 255, .8); cursor: pointer; }
+    .steps button[aria-current="step"] { background: #fff; color: var(--brand-800); border-color: #fff; }
+    h1 { margin: 0; font-size: 26px; line-height: 1.25; letter-spacing: -0.02em; }
+    .body { font-size: 15.5px; line-height: 1.6; color: rgba(255, 255, 255, .85); margin: 0; }
+    .ledger { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid rgba(255, 255, 255, .25); border-radius: 8px; overflow: hidden; font-size: 13.5px; }
+    .ledger div { padding: 10px 12px; display: grid; gap: 4px; }
+    .ledger div + div { border-left: 1px solid rgba(255, 255, 255, .25); }
+    .ledger .h { font-size: 11.5px; font-weight: 700; letter-spacing: .04em; color: rgba(255, 255, 255, .65); }
+    .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .ctl button { font: 700 14px var(--font); height: 40px; padding: 0 16px; border-radius: 8px; cursor: pointer; border: 1px solid rgba(255, 255, 255, .3); background: transparent; color: #fff; }
+    .ctl button.primary { background: #fff; color: var(--brand-800); border-color: #fff; }
+    .round { margin-left: auto; font-family: ui-monospace, monospace; font-size: 13px; opacity: .7; }
+    footer { padding: 12px 28px 18px; font-size: 12.5px; color: rgba(255, 255, 255, .6); }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header><b>{{ store_name }} · 연합학습 라운드</b><span>개념 그림 · 이 가게 숫자만 있습니다 (다른 가게 데이터는 이 PC에 없음)</span></header>
+  <main>
+    <svg viewBox="0 0 560 380" role="img" aria-label="가게 6곳과 모으는 서버 사이의 연합학습 한 라운드" id="sim-svg">
+      <g id="links"></g>
+      <g class="hub" id="hub"><rect x="190" y="18" width="180" height="62" rx="10"></rect><text x="280" y="44" text-anchor="middle">모으는 서버</text><text class="sub" x="280" y="64" text-anchor="middle" id="hub-sub">공통 모델 v1</text></g>
+      <g id="stores"></g><g id="packets"></g>
+    </svg>
+    <aside>
+      <div class="steps" id="steps"></div>
+      <h1 id="stage-title"></h1>
+      <p class="body" id="stage-body"></p>
+      <div class="ledger"><div><span class="h">가게 PC에 남는 것</span><span id="stay"></span></div><div><span class="h">밖으로 나가는 것</span><span id="go"></span></div></div>
+      <div class="ctl"><button type="button" id="prev">이전</button><button type="button" class="primary" id="next">다음 단계</button><button type="button" id="play">자동 재생</button><span class="round" id="round">라운드 1</span></div>
+    </aside>
+  </main>
+  <footer>우리 가게: 마감 뒤 결제 {{ pending }}건이 다음 학습 날에 들어가요{% if closings %} · 최근 마감 {{ closings[0].day }}{% endif %}{% for r in releases if r.version %} · {{ r.label }} {{ r.version }}{% endfor %}</footer>
+<script>
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  var STORES = [[{{ store_name | tojson }}, '우리 가게'], ['식당 B', ''], ['식당 C', ''], ['식당 D', ''], ['식당 E', ''], ['식당 F', '']];
+  var HUB = {x: 280, y: 80};
+  var pos = STORES.map(function (_, i) { var col = i % 3, row = Math.floor(i / 3); return {x: 40 + col * 170, y: 190 + row * 100}; });
+  function el(tag, attrs, parent, text) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); if (text != null) n.textContent = text; parent.appendChild(n); return n; }
+  var links = document.getElementById('links'), storesG = document.getElementById('stores'), pk = document.getElementById('packets');
+  var storeEls = [], ups = [], downs = [], locks = [];
+  pos.forEach(function (p, i) {
+    var cx = p.x + 70, top = p.y;
+    el('path', {'class': 'link', d: 'M' + cx + ' ' + top + ' C ' + cx + ' ' + (top - 50) + ', ' + HUB.x + ' ' + (HUB.y + 60) + ', ' + HUB.x + ' ' + HUB.y}, links);
+    var g = el('g', {'class': 'store' + (i === 0 ? ' me' : '')}, storesG);
+    el('rect', {x: p.x, y: p.y, width: 140, height: 62, rx: 9}, g);
+    el('text', {x: p.x + 14, y: p.y + 26}, g, STORES[i][0]);
+    el('text', {'class': 'db', x: p.x + 14, y: p.y + 46}, g, (STORES[i][1] || '자기 기록') + ' · PC 안');
+    storeEls.push(g);
+    locks.push(el('text', {'class': 'lock', x: p.x + 126, y: p.y + 26, 'text-anchor': 'end'}, g, '학습 중'));
+    var row = Math.floor(i / 3), mx = (cx + HUB.x) / 2 + (row ? 26 : -26);
+    var u = el('g', {'class': 'pkt up', transform: 'translate(' + mx + ',128)'}, pk); el('circle', {r: 13, cx: 0, cy: 0}, u); el('text', {x: 0, y: 3.5, 'text-anchor': 'middle'}, u, 'Δ+m');
+    var d = el('g', {'class': 'pkt down', transform: 'translate(' + mx + ',158)'}, pk); el('circle', {r: 13, cx: 0, cy: 0}, d); el('text', {x: 0, y: 3.5, 'text-anchor': 'middle'}, d, 'v+1');
+    ups.push(u); downs.push(d);
+  });
+  var hub = document.getElementById('hub'), hubSub = document.getElementById('hub-sub'), round = 1;
+  var STAGES = [
+    {name: '모델 받기', title: '모든 가게가 같은 공통 모델로 시작합니다', body: '가게 PC마다 지난 라운드에서 만든 공통 모델이 있습니다. POS와 키오스크 추천은 이 모델로 바로 돌아가니, 라운드가 도는 동안에도 장사는 그대로입니다.', stay: '결제·회원 기록, 공통 모델 사본', go: '없음'},
+    {name: '가게에서 학습', title: '마감한 날의 결제로 각자 조금씩 학습합니다', body: '그날 결제된 주문의 메뉴와 시각으로 모델을 몇 걸음 고칩니다. 기록은 PC 밖으로 안 나가고, CPU로 한 라운드에 10초쯤 걸립니다.', stay: '결제 기록 전부, 학습에 쓴 주문, 가게 맞춤 층', go: '아직 없음'},
+    {name: '마스크 씌워 보내기', title: '바뀐 정도(Δ)만, 마스크를 씌워 보냅니다', body: '보내는 건 모델이 얼마나 바뀌었는지 적은 숫자 묶음 약 1MB입니다. 가게끼리 짝지어 정한 난수를 더해서 보내니 서버도 한 가게 값은 못 읽습니다.', stay: '결제 기록, 마스크를 만든 비밀키(보낸 뒤 버림)', go: '마스크 씌운 가중치 변화량 약 1MB'},
+    {name: '모아서 평균', title: '서버는 전부 더해 평균만 냅니다', body: '모든 가게 값을 더하면 마스크가 서로 지워지고 평균만 남습니다. 한 곳이라도 빠지면 이 라운드는 버리고 이전 모델을 그대로 둡니다. 서버에 개별 값은 남지 않습니다.', stay: '각 가게 기록 그대로', go: '평균 변화량 1개 (서버가 계산)'},
+    {name: '새 모델 배포', title: '더 나아진 공통 모델이 모든 가게로 돌아갑니다', body: '새 모델을 받아 다음 날 추천에 씁니다. 손님이 적은 새 가게도 다른 가게가 배운 걸 바로 얻습니다.', stay: '새 공통 모델 사본, 결제 기록', go: '없음 (받기만 함)'}
+  ];
+  var stage = 0, timer = null, stepsEl = document.getElementById('steps');
+  STAGES.forEach(function (s, i) { var b = document.createElement('button'); b.type = 'button'; b.textContent = (i + 1) + ' ' + s.name; b.onclick = function () { stop(); show(i); }; stepsEl.appendChild(b); });
+  function show(i) {
+    stage = i; var s = STAGES[i];
+    stepsEl.querySelectorAll('button').forEach(function (b, k) { if (k === i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+    document.getElementById('stage-title').textContent = s.title; document.getElementById('stage-body').textContent = s.body;
+    document.getElementById('stay').textContent = s.stay; document.getElementById('go').textContent = s.go;
+    storeEls.forEach(function (g) { g.classList.toggle('on', i === 1); }); locks.forEach(function (l) { l.classList.toggle('show', i === 1); });
+    ups.forEach(function (u) { u.classList.toggle('show', i === 2); }); downs.forEach(function (d) { d.classList.toggle('show', i === 4); });
+    hub.classList.toggle('on', i === 3);
+    hubSub.textContent = i === 3 ? '마스크 상쇄 → 평균' : (i === 4 ? '공통 모델 v' + (round + 1) : '공통 모델 v' + round);
+    document.getElementById('round').textContent = '라운드 ' + round;
+    document.getElementById('next').textContent = i === STAGES.length - 1 ? '다음 라운드' : '다음 단계';
+  }
+  function next() { if (stage === STAGES.length - 1) { round += 1; show(0); } else show(stage + 1); }
+  function stop() { if (timer) { clearInterval(timer); timer = null; document.getElementById('play').textContent = '자동 재생'; } }
+  document.getElementById('next').onclick = function () { stop(); next(); };
+  document.getElementById('prev').onclick = function () { stop(); show(Math.max(0, stage - 1)); };
+  document.getElementById('play').onclick = function () { if (timer) { stop(); return; } this.textContent = '멈춤'; timer = setInterval(next, 2600); };
+  show(0);
+})();
+</script>
+</body>
+</html>

@@ -51,6 +51,13 @@ def seller_cookie(seller_id: str) -> str:
     return _cookie_name("seller", seller_id)
 
 
+def kiosk_cookie(seller_id: str) -> str:
+    """The cookie that marks a browser as this store's kiosk. A staff member opens the kiosk
+    page once on that device; afterwards it works without anyone logged in, and it can only
+    do what a customer at a kiosk can (its own order, its own payment)."""
+    return _cookie_name("kiosk", seller_id)
+
+
 def _b64encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
@@ -60,9 +67,9 @@ def _b64decode(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + padding)
 
 
-def sign(payload: dict[str, Any]) -> str:
+def sign(payload: dict[str, Any], max_age_seconds: Optional[float] = None) -> str:
     # nonce: two logins of the same account get different cookies, hence different CSRF tokens.
-    body = {**payload, "exp": time.time() + _MAX_AGE_SECONDS, "nonce": secrets.token_hex(8)}
+    body = {**payload, "exp": time.time() + (max_age_seconds or _MAX_AGE_SECONDS), "nonce": secrets.token_hex(8)}
     body_b64 = _b64encode(json.dumps(body, separators=(",", ":")).encode("utf-8"))
     signature = hmac.new(_SECRET, body_b64.encode("ascii"), hashlib.sha256).digest()
     return "%s.%s" % (body_b64, _b64encode(signature))
