@@ -195,6 +195,11 @@ class Coordinator:
         return tuple(sorted(s for s, t in self._seen.items() if (now - t).total_seconds() <= within_seconds))
 
     @_locked
+    def present_since(self, since: datetime) -> tuple[str, ...]:
+        """Sellers that asked for a round at or after `since`, sorted (D0034 window cohort)."""
+        return tuple(sorted(s for s, t in self._seen.items() if t >= since))
+
+    @_locked
     def running(self) -> bool:
         self._sync()
         return _running(self._round)

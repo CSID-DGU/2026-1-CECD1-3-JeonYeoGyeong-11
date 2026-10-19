@@ -95,6 +95,9 @@ class FLClient:
         self.pending: str | None = None  # close_snapshot: the pinned local_data_ref still to send
         self._sent: str | None = None  # close_snapshot: the round the pending snapshot went to
         self._ready: tuple[str, bool] | None = None  # OQ20: (local_data_ref, has training examples)
+        # D0034: with a state_dir a protected round's key survives an app restart
+        self._keys = (rounds.RoundKeyFile(Path(config.state_dir) / "protected_key.json")
+                      if config.mode == "protected" and config.state_dir is not None else None)
 
     async def start(self) -> None:
         if not self.config.enabled:
@@ -159,9 +162,17 @@ class FLClient:
             self.last_outcome = "absent:no_training_example"
             return  # OQ20: not present, like a closed store
         config = transport.current_round()
-        if config is None or config["round_id"] in self.joined:
+        keys = self._keys
+        if keys is not None and keys.round_id() not in (None, config and config["round_id"]):
+            keys.clear()  # that round is over (summed or discarded): nothing of it is kept
+        if config is None:
             return
         round_id = config["round_id"]
+        resume = keys is not None and keys.pending(round_id)  # its key or masked bytes went out before a restart
+        if keys is not None and keys.submitted(round_id):
+            self.joined.add(round_id)  # sent before a restart: never a second submission
+        if round_id in self.joined and not resume:
+            return
         self.joined.add(round_id)  # one submission per round, never a second
         submitting = []
         try:
@@ -171,7 +182,7 @@ class FLClient:
                                                    check_input=self._check_input,
                                                    before_key=lambda: submitting.append(True),
                                                    poll_seconds=self.config.poll_seconds,
-                                                   local_data_ref=self.pending)
+                                                   local_data_ref=self.pending, key_file=keys)
             else:
                 ack = rounds.participate(self.runtime, self.jobs, transport, variant, config=config,
                                          check_input=self._check_input, local_data_ref=self.pending,
@@ -181,8 +192,8 @@ class FLClient:
             _log.warning("FL client declined round: input differs from its attestation")  # no IDs, no digest
             return
         except TRANSIENT:
-            if not submitting:  # nothing reached the coordinator: try this round again on the next poll
-                self.joined.discard(round_id)
+            if not submitting or (keys is not None and keys.pending(round_id)):
+                self.joined.discard(round_id)  # nothing went out, or the same key can go out again (D0034)
             raise
         self.last_outcome = "round:%s" % (ack["disposition"] if ack else "none")
         if self.config.close_snapshot and ack is not None:
@@ -228,6 +239,8 @@ class FLClient:
                 if exc.code not in ("NOT_FOUND", "ROUND_DISCARDED"):
                     raise
                 ack = {"disposition": "round_discarded"}  # e.g. a coordinator restart forgot the round
+        if ack["disposition"] in ("aggregated_on_time", "round_discarded") and self._keys is not None:
+            self._keys.clear()  # D0034: the round is over, its key file goes with it
         if ack["disposition"] == "aggregated_on_time":
             self._closing_path().unlink(missing_ok=True)
             self.pending, self._sent = None, None

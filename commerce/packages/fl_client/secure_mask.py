@@ -36,7 +36,7 @@ METRIC_CLIP = 64
 METRIC_FRAC_BITS = 10
 METRIC_SLOTS = 4  # loss sum, loss count, grad norm sum, grad norm count
 MIN_COHORT = 3  # D0029: with fewer, the release or the partner's own delta gives a seller's update
-METRIC_MIN = 5  # a metric mean needs this many sellers behind it (interfaces.md §7)
+METRIC_MIN = 3  # D0032: a metric mean needs this many sellers behind it, as a round does (D0029)
 RETRY_MIN = 5  # D0029: a round retried after a failed send needs this many senders
 _RING = 2 ** 32
 _HALF = 2 ** 31
@@ -127,7 +127,8 @@ def decode_sum(total: np.ndarray, sellers: int, count: int) -> tuple[np.ndarray,
     """(mean delta as float32, metric means over the sellers that had one) from the summed ring vector.
 
     A metric mean over fewer than METRIC_MIN sellers stays None: over one seller it is that
-    seller's own value, which the centre must not read (interfaces.md §7). The counts stay.
+    seller's own value and over two each learns the other's, which the centre must not read
+    (interfaces.md §7, D0032). The counts stay.
     """
     signed = total.astype(np.int64)
     signed[signed >= _HALF] -= _RING
@@ -158,14 +159,22 @@ def _pair_stream(private: X25519PrivateKey, peer_key: str, round_id: str, model_
 class MaskingSession:
     """One seller in one protected round. The private key exists only until the mask is made."""
 
-    def __init__(self, seller_id: str, round_id: str):
+    def __init__(self, seller_id: str, round_id: str, private_key: bytes | None = None):
+        """`private_key` resumes the same key after an app restart (D0034, rounds.RoundKeyFile)."""
         self.seller_id, self.round_id = seller_id, round_id
-        self._private: X25519PrivateKey | None = X25519PrivateKey.generate()
+        self._private: X25519PrivateKey | None = (X25519PrivateKey.from_private_bytes(private_key) if private_key
+                                                  else X25519PrivateKey.generate())
         self.public_key = self._private.public_key().public_bytes_raw().hex()
         self._sent: tuple[str, Payload, bytes] | None = None
 
     def __repr__(self) -> str:
         return "MaskingSession(%s, %s)" % (self.seller_id, self.round_id)
+
+    def private_key_bytes(self) -> bytes:
+        """The raw private key, for rounds.RoundKeyFile only; gone once the mask is made."""
+        if self._private is None:
+            raise ContractError("ILLEGAL_STATE_TRANSITION")
+        return self._private.private_bytes_raw()
 
     def key_message(self) -> Payload:
         return {"schema_version": "protected_key.v1", "round_id": self.round_id, "seller_id": self.seller_id,
