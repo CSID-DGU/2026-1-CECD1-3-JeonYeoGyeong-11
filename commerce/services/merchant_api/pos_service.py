@@ -312,11 +312,20 @@ def set_line_quantity(conn, seller_id: str, ticket_id: str, line_id: str, quanti
 
 def cancel_payments(conn, seller_id: str, ticket_id: str, at: Optional[str] = None) -> None:
     """Take back the partial payments of a check still open (the guest changed their mind, or
-    before voiding it). Points spent on it go back to the member; nothing reached B."""
-    t = _open(conn, seller_id, ticket_id)
-    if not _paid(conn, seller_id, ticket_id):
-        raise ContractError("ILLEGAL_STATE_TRANSITION", "/paid")
+    before voiding it). Points spent on it go back to the member; nothing reached B.
+
+    Decided under the write lock, like pay() (B review on !49, M1): the status, the paid sum and
+    the points are read after BEGIN IMMEDIATE, so a payment on another device either lands first
+    and is seen here, or waits. A check whose payments already cover the bill is settling (its
+    order may be on its way to B) and is not this function's: it becomes paid, then refund()."""
     with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        t = _ticket(conn, seller_id, ticket_id)
+        if t["status"] != "open":
+            raise ContractError("ILLEGAL_STATE_TRANSITION", "/status")
+        paid = _paid(conn, seller_id, ticket_id)
+        if not paid or paid >= _subtotal(conn, seller_id, ticket_id) - t["discount_minor"]:
+            raise ContractError("ILLEGAL_STATE_TRANSITION", "/paid")
         conn.execute("UPDATE pos_payments SET refunded_at = ? WHERE seller_id = ? AND ticket_id = ? AND refunded_at IS NULL",
                      (at or _now(), seller_id, ticket_id))
         if t["member_id"] and t["points_used"]:
@@ -520,8 +529,10 @@ def pay(conn, seller_id: str, ticket_id: str, *, method: str, amount: Optional[i
         conn.execute("BEGIN IMMEDIATE")  # two devices settling the same check (POS and kiosk) take turns here
         if row(conn, "SELECT status FROM pos_tickets WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))["status"] != "open":
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/status")
-        if _paid(conn, seller_id, ticket_id) + amount > v["total"]:
-            raise ContractError("INVALID_TYPE", "/amount")  # the other device got there first
+        total = _subtotal(conn, seller_id, ticket_id) - row(
+            conn, "SELECT discount_minor FROM pos_tickets WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))["discount_minor"]
+        if _paid(conn, seller_id, ticket_id) + amount > total:
+            raise ContractError("INVALID_TYPE", "/amount")  # the other device got there first, or the bill changed
         conn.execute("INSERT INTO pos_payments (seller_id, payment_id, ticket_id, method, amount, received, change_due, approval_no, paid_at) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (seller_id, payment_id, ticket_id, method, amount, received if method == "cash" else None, change,
@@ -531,7 +542,7 @@ def pay(conn, seller_id: str, ticket_id: str, *, method: str, amount: Optional[i
                          (amount, seller_id, v["member"]["member_id"]))
             conn.execute("UPDATE pos_tickets SET points_used = points_used + ? WHERE seller_id = ? AND ticket_id = ?",
                          (amount, seller_id, ticket_id))
-    if _paid(conn, seller_id, ticket_id) >= v["total"]:
+    if _paid(conn, seller_id, ticket_id) >= total:
         _settle(conn, seller_id, ticket_id, at or _now(), runtime, backdated=at is not None)
     out = view(conn, seller_id, ticket_id)
     out["change"] = change

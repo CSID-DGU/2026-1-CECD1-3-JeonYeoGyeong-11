@@ -638,6 +638,7 @@ class PartialPaymentTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.db_path = Path(tmp.name) / "orders.sqlite"
         self.conn = _db(Path(tmp.name))
         self.addCleanup(self.conn.close)
         self.t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
@@ -670,6 +671,54 @@ class PartialPaymentTest(unittest.TestCase):
         self.assertEqual(pos.view(self.conn, S, self.t)["status"], "void")
         with self.assertRaises(ContractError):
             pos.cancel_payments(self.conn, S, self.t)
+
+    def test_a_cancel_cannot_slip_between_the_last_payment_and_the_settling(self):
+        """B review M1: the last payment is committed, then the order is placed and the check settled.
+        A cancel from another device in that gap is refused; the check ends paid in full."""
+        import threading
+        other = orders_db.connect(self.db_path, schemas=(fulfillment.ensure_schema, pos_db.ensure_schema))
+        self.addCleanup(other.close)
+        in_gap, go_on, outcome = threading.Event(), threading.Event(), {}
+        real_settle = pos._settle
+
+        def slow_settle(*a, **k):
+            in_gap.set()
+            go_on.wait(5)
+            return real_settle(*a, **k)
+
+        def last_payment():
+            conn = orders_db.connect(self.db_path, schemas=(fulfillment.ensure_schema, pos_db.ensure_schema))
+            try:
+                outcome["view"] = pos.pay(conn, S, self.t, method="card")  # the remaining 6,000
+            finally:
+                conn.close()
+        with mock.patch.object(pos, "_settle", slow_settle):
+            worker = threading.Thread(target=last_payment)
+            worker.start()
+            self.assertTrue(in_gap.wait(5))
+            with self.assertRaises(ContractError) as caught:
+                pos.cancel_payments(other, S, self.t)  # the bill is covered: settling, not cancellable
+            self.assertEqual(caught.exception.field_path, "/paid")
+            go_on.set()
+            worker.join(5)
+        v = pos.view(self.conn, S, self.t)
+        self.assertEqual((v["status"], v["paid"], v["total"]), ("paid", 11000, 11000))
+        self.assertTrue(v["order_id"])
+
+    def test_a_payment_worked_out_before_a_cancel_stays_a_partial_payment(self):
+        """The cancel lands first; the other device's payment (its due read before) is then a part
+        payment of an open check, never a paid check without money."""
+        stale = pos.view(self.conn, S, self.t)  # due 6,000 as the other device saw it
+        pos.cancel_payments(self.conn, S, self.t)
+        v = pos.pay(self.conn, S, self.t, method="card", amount=stale["due"])
+        self.assertEqual((v["status"], v["paid"], v["due"]), ("open", 6000, 5000))
+
+    def test_a_payment_on_an_older_total_cannot_overpay(self):
+        stale = pos.view(self.conn, S, self.t)  # 11,000 total, 6,000 due
+        pos.set_line_quantity(self.conn, S, self.t, self._line("m-cola"), 0)  # now 9,000 total, 4,000 due
+        with self.assertRaises(ContractError):
+            pos.pay(self.conn, S, self.t, method="card", amount=stale["due"])
+        self.assertEqual(pos.view(self.conn, S, self.t)["paid"], 5000)
 
     def test_points_spent_come_back(self):
         m = pos.attach_member(self.conn, S, self.t, "01012345678")
