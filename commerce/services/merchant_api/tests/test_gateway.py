@@ -19,7 +19,8 @@ class _Upstream(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
         out = f"{self.server.server_port} {self.command} {self.path} {body.decode()} host={self.headers.get('Host')}".encode()
-        ok_login = self.path.endswith("/login") and ("username=owner-%d" % (self.server.server_port % 10)).encode() in body
+        # the whole port names the account: two stand-ins whose ports share a last digit stay apart
+        ok_login = self.path.endswith("/login") and ("username=owner-%d&" % self.server.server_port).encode() in body
         self.send_response(303 if ok_login else 200)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Set-Cookie", f"seller_{self.server.server_port}=x; Path=/")
@@ -87,7 +88,7 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(cookies, [f"seller_{self.ports[2]}=x; Path=/", "csrf=y; Path=/"])
 
     def _creds(self, n):
-        return ("username=owner-%d&password=pw" % (self.ports[n] % 10)).encode()
+        return ("username=owner-%d&password=pw" % self.ports[n]).encode()
 
     def test_one_login_finds_the_store_that_knows_the_account(self):
         r, page = self._req("GET", "/")
