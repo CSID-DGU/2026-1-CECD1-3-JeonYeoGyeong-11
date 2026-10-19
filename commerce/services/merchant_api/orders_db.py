@@ -29,7 +29,11 @@ def connect(db_path: Path, *, schemas: Iterable[Callable[[sqlite3.Connection], N
     db_path.parent.mkdir(parents=True, exist_ok=True)
     # Default isolation_level ("") keeps sqlite3's implicit transaction handling,
     # so `with conn:` in orders_service.py commits/rolls back atomically (§2 durable write).
-    conn = sqlite3.connect(str(db_path), timeout=_BUSY_TIMEOUT_SECONDS)
+    # check_same_thread=False: FastAPI may run a sync yield-dependency's setup, the route and the
+    # teardown on different worker threads, and the default check then raised ProgrammingError
+    # (intermittent 500 on the buyer home in the !86/!87 rehearsals). A request still uses its
+    # connection from one thread at a time, and no connection is shared between requests.
+    conn = sqlite3.connect(str(db_path), timeout=_BUSY_TIMEOUT_SECONDS, check_same_thread=False)
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
