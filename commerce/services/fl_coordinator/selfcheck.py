@@ -7,9 +7,7 @@ passing core is never read as a finished c1.
 import os
 import unittest
 
-REMAINING = (
-    "contract_error body of the 401 response (waits for OQ13; today 401 has an empty body)",
-)
+REMAINING = ()
 
 
 def run(verbose: bool = False) -> int:
@@ -19,7 +17,7 @@ def run(verbose: bool = False) -> int:
     result = unittest.TextTestRunner(verbosity=2 if verbose else 1).run(suite)
     if not result.wasSuccessful() or result.testsRun == 0:
         return 1
-    print("c1: round core checks passed (tests=%d); remaining items:" % result.testsRun)
+    print("c1: round core checks passed (tests=%d)%s" % (result.testsRun, "; remaining items:" if REMAINING else ""))
     for item in REMAINING:
         print("  - " + item)
-    return 3
+    return 3 if REMAINING else 0

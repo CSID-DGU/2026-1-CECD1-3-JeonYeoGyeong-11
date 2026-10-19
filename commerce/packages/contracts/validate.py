@@ -44,6 +44,7 @@ ERROR_CODE_ORDER: Tuple[str, ...] = (
     "DUPLICATE_IDEMPOTENCY_KEY",
     "ILLEGAL_STATE_TRANSITION",
     "STALE_STATUS_VERSION",
+    "UNAUTHENTICATED",  # D0031 (OQ13): authentication failure, HTTP 401
     "FORBIDDEN",
     "NOT_FOUND",
     # B-C 경계 전용(MODEL_BOUNDARY.md §7 검사 8행). CONTRACTS.md §8 표와 같은 순서다.

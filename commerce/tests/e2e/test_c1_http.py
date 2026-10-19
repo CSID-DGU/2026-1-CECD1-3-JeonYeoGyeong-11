@@ -72,9 +72,9 @@ class Authentication(_HttpCase):
         for headers in ({}, {"Authorization": "Bearer seller-a.forged"}, {"Authorization": "Basic x"}):
             for method, path in routes:
                 response = getattr(self.client, method)(path, headers=headers)
-                self.assertEqual(response.status_code, 401, (method, path))
+                self.assert_error(response, 401, "UNAUTHENTICATED")  # OQ13 (가), D0031
                 self.assertEqual(response.headers["www-authenticate"], "Bearer")
-                self.assertEqual(response.content, b"")  # body waits for OQ13
+                self.assertNotIn("forged", response.text)  # the token is never echoed
 
     def test_health_reports_readiness_without_secrets(self):
         body = self.client.get("/healthz").json()

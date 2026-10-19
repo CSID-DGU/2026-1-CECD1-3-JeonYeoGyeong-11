@@ -209,6 +209,17 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
 
 근거: 확인 파일은 "생성기가 만든 입력과 같다"는 증명이라 실데이터에는 증명할 대상이 없다. 실데이터를 지키는 것은 D0026 마스킹과 D0029 최소 3곳이고, 평문 경로에는 여전히 실데이터가 가지 않는다. 켜는 인자를 명시적인 `real_data` 하나로 두어 실수로 켜지지 않게 하고 게이트로 위치와 모드를 고정한다. 학습할 예제가 없는 매장 하나가 전원 완료 규칙(D0017) 때문에 라운드를 계속 폐기시키던 문제(OQ20)는, 그 매장이 스스로 출석하지 않게 하면 계약을 바꾸지 않고 해결된다. 중앙이 새로 아는 것은 접근 로그의 "켜져 있는데 불참"뿐이고 매장 데이터는 아니다. 동의: 세 사람(D 변경)
 
+## D0031 · 인증 실패는 401과 `contract_error.v1` `UNAUTHENTICATED` (OQ13)
+
+2026-10-18 결정(C 제안, 사람 결정). OQ13을 닫는다. 계약 변경이다.
+
+- **코드.** `contract_error.v1`의 code enum에 `UNAUTHENTICATED`를 더한다. 순서는 `STALE_STATUS_VERSION` 다음, `FORBIDDEN` 앞이다(누구인지가 무엇을 할 수 있는지보다 먼저다). 다른 코드와 schema 필드는 그대로다.
+- **HTTP.** 인증 정보가 없거나 틀리면 401에 `WWW-Authenticate` 헤더(Bearer면 `Bearer`)와 `UNAUTHENTICATED` 본문을 보낸다. 권한이 없는 것은 지금처럼 403 `FORBIDDEN`이다. 본문은 다른 오류처럼 고정된 비민감 설명만 담고 토큰·판매자 ID를 넣지 않는다.
+- **적용.** coordinator가 이 MR에서 바꾼다. A의 판매자 앱 JSON 라우트(`/sellers/...`)에 호출자 인증을 넣을 때 같은 코드를 쓴다(OQ15는 그대로 열려 있다).
+- **호환.** strict v1이라 이 코드를 모르는 소비자는 그 본문을 `INVALID_ENUM_VALUE`로 거부할 수 있다. 저장소 안의 소비자는 FL client뿐이고, 4xx 본문의 code를 문자열로 읽기만 한다.
+
+근거: [인터페이스](interfaces.md) §8은 "JSON 파싱 전 실패도 같은 안전한 오류 형식을 사용한다"고 하는데 401만 본문이 비어 있었다. 401을 빈 본문으로 확정하면 형식에 예외가 생기고, `FORBIDDEN`을 재사용하면 401과 403이 같은 코드가 된다. 동의: 세 사람(D 변경, 계약 변경)
+
 ## 초기 공통 코드에서 고정한 경계
 
 PR #3은 공통 import·Protocol·dataclass·예외를 정하고, A lifespan이 판매자 runtime 하나를 만들고 C client에 같은 runtime/jobs를 주입하도록 했다. runtime은 동기 API, start/stop은 async이며 학습 작업은 판매자별 단일 background 실행기로 보낸다. worker는 판매자당 1개다.
