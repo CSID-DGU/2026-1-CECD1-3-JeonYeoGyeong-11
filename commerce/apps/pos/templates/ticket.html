@@ -216,7 +216,8 @@
     $('send').disabled = !t.unsent;
     $('send').hidden = PREPAY && !t.paid;
     $('open-pay').disabled = t.total <= 0;
-    $('open-pay').textContent = t.total > 0 ? won(t.paid ? t.due : t.total) + (PREPAY && !t.paid && t.unsent ? ' 결제·주문' : ' 결제') : '결제';
+    $('open-pay').textContent = t.total > 0 && t.paid >= t.total ? '결제 마무리'  // paid in full, settling failed before (B review S1)
+      : t.total > 0 ? won(t.paid ? t.due : t.total) + (PREPAY && !t.paid && t.unsent ? ' 결제·주문' : ' 결제') : '결제';
     renderRecs();
     if (dev && !paying) dev.customer.order(t);
   }

@@ -512,6 +512,13 @@ def pay(conn, seller_id: str, ticket_id: str, *, method: str, amount: Optional[i
         v = view(conn, seller_id, ticket_id)
     if v["total"] <= 0:
         raise ContractError("MISSING_REQUIRED_FIELD", "/lines")
+    if v["paid"] >= v["total"]:
+        # Paid in full but still open: the settling after the last payment failed (B review S1).
+        # Nothing more is charged; the settling runs again and continues the same order (pos-<ticket>).
+        _settle(conn, seller_id, ticket_id, at or _now(), runtime, backdated=at is not None)
+        out = view(conn, seller_id, ticket_id)
+        out["change"] = None
+        return out
     amount = v["due"] if amount is None else int(amount)
     if not 0 < amount <= v["due"]:
         raise ContractError("INVALID_TYPE", "/amount")
@@ -577,10 +584,13 @@ def _settle(conn, seller_id: str, ticket_id: str, paid_at: str, runtime, backdat
     key = "pos-" + ticket_id
     order = orders_service.place_order(conn, seller_id=seller_id, customer_id_local=customer, idempotency_key=key,
                                        items=list(merged.values()), currency="KRW", order_id=_id(seller_id, key))
+    # each step from where an earlier, failed settling stopped (requested -> accepted -> completed)
     if order["status"] == "requested":
-        orders_service.transition_order(conn, seller_id=seller_id, order_id=order["order_id"], action="accept", expected_status_version=1)
+        order = orders_service.transition_order(conn, seller_id=seller_id, order_id=order["order_id"], action="accept",
+                                                expected_status_version=order["status_version"])
+    if order["status"] == "accepted":
         orders_service.transition_order(conn, seller_id=seller_id, order_id=order["order_id"], action="complete",
-                                        expected_status_version=2, runtime=runtime)
+                                        expected_status_version=order["status_version"], runtime=runtime)
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         if row(conn, "SELECT status FROM pos_tickets WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))["status"] != "open":

@@ -720,6 +720,29 @@ class PartialPaymentTest(unittest.TestCase):
             pos.pay(self.conn, S, self.t, method="card", amount=stale["due"])
         self.assertEqual(pos.view(self.conn, S, self.t)["paid"], 5000)
 
+    def test_a_failed_settling_is_finished_by_the_next_pay(self):
+        """B review S1: the last payment is saved, then the settling fails (the order step here).
+        The check is open with nothing due; pay() then settles it on the same order, charging nothing."""
+        real = orders_service.transition_order
+        calls = []
+
+        def fail_on_complete(*a, **k):
+            calls.append(k["action"])
+            if k["action"] == "complete" and calls.count("complete") == 1:
+                raise RuntimeError("store PC lost power")
+            return real(*a, **k)
+        with mock.patch.object(orders_service, "transition_order", fail_on_complete):
+            with self.assertRaises(RuntimeError):
+                pos.pay(self.conn, S, self.t, method="card")  # the remaining 6,000
+            v = pos.view(self.conn, S, self.t)
+            self.assertEqual((v["status"], v["paid"], v["due"]), ("open", 11000, 0))
+            v = pos.pay(self.conn, S, self.t, method="card")  # "결제 마무리"
+        self.assertEqual((v["status"], v["paid"], v["total"]), ("paid", 11000, 11000))
+        self.assertEqual(len(v["payments"]), 2)  # nothing more was charged
+        order = orders_db.fetch_order(self.conn, S, v["order_id"])
+        self.assertEqual(order["status"], "completed")
+        self.assertEqual(calls, ["accept", "complete", "complete"])  # the same order went on from accepted
+
     def test_points_spent_come_back(self):
         m = pos.attach_member(self.conn, S, self.t, "01012345678")
         with self.conn:
