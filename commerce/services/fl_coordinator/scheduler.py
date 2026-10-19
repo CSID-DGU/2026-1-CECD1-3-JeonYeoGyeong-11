@@ -10,11 +10,15 @@ then on (D0017). A base that already
 gave a protected sum is never opened again (D0026), and a new round waits `gap_seconds`
 after the last one stopped.
 
-A failed send (D0029): when the deadline discards a round with some members missing, the
-members that did send are tried once more right away on the same base, in a new round
-with new keys, if there are RETRY_MIN (five) of them. Fewer than five: no retry. One
-retry per base. The discarded round dropped its masked vectors and refuses late ones, so
-the two cohorts never give two sums.
+A failed send (D0035): when a round is discarded with some members missing (a masked vector
+still missing after three resend requests, or the deadline), the members that did send go
+again right away on the same base, in a new round with new keys, if there are MIN_COHORT
+(three) of them, once per base; they train again with the new round_id's seed. Fewer, or a
+base that already had its reopen: no round runs right away and every store keeps its data
+for a later one. The cap matters: masking the same or a fresh update under ever smaller
+cohorts would let a late or "missing" vector give one store's update by difference (D0035,
+!96 review). A discarded round dropped its masked vectors and refuses late ones, so two
+cohorts never give two sums.
 
 `step()` is one decision and returns a short outcome with counts only, never a seller ID,
 so it can go to a log. The loop that calls it lives in main.py; tests call it with an
@@ -26,7 +30,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from commerce.packages.fl_client.secure_mask import MIN_COHORT, RETRY_MIN
+from commerce.packages.fl_client.secure_mask import MIN_COHORT
 from commerce.services.fl_coordinator.service import Coordinator, RoundSettings
 
 
@@ -50,7 +54,7 @@ class AutoCohort:
         self.coordinator, self.round_settings, self.settings = coordinator, round_settings, settings
         self._window: datetime | None = None  # when the join window opened
         self._handled: set[str] = set()  # failed round_ids already looked at
-        self._retried: set[str] = set()  # base weights that already had their retry
+        self._retried: set[str] = set()  # base weights that already had their reopen (D0035)
 
     def step(self) -> str:
         coordinator, settings = self.coordinator, self.settings
@@ -89,7 +93,7 @@ class AutoCohort:
         round_id, sent = failure
         self._handled.add(round_id)
         base = self.coordinator.base_digest(self.coordinator.registry.latest()["model_version"])  # as D0026 compares
-        if len(sent) < RETRY_MIN or base in self._retried:
+        if len(sent) < MIN_COHORT or base in self._retried:
             return "dropped:%d" % len(sent)
         self._retried.add(base)
         self._window = None

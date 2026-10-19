@@ -6,6 +6,12 @@ A store whose connection drops after the round opened makes the round fail at it
 the five that sent go again and their sum is the new base. The step is called by the test
 so the order is fixed; the app's own loop is checked to start and stop with the app.
 
+Resending (D0035): a store whose upload failed on the network sends the same masked bytes
+again on its next poll, without training again, even without a state_dir; when a missing
+masked vector makes the stores that sent go again with new keys, they train again with the
+new round's seed and nothing of the first update is reused. The resend interval T comes
+from FL_AUTO_RESEND_SECONDS.
+
 Closing and opening (close_snapshot): a store pins its snapshot at closing and only then
 asks for a round; it trains on what it pinned, drops it after a sum and keeps it after a
 discarded round. A store with nothing pinned is not present.
@@ -214,6 +220,84 @@ class NothingToTrainOn(_AutoHttpCase):
         clients = [self.client(s) for s in STORES[:3]]
         self.tick(clients)
         self.assertEqual(self.coordinator.present(60), tuple(sorted(STORES[:3])))
+
+
+class Resending(_AutoHttpCase):
+    """D0035 on the seller side: resend the stored bytes; a reopened round trains again."""
+
+    def test_a_failed_upload_is_sent_again_with_the_same_bytes_and_no_second_training(self):
+        import httpx
+        clients = [self.client(s) for s in STORES[:3]]  # no state_dir: the key stays in memory
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:3")
+        transport = clients[0]._transport
+        real, sent = transport.submit, []
+
+        def flaky(round_id, submission, payload):
+            sent.append(payload)
+            if len(sent) == 1:
+                raise httpx.ConnectError("connection reset")  # the network, before the coordinator saw it
+            return real(round_id, submission, payload)
+
+        transport.submit = flaky
+        self.tick(clients)
+        self.assertEqual(clients[0].last_outcome, "error:ConnectError")
+        self.assertEqual(self.states(), ["open"])  # nothing summed while one is missing
+        self.tick(clients[:1])  # its next poll
+        self.assertEqual(self.states(), ["aggregated"])
+        self.assertEqual(sent[0], sent[1])  # the same key, the same update: the same masked bytes
+        self.assertEqual(clients[0].runtime.calls.count("train_round"), 1)
+
+    def test_a_reopened_round_trains_again_with_its_own_round(self):
+        # !96 review: masking the first update again in the reopened round would let a late or
+        # "missing" vector give one store's update exactly, so each store trains again.
+        import time
+        clients = [self.client(s) for s in STORES[:4]]
+        trained = {client.runtime.seller_id: [] for client in clients}
+        for client in clients:
+            real = client.runtime.train_round
+
+            def recording(local_data_ref, round_config, *, model_variant, _real=real, _seen=trained[client.runtime.seller_id]):
+                _seen.append(round_config["round_id"])
+                return _real(local_data_ref, round_config, model_variant=model_variant)
+
+            client.runtime.train_round = recording
+        self.tick(clients)
+        self.assertEqual(self.auto.step(), "opened:4")
+
+        def gone(*args, **kwargs):
+            raise RuntimeError("store app stopped")  # its key went out, its masked vector never does
+
+        clients[3]._transport.submit = gone
+        self.tick(clients)
+        time.sleep(3.2)  # the round deadline (3 s here) discards it
+        self.assertEqual(self.auto.step(), "retried:3")
+        self.tick(clients[:3])
+        self.assertEqual(self.states(), ["aggregated", "discarded"])
+        for store in STORES[:3]:
+            self.assertEqual(len(trained[store]), 2)
+            self.assertNotEqual(trained[store][0], trained[store][1])  # the second round's own seed
+
+    def test_the_resend_interval_comes_from_the_environment(self):
+        from unittest import mock
+        from commerce.services.fl_coordinator.main import settings_from_env
+        env = {"REGISTRY_DIR": str(self.root / "registry"), "AUTH_FILE": str(self.root / "auth.json"),
+               "ROUND_STATE_DIR": str(self.root / "rounds"), "FL_AUTO_COHORT": "true",
+               "FL_AUTO_RESEND_SECONDS": "3600"}
+        with mock.patch.dict("os.environ", env):
+            auto = create_app(settings_from_env()).state.auto
+        self.assertEqual(auto.round_settings.resend_seconds, 3600)
+        self.assertEqual(auto.round_settings.deadline_seconds, 8 * 3600)  # unset: two stages of 4T
+        with mock.patch.dict("os.environ", dict(env, FL_AUTO_DEADLINE_SECONDS="172800")):
+            auto = create_app(settings_from_env()).state.auto
+        self.assertEqual(auto.round_settings.deadline_seconds, 172800)  # given: it stays the outer bound
+        with mock.patch.dict("os.environ", {k: v for k, v in env.items() if k != "FL_AUTO_RESEND_SECONDS"}):
+            auto = create_app(settings_from_env()).state.auto
+        self.assertIsNone(auto.round_settings.resend_seconds)  # unset: the deadline alone, as before
+        for bad in ("0", "-1", "inf", "nan", "1.5", "x"):
+            with mock.patch.dict("os.environ", dict(env, FL_AUTO_RESEND_SECONDS=bad)), \
+                    self.assertRaises(ValueError):
+                settings_from_env()
 
 
 class KeyAcrossRestart(_AutoHttpCase):

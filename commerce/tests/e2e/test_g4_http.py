@@ -168,17 +168,23 @@ class ProtectedRoundOverHttp(_ProtectedCase):
             list(pool.map(lambda c: c.tick(), clients))
         self.assertEqual(self.coordinator.ledger.get(config["round_id"])["state"], "aggregated")
 
-    def test_a_failure_after_the_key_is_sent_never_joins_the_round_again(self):
+    def test_a_failure_after_the_key_is_sent_joins_again_with_the_same_key(self):
+        # D0035: the key is kept until the masked vector is sent, so the next poll sends the same
+        # key again (the coordinator takes a repeated key) instead of leaving the round.
+        from commerce.packages.fl_client.secure_mask import MaskingSession
         client = self.client(COHORT[0])
-        original = client._transport.send_key
+        original, sent = client._transport.send_key, []
         def sent_then_lost(round_id, message):
+            sent.append(message["public_key"])
             original(round_id, message)
             raise OSError("connection reset")  # the key arrived, the answer did not
         client._transport.send_key = sent_then_lost
         config = self.open()
         with self.assertRaises(OSError):
             client.tick()
-        self.assertIn(config["round_id"], client.joined)
+        self.assertNotIn(config["round_id"], client.joined)  # the next poll joins again
+        kept = client._keys.load(config["round_id"])
+        self.assertEqual(MaskingSession(COHORT[0], config["round_id"], kept).public_key, sent[0])
 
 
 class SellerAppWithoutCryptography(unittest.TestCase):
