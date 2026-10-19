@@ -145,10 +145,26 @@ class AutoCohortOverHttp(_AutoHttpCase):
             settings = settings_from_env()
         auto = create_app(settings).state.auto
         self.assertEqual((auto.settings.join_seconds, auto.settings.gap_seconds), (14400.0, 3600.0))
+        self.assertEqual(auto.round_settings.deadline_seconds, 600)  # unset: the round default stays
         for name in ("FL_AUTO_STEP_SECONDS", "FL_AUTO_JOIN_SECONDS", "FL_AUTO_GAP_SECONDS"):
             for bad in ("-1", "inf", "nan"):  # an infinite gap would never open a second round (B, !88)
                 with mock.patch.dict("os.environ", dict(env, **{name: bad})), self.assertRaises(ValueError):
                     settings_from_env()
+
+    def test_a_daily_round_deadline_comes_from_the_environment(self):
+        # Business hours: gather in the morning, give up on a vanished store an hour later (OQ11).
+        from unittest import mock
+        from commerce.services.fl_coordinator.main import settings_from_env
+        env = {"REGISTRY_DIR": str(self.root / "registry"), "AUTH_FILE": str(self.root / "auth.json"),
+               "ROUND_STATE_DIR": str(self.root / "rounds"), "FL_AUTO_COHORT": "true",
+               "FL_AUTO_JOIN_SECONDS": "10800", "FL_AUTO_DEADLINE_SECONDS": "3600"}
+        with mock.patch.dict("os.environ", env):
+            settings = settings_from_env()
+        auto = create_app(settings).state.auto
+        self.assertEqual(auto.round_settings.deadline_seconds, 3600)
+        for bad in ("0", "-1", "inf", "nan", "1.5", "x"):  # a round must end, after a whole number of seconds
+            with mock.patch.dict("os.environ", dict(env, FL_AUTO_DEADLINE_SECONDS=bad)),                     self.assertRaises(ValueError):
+                settings_from_env()
 
     def test_the_app_starts_and_stops_its_auto_loop(self):
         with TestClient(create_app(self.settings, auto_settings=AUTO)) as http:
