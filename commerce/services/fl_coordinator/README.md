@@ -26,7 +26,7 @@
   - 보호 모드에서는 한 실행에서 같은 base로 합을 낸 보호 라운드가 이미 있으면 새 보호 라운드를 열지 않는다(`ILLEGAL_STATE_TRANSITION`, `/model_version`). 같은 base에서 cohort가 한 곳만 다른 두 합이 나오면 그 차이로 한 판매자의 delta가 드러나기 때문이다. base는 이름이나 npz 파일 바이트가 아니라 가중치 내용(텐서 이름 순으로 이름·shape·float32 값)의 SHA-256으로 비교하므로, 같은 가중치를 다른 이름이나 다른 텐서 순서로 다시 들여와도 막힌다. 폐기된 라운드는 아무것도 공개하지 않았으므로 같은 base로 다시 열 수 있다. release를 공개한 직후 원장에 aggregated를 쓰기 전에 멈췄으면, 재시작 때 registry의 provenance(`round_id`)를 보고 그 라운드를 aggregated로 되돌린다.
   - 재시작하면 열려 있던 라운드를 `discarded`로 기록하고 그 round_id는 다시 쓰지 않는다.
   - `ROUND_STATE_DIR` 하나가 한 실행이다. 첫 라운드의 `seed`를 그 뒤 모든 라운드가 쓰며, 다른 seed로 열면 `ILLEGAL_STATE_TRANSITION`(`/seed`)이다. 재시작해도 같다. B는 판매자의 검증 고객을 이 seed로 고르므로([모델 경계](../../../docs/design/model.md) §6), seed가 바뀌면 검증 고객이 학습으로 넘어간다. seed를 바꾸려면 새 `ROUND_STATE_DIR`와 새 `REGISTRY_DIR`로 새 실행을 시작하고, 기준 release를 `import_release`로 다시 넣는다. 원장만 새로 하고 registry를 그대로 두면 옛 seed로 학습한 모델에서 새 seed 라운드가 시작돼, 새 검증 고객이 이미 학습에 쓰인 셈이 되고 B의 검증 손실이 낙관적으로 나온다.
-- `auth.py`: 판매자 토큰 `<seller_id>.<secret>`. `AUTH_FILE`(파일)에는 scrypt 해시만 둔다.
+- `auth.py`: 판매자 토큰 `<seller_id>.<secret>`. `AUTH_FILE`(파일)에는 scrypt 해시만 둔다. POSIX에서는 파일을 소유자만 읽게(0600) 쓰고, Windows에서는 이 권한이 적용되지 않으므로 운영자만 읽는 폴더(예: 운영자 사용자 프로필 아래)에 둔다. 중앙 등록 파일(D0033)도 같다.
   - 발급과 교체: `python -m commerce.services.fl_coordinator.auth issue --auth-file <AUTH_FILE> --seller <id>`. 토큰은 그때 한 번만 출력된다. 폐기는 `revoke`다.
   - variant마다 별도 파일을 쓴다.
   - 중앙 공개 목록의 판매자 등록 파일도 같은 형식이다(D0033). 중앙 전용 파일을 따로 두고, 운영자가 `issue --home-url <주소>`로 토큰과 홈 링크를 함께 등록하거나 `link --home-url <주소>`로 링크만 바꾼다. 링크는 http(s) 주소만 받고 계정 정보·조각(#)이 있으면 거부한다. 토큰을 교체해도 링크는 남는다. 중앙 앱은 `SellerAuth(파일)`의 `seller_for`로 업로드한 판매자를, `home_url`·`home_urls`로 링크를 읽는다.
