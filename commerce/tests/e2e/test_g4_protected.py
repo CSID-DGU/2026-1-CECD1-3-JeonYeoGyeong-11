@@ -94,7 +94,7 @@ class Aggregation(_Case):
             plain = np.mean([given[s][name].astype(np.float64) for s in SELLERS], axis=0)
             self.assertLessEqual(float(np.abs(published[name] - plain).max()), 0.5 / 2 ** FRAC_BITS + 1e-7)
         self.assertEqual((rnd.metrics["loss_count"], rnd.metrics["grad_norm_count"]), (4, 5))
-        self.assertIsNone(rnd.metrics["loss_mean"])  # four sellers: below the five a mean needs
+        self.assertAlmostEqual(rnd.metrics["loss_mean"], 3.5, places=2)  # four sellers: (2+3+4+5)/4 (D0032)
         self.assertAlmostEqual(rnd.metrics["grad_norm_mean"], 0.5, places=2)
 
     def test_values_beyond_the_clip_are_clipped(self):
@@ -170,10 +170,10 @@ class NothingIndividualIsVisible(_Case):
             payloads.append(np.frombuffer(sessions[SELLERS[0]].submit(peers, self.manifest, given, {})[1], "<u4"))
         self.assertEqual(int(np.sum(payloads[0] == payloads[1])), 0)
 
-    def test_a_metric_mean_needs_five_sellers_behind_it(self):
-        # One seller's loss alone would be its own value; up to four stay hidden, five give the mean.
+    def test_a_metric_mean_needs_three_sellers_behind_it(self):
+        # D0032: like the round itself (D0029), a mean needs three; one or two would give a seller's value.
         vector = flatten(self.manifest, deltas(self.manifest)[SELLERS[0]])
-        for with_loss in (1, 2, 4, 5):
+        for with_loss in (1, 2, 3, 5):
             total = np.zeros(vector.size + 4, dtype=np.uint32)
             for i in range(5):
                 loss = 2.0 + i if i < with_loss else None
@@ -181,10 +181,10 @@ class NothingIndividualIsVisible(_Case):
             _mean, metrics = decode_sum(total, 5, vector.size)
             self.assertEqual(metrics["loss_count"], with_loss)
             self.assertIsNone(metrics["grad_norm_mean"])
-            if with_loss < 5:
+            if with_loss < 3:
                 self.assertIsNone(metrics["loss_mean"], with_loss)
             else:
-                self.assertAlmostEqual(metrics["loss_mean"], 4.0, places=2)
+                self.assertAlmostEqual(metrics["loss_mean"], 2.0 + (with_loss - 1) / 2, places=2)
 
     def test_the_same_delta_masks_differently_in_another_round(self):
         given = deltas(self.manifest)[SELLERS[0]]
@@ -329,7 +329,7 @@ class Failures(_Case):
 
     def _small_round(self, n):
         # D0029: three sellers are enough. With one, its mask is empty and the release minus the
-        # base is its delta; with two, each learns the other's. A metric mean still needs five.
+        # base is its delta; with two, each learns the other's. Three also give a metric mean (D0032).
         given = deltas(self.manifest)
         rnd = self.open(SELLERS[:n], min_clients=1)
         sessions, peers = self.keys(rnd, SELLERS[:n])
@@ -342,7 +342,7 @@ class Failures(_Case):
             plain = base[name] + np.mean([given[s][name].astype(np.float64) for s in SELLERS[:n]], axis=0)
             self.assertLessEqual(float(np.abs(published[name] - plain).max()), 0.5 / 2 ** FRAC_BITS + 1e-6)
         self.assertEqual(rnd.metrics["loss_count"], n)
-        self.assertIsNone(rnd.metrics["loss_mean"])
+        self.assertAlmostEqual(rnd.metrics["loss_mean"], 1.0, places=2)
 
     def test_three_open_sellers_give_a_round(self):
         self._small_round(3)
