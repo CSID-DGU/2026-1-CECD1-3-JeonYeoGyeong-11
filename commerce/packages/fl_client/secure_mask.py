@@ -159,14 +159,22 @@ def _pair_stream(private: X25519PrivateKey, peer_key: str, round_id: str, model_
 class MaskingSession:
     """One seller in one protected round. The private key exists only until the mask is made."""
 
-    def __init__(self, seller_id: str, round_id: str):
+    def __init__(self, seller_id: str, round_id: str, private_key: bytes | None = None):
+        """`private_key` resumes the same key after an app restart (D0034, rounds.RoundKeyFile)."""
         self.seller_id, self.round_id = seller_id, round_id
-        self._private: X25519PrivateKey | None = X25519PrivateKey.generate()
+        self._private: X25519PrivateKey | None = (X25519PrivateKey.from_private_bytes(private_key) if private_key
+                                                  else X25519PrivateKey.generate())
         self.public_key = self._private.public_key().public_bytes_raw().hex()
         self._sent: tuple[str, Payload, bytes] | None = None
 
     def __repr__(self) -> str:
         return "MaskingSession(%s, %s)" % (self.seller_id, self.round_id)
+
+    def private_key_bytes(self) -> bytes:
+        """The raw private key, for rounds.RoundKeyFile only; gone once the mask is made."""
+        if self._private is None:
+            raise ContractError("ILLEGAL_STATE_TRANSITION")
+        return self._private.private_bytes_raw()
 
     def key_message(self) -> Payload:
         return {"schema_version": "protected_key.v1", "round_id": self.round_id, "seller_id": self.seller_id,

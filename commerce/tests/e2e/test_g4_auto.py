@@ -132,7 +132,42 @@ class OpeningWithPresentStores(_AutoCase):
         self.assertEqual(self.auto.step(), "opened:4")
 
 
+class WindowCohort(_AutoCase):
+    """D0034 (cohort_from="window"): every store seen in the join window is in the cohort, so a
+    store that opened in the morning and closed counts with one that opened at night."""
+
+    def setUp(self):
+        super().setUp()
+        self.auto = AutoCohort(self.coordinator, RoundSettings(deadline_seconds=300),
+                               AutoSettings(join_seconds=60, presence_seconds=10, gap_seconds=60, cohort_from="window"))
+
+    def test_a_store_seen_in_the_window_is_in_the_cohort_though_it_closed(self):
+        self.poll(STORES[:4])
+        self.assertEqual(self.auto.step(), "waiting:4")
+        for _ in range(6):
+            self.clock.tick(10)
+            self.poll(STORES[:3])  # the fourth closed for the night
+        self.assertEqual(self.auto.step(), "opened:4")
+        self.assertIsNotNone(self.poll(STORES[3:4])[STORES[3]])  # it gets the round when it opens again
+
+    def test_the_window_is_kept_while_nobody_is_online(self):
+        self.poll(STORES[:2])
+        self.assertEqual(self.auto.step(), "waiting:2")
+        self.clock.tick(30)
+        self.assertEqual(self.auto.step(), "waiting:2")  # both closed; the window does not restart
+        self.clock.tick(31)
+        self.poll(STORES[2:3])  # a third store opens after the window
+        self.assertEqual(self.auto.step(), "opened:3")
+
+    def test_present_stays_the_default(self):
+        self.assertEqual(AutoSettings().cohort_from, "present")
+
+
 class Settings(unittest.TestCase):
+    def test_cohort_from_is_present_or_window(self):
+        with self.assertRaises(ValueError):
+            AutoSettings(cohort_from="seen")
+
     def test_auto_settings_take_finite_non_negative_seconds(self):
         for bad in (-1.0, float("inf"), float("nan")):
             for field in ("join_seconds", "presence_seconds", "gap_seconds"):
