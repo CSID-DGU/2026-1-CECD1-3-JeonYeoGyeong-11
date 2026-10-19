@@ -9,6 +9,7 @@ A가 제공한 B runtime과 동일한 jobs 객체를 사용한다. `await start(
 
 - `install_only`: cohort 밖 판매자(신규 판매자 등)용 설치 전용 모드다. 확인 파일 없이 시작하며, 최신 release를 받아 설치만 하고 라운드에는 참여하지 않는다. 학습도 제출도 하지 않는다.
 - `close_snapshot`·`state_dir`(D0029, 기본 꺼짐): 마감(`stop`) 때 학습할 스냅숏의 `local_data_ref`만 `state_dir/closing.json`에 적는다. 오픈(`start`) 뒤에는 이 파일이 있을 때만 `/rounds/current`를 불러 출석하고, 저장한 스냅숏으로 학습한다. 라운드가 합으로 끝나면 파일을 지우고, 폐기되면 남겨 다음 라운드에 다시 낸다. 켜는 것은 판매자 앱 설정(A)이다.
+- `poll_seconds`(기본 2초): `tick` 사이 간격이다. 켜져 있는 동안 매번 `/models/latest`를 묻고, 보낼 데이터가 있으면 `/rounds/current`도 묻는다. coordinator의 자동 cohort는 최근 10초(`presence_seconds`) 안에 질의한 매장만 출석으로 보므로, 이 방식에서는 간격을 그보다 여러 배 짧게 둔다. 2초는 그 조건에 맞춘 시연값이다. 영업용으로 분 단위(예: 60초)로 늘리는 것은 모집 시간 안에 한 번 온 매장을 출석으로 보는 cohort(D0034 제안)와 함께 하고, 재요청 간격 T(D0035, 영업용 1시간)보다 충분히 짧게 둔다.
 - `attestation`: 합성 입력 확인 파일(`c.synthetic_attestation.v1`). 학습 직전 B runtime의 `snapshot_digest(local_data_ref)`가 파일의 내용 해시와 다르거나 runtime에 그 메서드가 없으면 `SyntheticInputRefused`로 아무것도 제출하지 않는다. `source` 필드는 보지 않는다.
 
 - `submission.build_submission`: B의 `TrainingResult.shared_delta`만으로 round_submission과 npz를 만든다.
