@@ -65,9 +65,7 @@
       {% else %}<p class="muted-note">결제가 더 쌓이면 보입니다.</p>{% endfor %}
       <p class="muted-note">결제 기록에서 센 조합입니다. 세트 구성이나 "같이 드시면 좋습니다" 안내에 쓰면 됩니다.</p>
     </div>
-  </section>
-  <section class="section">
-    <h2 class="section-title">AI가 권하는 조합 <span class="badge">연합학습 모델</span></h2>
+    <h2 class="section-title" style="margin-top:28px">AI가 권하는 조합 <span class="badge">연합학습 모델</span></h2>
     <div class="card stack">
       {% for p in ai_pairs %}
       <div class="pair-row"><span class="grow"><b>{{ p.a }}</b> + <b>{{ p.b }}</b></span>
