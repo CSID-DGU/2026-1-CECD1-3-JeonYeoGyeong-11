@@ -14,7 +14,7 @@
 - B: NLP model ID/revision·라이선스·tokenizer·길이/차원, 관계 이웃/시간쌍 예산, 개인화 최소 데이터 기준(step·lr은 모델 경계 §8에서 정함).
 - B: 관계 이웃/시간쌍 예산은 관계 특징의 첫 소형 실행에서 정한다. E-G0는 텍스트만 쓰는 실행이라 정할 수 없다. support 척도(원 count의 log1p를 그대로 쓸지, 판매자 크기 차이를 줄이도록 판매자 안 분위수로 바꿀지). 최근 10방문 밖의 반복 이력을 모델에 줄지(P-TopFreq와의 차이를 본 뒤).
 - B/C: IC α 민감도(α=∞와 0.25에서 FL−local, P−G)와 중앙 통합 학습 상한(FL 결과가 아님을 표시)을 추가 실행할지. C-natural의 후보를 train 구간 카탈로그로 제한할지.
-- C: 보호 집계의 프로토콜·위협 가정·참여 하한·양자화·메시지 schema·실패/재시도는 D0026으로 정했다(이탈 복구 없는 pairwise masking, semi-honest 중앙, Z_2^32, 소수 20비트, clip = 2 × local_steps × learning_rate, 이탈 허용 0). 참여 하한은 D0029로 3곳이 됐고 5곳은 전송 실패 뒤 바로 다시 열 때만 따진다(1~2곳이면 release나 상대 매장으로 업데이트가 드러나므로 열지 않는다). 남은 것은 `gate g4`가 출력하는 남은 항목이다. 학습된 release와 큰 판매자로 delta 크기를 다시 재는 일은 2026-10-12에 끝났다(24건 모두 잘림 0, [보호 집계 선정](secure-aggregation.md) §5). 런처의 판매자 상한은 8명이다(보호 cohort 5명과 보류 판매자). 전송 한도(npz 8 MiB)는 B의 첫 release 크기(T_lm 990,162 B, R_lm 1,148,760 B)의 7배 이상이다.
+- C: 보호 집계의 프로토콜·위협 가정·참여 하한·양자화·메시지 schema·실패/재시도는 D0026으로 정했다(이탈 복구 없는 pairwise masking, semi-honest 중앙, Z_2^32, 소수 20비트, clip = 2 × local_steps × learning_rate, 이탈 허용 0). 참여 하한은 D0029로 3곳이다(1~2곳이면 release나 상대 매장으로 업데이트가 드러나므로 열지 않는다). 전송 실패 처리는 D0035(안 보낸 매장에만 T마다 세 번 재요청한 뒤 제외, 마스크 단계에서 빠지면 새 seed로 다시 학습해 base마다 한 번 다시 열기, 5곳 조건 삭제)로 바뀌었고 구현은 남아 있다. 남은 것은 `gate g4`가 출력하는 남은 항목이다. 학습된 release와 큰 판매자로 delta 크기를 다시 재는 일은 2026-10-12에 끝났다(24건 모두 잘림 0, [보호 집계 선정](secure-aggregation.md) §5). 런처의 판매자 상한은 8명이다(보호 cohort 5명과 보류 판매자). 전송 한도(npz 8 MiB)는 B의 첫 release 크기(T_lm 990,162 B, R_lm 1,148,760 B)의 7배 이상이다.
 - B/C: 화면 없는 실험에서 재사용할 집계 core API와 초기 release 등록 절차.
 - 팀: 제출일·발표 요구(남은 일정은 GitLab 이전 뒤 사람이 다시 정한다, [작업 규칙](../team/working-agreement.md) §8). GitLab 보호 설정의 확인 기준은 [Git 협업](../team/git-workflow.md) 'CI와 저장소 설정'을 따른다.
 
