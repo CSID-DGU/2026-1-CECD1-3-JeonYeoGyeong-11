@@ -36,7 +36,7 @@ METRIC_CLIP = 64
 METRIC_FRAC_BITS = 10
 METRIC_SLOTS = 4  # loss sum, loss count, grad norm sum, grad norm count
 MIN_COHORT = 3  # D0029: with fewer, the release or the partner's own delta gives a seller's update
-METRIC_MIN = 5  # a metric mean needs this many sellers behind it (interfaces.md §7)
+METRIC_MIN = 3  # D0032: a metric mean needs this many sellers behind it, as a round does (D0029)
 RESEND_TRIES = 3  # D0035: a missing store is asked again this many times, T apart, then left out
 _RING = 2 ** 32
 _HALF = 2 ** 31
@@ -127,7 +127,8 @@ def decode_sum(total: np.ndarray, sellers: int, count: int) -> tuple[np.ndarray,
     """(mean delta as float32, metric means over the sellers that had one) from the summed ring vector.
 
     A metric mean over fewer than METRIC_MIN sellers stays None: over one seller it is that
-    seller's own value, which the centre must not read (interfaces.md §7). The counts stay.
+    seller's own value and over two each learns the other's, which the centre must not read
+    (interfaces.md §7, D0032). The counts stay.
     """
     signed = total.astype(np.int64)
     signed[signed >= _HALF] -= _RING

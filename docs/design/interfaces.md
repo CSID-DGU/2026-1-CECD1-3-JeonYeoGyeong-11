@@ -72,7 +72,7 @@ purchase_event_id = SHA-256(정규 JSON [seller_id, source, basket_id_local])의
 
 A는 catalog_item을 상품 생성/수정과 함께 outbox에 기록한다. B의 upsert_catalog_item(item, source_seq)에 전달한다. source_seq는 판매자 outbox의 증가 정수이며 함수 인자다. JSON에 없는 필드로 덧붙이지 않는다. B는 상품별 최신 순번을 저장하여 역순 전달을 무시한다. 같은 순번·다른 본문은 충돌로 거부한다.
 
-공개 catalog_snapshot은 seller_id, snapshot_at 및 items의 item_id_local/title_text/description_text/listing_status만 포함한다. 구매 횟수·재고·최초 판매 시점·고객 통계·관계·벡터를 넣지 않는다. 중앙은 인증된 판매자의 최신 스냅샷으로 교체하며 오래된 시각의 갱신을 거부한다.
+공개 catalog_snapshot은 seller_id, snapshot_at 및 items의 item_id_local/title_text/description_text/listing_status만 포함한다. 구매 횟수·재고·최초 판매 시점·고객 통계·관계·벡터를 넣지 않는다. 중앙은 인증된 판매자의 최신 스냅샷으로 교체하며 오래된 시각의 갱신을 거부한다. 판매자 인증은 판매자별 bearer 토큰이고 중앙에는 토큰의 scrypt 해시만 둔다. 토큰의 판매자와 snapshot의 seller_id가 다르면 403 `FORBIDDEN`, 토큰이 없거나 틀리면 401 `UNAUTHENTICATED`다. 판매자 홈 링크는 snapshot이 아니라 중앙의 판매자 등록 파일에서 읽는다(D0033).
 
 상품 inactive는 추천 후보에서 제외하되 과거 이력을 삭제하지 않는다. 상세와 주문 가능 여부는 판매자에서 최종 확인한다. 첫 플랫폼은 판매자별 장바구니·주문이며 여러 판매자의 주문을 중앙에서 합치지 않는다.
 
@@ -151,6 +151,7 @@ D0026의 메시지 순서는 다음과 같다. 세부 동작(경로·재시도 �
 
 - 중앙에는 허용된 참여 메타데이터와 집계 결과만 보인다. 개별 평문 delta·loss·로컬 sample count 금지.
 - 로컬 지표가 필요하면 유효값 합계와 유효 여부를 프로토콜 안에서 함께 집계한다. 개인별 값이나 누락 사유를 중앙에 노출하지 않는다.
+- 서비스 중앙이 받는 지표는 학습 지표(loss·grad norm의 합과 유효 수)뿐이고, 평균은 그 지표를 낸 판매자가 3곳 이상일 때만 낸다. 추천 성능 평가는 판매자 로컬과 실험실(D0020)에서 하고 중앙에 보내지 않는다(D0032).
 - 처음에는 고정 라운드 수를 쓰고, 보호된 검증 지표가 준비되기 전에는 중앙 조기 종료를 끈다.
 - 프로토콜 검증에 실패하면 집계를 공개하지 않는다. 같은 base에서 보호 합은 하나다(D0026). 폐기된 라운드는 아무것도 공개하지 않으므로 같은 base로 다시 열 수 있다.
 - FL_MODE=synthetic_plaintext는 신뢰된 합성 입력 경로로만 실행한다. source=live라는 필드만으로 합성임을 판정하지 않는다.

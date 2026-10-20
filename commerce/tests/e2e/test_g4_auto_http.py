@@ -314,7 +314,7 @@ class KeyAcrossRestart(_AutoHttpCase):
 
         def wrapped(round_id, envelope, payload):
             if fail == "before" and not sent:
-                sent.append(None)
+                sent.append(payload)  # what the client tried to send; the coordinator never saw it
                 raise httpx.ConnectError("connection reset")
             sent.append(payload)
             ack = real(round_id, envelope, payload)
@@ -365,6 +365,7 @@ class KeyAcrossRestart(_AutoHttpCase):
         self.assertEqual(self.states(), ["aggregated"])
         self.assertEqual(clients[0].runtime.calls.count("train_round"), 1)
         self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0], sent[1])  # the stored bytes, not a second masking (!97 B review)
 
     @unittest.skipUnless(os.name == "posix", "file modes are POSIX; Windows follows the folder's ACL")
     def test_the_key_file_is_created_owner_only(self):
