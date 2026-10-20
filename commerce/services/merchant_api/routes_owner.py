@@ -16,7 +16,7 @@ from fastapi import Body, Depends, FastAPI, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from commerce.packages.contracts.errors import ContractError
-from commerce.services.merchant_api import (fulfillment, model_status, orders_service, personalization, pos_layout,
+from commerce.services.merchant_api import (cart_model, fulfillment, model_status, orders_service, personalization, pos_layout,
                                             pos_service as pos, sales, session, shop_db, social_db)
 from commerce.services.merchant_api.orders_service import build_recommendation_request
 from commerce.services.merchant_api.routes_sns import ScreenDeps
@@ -171,9 +171,11 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
         catalog = {i["item_id_local"]: i for i in orders_service.list_catalog_for_display(conn, seller_id=seller_id)}
         newest = sorted(menu, key=lambda m: catalog[m["item_id"]]["first_listed_at"], reverse=True)
         target = item or (newest[0]["item_id"] if newest else None)
+        pairs = pos.menu_pairs(conn, seller_id)
+        ai_pairs = cart_model.bundles(conn, seller_id, request.app.state.merchant.runtime)
         return T.TemplateResponse(request, "guests.html", {
             "seller_id": seller_id, "active_tab": "guests", "staff": staff, "members": members,
-            "regulars": sum(1 for m in members if m["visits"] >= 3), "pairs": pos.menu_pairs(conn, seller_id),
+            "regulars": sum(1 for m in members if m["visits"] >= 3), "pairs": pairs, "ai_pairs": ai_pairs,
             "menu": newest, "target": target, "target_title": next((m["title"] for m in menu if m["item_id"] == target), None),
             "targets": menu_targets(conn, seller_id, target, request.app.state.merchant.runtime, members) if target else None})
 

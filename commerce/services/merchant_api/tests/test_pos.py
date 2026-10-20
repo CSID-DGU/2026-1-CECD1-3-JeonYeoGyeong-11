@@ -800,6 +800,14 @@ class CartModelTest(unittest.TestCase):
         picks = [m["item_id"] for m in r["cart"] if m.get("people")]
         self.assertEqual((r["cart_mode"], picks), ("model", ["m-rice"]))
 
+    def test_the_owner_page_bundles_pair_a_best_seller_with_the_models_pick(self):
+        from commerce.services.merchant_api import cart_model
+        got = cart_model.bundles(self.conn, S, self._Runtime(S, ["m-kimchi", "m-rice", "m-cola"]))
+        self.assertEqual([(p["a"], p["b"]) for p in got], [("김치찌개", "공기밥"), ("김치찌개", "콜라")])
+        self.assertEqual((got[0]["people"], got[0]["together"]), (4, 0))  # predicted, never paid together yet
+        self.assertEqual(cart_model.bundles(self.conn, S, None), [])  # no model: the section stays empty
+        self.assertEqual(len(cart_model.bundles(self.conn, S, self._Runtime(S, ["m-rice", "m-cola"]), most_per_menu=1)), 1)
+
     def test_fewer_than_three_people_keep_the_counted_pairs(self):
         with self.conn:
             self.conn.execute("UPDATE pos_members SET learning_consent = 0 WHERE member_id IN (%s)"

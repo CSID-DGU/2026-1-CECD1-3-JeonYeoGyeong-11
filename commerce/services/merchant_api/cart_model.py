@@ -19,7 +19,7 @@ cart's answer are kept a minute.
 from __future__ import annotations
 
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any, Iterable, Optional
 
 from commerce.services.merchant_api import orders_service
@@ -138,3 +138,31 @@ def forget(seller_id: Optional[str] = None) -> None:
     for store in (_cache, _ranked):
         for key in [k for k in store if seller_id is None or k[0] == seller_id]:
             store.pop(key, None)
+
+
+def bundles(conn, seller_id: str, runtime, *, anchors: int = 8, per: int = 3, limit: int = 8,
+            most_per_menu: int = 2) -> list[dict[str, Any]]:
+    """The owner's "AI가 권하는 조합" (GCI's product bundling): for the store's best sellers, the
+    model's pick for a cart holding just that menu (suggest()). Each pair carries how many of the
+    cart's people back it and how often the two were really paid together, so the screen shows
+    the prediction next to the fact. A menu appears in at most `most_per_menu` pairs (rice goes
+    with everything). Empty when the model cannot answer."""
+    from commerce.services.merchant_api import pos_service as pos  # pos_service never imports this module
+    on_sale = {m["item_id"]: m for m in pos.menu(conn, seller_id) if not m["sold_out"]}
+    ranks = pos.popularity(conn, seller_id)
+    tops = [i for i, _ in sorted(ranks.items(), key=lambda kv: kv[1]["rank"]) if i in on_sale][:anchors]
+    baskets = pos._completed_baskets(conn, seller_id)
+    seen, used, out = set(), Counter(), []
+    for anchor in tops:
+        picked = suggest(conn, seller_id, [anchor], on_sale, runtime, limit=per)
+        for m in (picked or {}).get("items", []):
+            pair = frozenset((anchor, m["item_id"]))
+            if pair in seen or used[anchor] >= most_per_menu or used[m["item_id"]] >= most_per_menu:
+                continue
+            seen.add(pair)
+            used.update((anchor, m["item_id"]))
+            a, b = on_sale[anchor]["title"], m["title"]
+            together = sum(1 for basket in baskets if anchor in basket["items"] and m["item_id"] in basket["items"])
+            out.append({"a": a, "b": b, "people": m["people"], "lift": m["lift"], "together": together})
+    out.sort(key=lambda p: (-p["lift"], p["a"], p["b"]))
+    return out[:limit]
