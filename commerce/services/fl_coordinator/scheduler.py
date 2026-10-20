@@ -13,7 +13,8 @@ after the last one stopped.
 A failed send (D0035): when a round is discarded with some members missing (a masked vector
 still missing after three resend requests, or the deadline), the members that did send go
 again right away on the same base, in a new round with new keys, if there are MIN_COHORT
-(three) of them, once per base; they train again with the new round_id's seed. Fewer, or a
+(three) of them, once per base; they train again with the new round_id's seed. The reopen is
+marked in the ledger (no seller ID), so "once" holds across a coordinator restart. Fewer, or a
 base that already had its reopen: no round runs right away and every store keeps its data
 for a later one. The cap matters: masking the same or a fresh update under ever smaller
 cohorts would let a late or "missing" vector give one store's update by difference (D0035,
@@ -54,7 +55,6 @@ class AutoCohort:
         self.coordinator, self.round_settings, self.settings = coordinator, round_settings, settings
         self._window: datetime | None = None  # when the join window opened
         self._handled: set[str] = set()  # failed round_ids already looked at
-        self._retried: set[str] = set()  # base weights that already had their reopen (D0035)
 
     def step(self) -> str:
         coordinator, settings = self.coordinator, self.settings
@@ -93,9 +93,8 @@ class AutoCohort:
         round_id, sent = failure
         self._handled.add(round_id)
         base = self.coordinator.base_digest(self.coordinator.registry.latest()["model_version"])  # as D0026 compares
-        if len(sent) < MIN_COHORT or base in self._retried:
+        if len(sent) < MIN_COHORT or self.coordinator.ledger.reopened(base):  # the ledger outlives a restart
             return "dropped:%d" % len(sent)
-        self._retried.add(base)
         self._window = None
-        self.coordinator.open_round(sent, self.round_settings)
+        self.coordinator.open_round(sent, self.round_settings, reopen=True)
         return "retried:%d" % len(sent)

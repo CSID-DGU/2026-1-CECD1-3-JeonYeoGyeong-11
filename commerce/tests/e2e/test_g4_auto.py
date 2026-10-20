@@ -256,6 +256,23 @@ class FailedSend(_AutoCase):
         self.assertEqual(self.auto.step(), "dropped:4")
         self.assertEqual(self.auto.step(), "gap")
 
+    def test_a_base_gets_one_reopen_across_a_restart(self):
+        # !99 review F1: the reopen is marked in the ledger, so a coordinator started again on
+        # the same directory does not reopen that base a second time.
+        self.open_with(STORES)
+        self.finish(STORES[:5])
+        self.miss_deadline()
+        self.assertEqual(self.auto.step(), "retried:5")
+        self.coordinator = Coordinator(self.registry, RoundLedger(self.root / "rounds"), now=self.clock)
+        self.auto = AutoCohort(self.coordinator, RoundSettings(deadline_seconds=300), AUTO)
+        self.assertEqual(self.open_with(STORES[:5]), "opened:5")  # the base gave no sum, so it opens again
+        self.finish(STORES[:5], masked=STORES[:4])
+        self.miss_deadline()
+        self.assertEqual(self.auto.step(), "dropped:4")
+        entries = [json.loads(p.read_bytes()) for p in (self.root / "rounds").glob("*.json")]
+        self.assertEqual(sum(1 for e in entries if e.get("reopen")), 1)
+        self.assertFalse(any(store in json.dumps(e) for e in entries for store in STORES))  # no seller ID
+
     def test_too_few_senders_wait_and_after_the_gap_the_stores_present_open_a_normal_round(self):
         # Fewer than three senders get no new round right away. The base gave no sum, so after
         # the gap and a join window the stores present then open an ordinary round on it.

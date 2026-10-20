@@ -72,7 +72,8 @@ class RoundSettings:
 
 
 class RoundLedger:
-    """`<root>/<round_id>.json` per round: state, base model, deadline, cohort size, seed, result model.
+    """`<root>/<round_id>.json` per round: state, base model, deadline, cohort size, seed, result model,
+    and `reopen` on a round opened again right after a failed send (D0035).
 
     One ledger directory is one run, and `seed` is the round seed that run uses."""
 
@@ -106,6 +107,14 @@ class RoundLedger:
         for path in self._root.glob("*.json"):
             entry = json.loads(path.read_bytes())
             if entry["state"] == "aggregated" and entry.get("base_tensors_sha256") == base_tensors_sha256:
+                return True
+        return False
+
+    def reopened(self, base_tensors_sha256: str) -> bool:
+        """Whether this run already opened a round again right away on a base with these weights (D0035)."""
+        for path in self._root.glob("*.json"):
+            entry = json.loads(path.read_bytes())
+            if entry.get("reopen") and entry.get("base_tensors_sha256") == base_tensors_sha256:
                 return True
         return False
 
@@ -144,7 +153,7 @@ class Coordinator:
 
     @_locked
     def open_round(self, cohort: Sequence[str], settings: RoundSettings = RoundSettings(), *,
-                   round_id: str | None = None) -> Payload:
+                   round_id: str | None = None, reopen: bool = False) -> Payload:
         self._sync()
         if _running(self._round):
             raise ContractError("ILLEGAL_STATE_TRANSITION")
@@ -190,6 +199,8 @@ class Coordinator:
             self._round = SyntheticRound(self.registry, config, cohort, now=self._now)
         self._declared = {}
         base = {"base_tensors_sha256": base_tensors} if self.mode == "protected" else {}
+        if reopen:  # written before any key, so a restart in the middle still sees it (!99 review F1)
+            base["reopen"] = True
         self.ledger.record(round_id, state="open", model_version=config["model_version"],
                            deadline=config["deadline"], cohort_size=len(cohort), seed=settings.seed, **base)
         return dict(config)
