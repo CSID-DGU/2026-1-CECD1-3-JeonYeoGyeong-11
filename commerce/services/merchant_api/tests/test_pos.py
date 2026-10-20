@@ -730,5 +730,104 @@ class PartialPaymentTest(unittest.TestCase):
         self.assertEqual(pos.view(self.conn, S, self.t)["points_used"], 0)
 
 
+class CartModelTest(unittest.TestCase):
+    """The "같이 주문" tab asks the FL model through the regulars who ordered the cart's menus
+    (cart_model): only consented members, never a pick behind fewer than three of them, and the
+    counted pairs when the model cannot answer."""
+
+    class _Runtime(FakeRecommenderRuntime):
+        def __init__(self, seller_id, ranking, fail=None):
+            super().__init__(seller_id)
+            self.ranking, self.fail, self.asked = ranking, fail, []
+
+        def predict_local(self, request, *, model_variant="text_relation", mode="auto"):
+            self.asked.append(request["customer_id_local"])
+            if isinstance(self.fail, Exception):
+                raise self.fail
+            items = [i for i in self.ranking if i in request["candidate_item_ids"]]
+            return {"model_version": "model-test", "fallback_reason": self.fail,
+                    "items": [{"item_id_local": i, "score": 1.0 / (n + 1)} for n, i in enumerate(items)]}
+
+    def setUp(self):
+        from commerce.services.merchant_api import cart_model
+        cart_model.forget()
+        self.addCleanup(cart_model.forget)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conn = _db(Path(tmp.name))
+        self.addCleanup(self.conn.close)
+        from commerce.services.merchant_api import shop_db
+        shop_db.ensure_schema(self.conn)  # the screens put menu photos next to each pick
+        self.members = {}
+        for n, consent in enumerate((True, True, True, True, False), start=1):  # four agreed, one did not
+            t = pos.open_ticket(self.conn, S, table_no=n)["ticket_id"]
+            m = pos.attach_member(self.conn, S, t, "0101234%04d" % n)
+            pos.set_consent(self.conn, S, t, consent)
+            pos.add_line(self.conn, S, t, "m-kimchi", 1)
+            pos.pay(self.conn, S, t, method="card")
+            self.members[m["member_id"]] = consent
+
+    def _recs(self, runtime, cart=("m-kimchi",)):
+        from commerce.services.merchant_api import routes_pos
+        return routes_pos.recommendations(self.conn, S, None, runtime, set(cart), cart=list(cart))
+
+    def test_a_walk_in_gets_the_models_pick_from_consented_regulars(self):
+        runtime = self._Runtime(S, ["m-kimchi", "m-rice", "m-cola"])
+        r = self._recs(runtime)
+        self.assertEqual(r["cart_mode"], "model")
+        self.assertEqual(r["cart_people"], 4)
+        picks = [m for m in r["cart"] if m.get("people")]
+        self.assertTrue(picks and all(m["item_id"] != "m-kimchi" for m in r["cart"]))  # the cart's own menu left out
+        self.assertEqual(picks[0]["people"], 4)
+        self.assertEqual(sorted(runtime.asked), sorted(k for k, v in self.members.items() if v))  # never the one who said no
+
+    def test_a_menu_everyone_is_given_is_not_this_carts_pick(self):
+        """Three more regulars who never had 김치찌개; the model puts 콜라 first for everyone, but
+        공기밥 only for the 김치찌개 people. 공기밥 is the cart's pick, 콜라 is not."""
+        for n in (6, 7, 8):
+            t = pos.open_ticket(self.conn, S, table_no=n)["ticket_id"]
+            pos.attach_member(self.conn, S, t, "0101234%04d" % n)
+            pos.set_consent(self.conn, S, t, True)
+            pos.add_line(self.conn, S, t, "m-cola", 1)
+            pos.pay(self.conn, S, t, method="card")
+        kimchi_people = {k for k, v in self.members.items() if v}
+
+        class ByPerson(self._Runtime):
+            def predict_local(inner, request, **kw):
+                inner.ranking = ["m-cola", "m-rice"] if request["customer_id_local"] in kimchi_people else ["m-cola"]
+                return super().predict_local(request, **kw)
+        r = self._recs(ByPerson(S, []))
+        picks = [m["item_id"] for m in r["cart"] if m.get("people")]
+        self.assertEqual((r["cart_mode"], picks), ("model", ["m-rice"]))
+
+    def test_fewer_than_three_people_keep_the_counted_pairs(self):
+        with self.conn:
+            self.conn.execute("UPDATE pos_members SET learning_consent = 0 WHERE member_id IN (%s)"
+                              % ",".join("?" * 2), [k for k, v in self.members.items() if v][:2])
+        runtime = self._Runtime(S, ["m-rice", "m-cola"])
+        r = self._recs(runtime)
+        self.assertEqual(r["cart_mode"], "together")
+        self.assertEqual(runtime.asked, [])  # two consented regulars: the model is not even asked
+
+    def test_no_model_keeps_the_counted_pairs(self):
+        for fail in (RuntimeError("no model on this PC"), "no_shared_model"):
+            from commerce.services.merchant_api import cart_model
+            cart_model.forget()
+            r = self._recs(self._Runtime(S, ["m-rice"], fail=fail))
+            self.assertEqual(r["cart_mode"], "together", fail)
+        self.assertEqual(self._recs(None)["cart_mode"], "together")
+
+    def test_an_empty_cart_is_still_the_best_sellers(self):
+        r = self._recs(self._Runtime(S, ["m-rice"]), cart=())
+        self.assertEqual(r["cart_mode"], "popular")
+
+    def test_the_answer_is_kept_a_minute(self):
+        runtime = self._Runtime(S, ["m-rice", "m-cola"])
+        self._recs(runtime)
+        first = len(runtime.asked)
+        self._recs(runtime)
+        self.assertEqual(len(runtime.asked), first)
+
+
 if __name__ == "__main__":
     unittest.main()

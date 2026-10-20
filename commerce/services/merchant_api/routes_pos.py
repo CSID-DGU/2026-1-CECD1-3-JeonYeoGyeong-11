@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from commerce.packages.contracts.errors import ContractError
-from commerce.services.merchant_api import orders_service, personalization, pos_db, pos_service as pos, session, shop_db
+from commerce.services.merchant_api import cart_model, orders_service, personalization, pos_db, pos_service as pos, session, shop_db
 from commerce.services.merchant_api.routes_sns import ScreenDeps
 
 ERRORS = {
@@ -40,8 +40,11 @@ def recommendations(conn, seller_id: str, member_id: Optional[str], runtime, exc
       skipped; A knows stock, B does not). Each carries the menu's rank by sales (`pop_rank`)
       so a pick that is not simply a best seller is visible as the model's own.
     - `usual`: what this member ordered most (counted).
-    - `cart`: for anyone, member or not, what the store's past checks ordered together with the
-      menus in the cart now (counted); with an empty cart, the best sellers.
+    - `cart`: for anyone, member or not, what to add to the cart. The FL model's pick when it can
+      answer (cart_model: the regulars who ordered these menus, their predictions summed;
+      `cart_mode` "model", `cart_people` how many stand behind it), else what the store's past
+      checks ordered together with the cart (counted, "together"); with an empty cart, the best
+      sellers ("popular").
     """
     menu = {m["item_id"]: m for m in pos.menu(conn, seller_id)}
     ranks = pos.popularity(conn, seller_id)
@@ -61,12 +64,19 @@ def recommendations(conn, seller_id: str, member_id: Optional[str], runtime, exc
                 break
     usual = pos.usual_menu(conn, seller_id, member_id) if member_id else []
     cart_based = pos.cart_suggestions(conn, seller_id, cart or [], exclude=exclude)
+    cart_mode, cart_people = ("together" if cart else "popular"), None
+    picked = cart_model.suggest(conn, seller_id, cart or [], {i: m for i, m in menu.items() if not m["sold_out"]},
+                                runtime, exclude=exclude) if cart else None
+    if picked:  # the model's picks first; counted pairs fill the rest, each keeping its own mark
+        chosen = {m["item_id"] for m in picked["items"]}
+        cart_based = [dict(m, pop_rank=ranks.get(m["item_id"], {}).get("rank")) for m in picked["items"]] +                      [m for m in cart_based if m["item_id"] not in chosen][:max(0, 4 - len(chosen))]
+        cart_mode, cart_people = "model", picked["people"]
     photos = shop_db.photos(conn, seller_id)
     for group in (picks, usual, cart_based):
         for m in group:
             m["photo"] = photos.get(m["item_id"], [None])[0]
     return {"items": picks, "label": label, "model": model, "personal": consent and label is None, "consent": consent,
-            "usual": usual, "cart": cart_based, "cart_mode": "together" if cart else "popular",
+            "usual": usual, "cart": cart_based, "cart_mode": cart_mode, "cart_people": cart_people,
             "menu_count": len(menu), "differs": sum(1 for p in picks if (p.get("pop_rank") or 99) > 5)}
 
 
