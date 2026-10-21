@@ -36,7 +36,7 @@
 <section class="section">
   <h2 class="section-title">학습 날 <span class="muted-note">마감 한 번이 학습 하루</span></h2>
   <div class="card stack">
-    <p class="body-text">POS에서 마감을 누르면 그날 결제로 이 PC가 학습합니다. 라운드는 이렇게 하루치씩 묶어서 가중치를 가져가고, 모든 가게가 같이 내야 한 번 돕니다. 한 곳이라도 빠지면 그 라운드는 버립니다. 마감을 여러 번 눌러도 하루는 하루입니다.</p>
+    <p class="body-text">POS에서 마감을 누르면 그날 결제로 이 PC가 학습합니다. 연합학습 라운드는 그날 문을 연 가게가 3곳 이상 모이면 열리고, 쉬는 가게는 그 라운드에서 빠집니다. 라운드에 들어간 가게가 끝내 보내지 않으면 그 라운드는 버리고 보낸 가게들끼리 다시 엽니다. 버려진 날의 기록도 없어지지 않고 다음 라운드에 함께 들어갑니다. 마감을 여러 번 눌러도 하루는 하루입니다.</p>
     <div class="fl-days">
       <div class="fl-day pending"><span class="d">다음</span><b>마감 뒤 결제 {{ pending }}건</b><span class="s">마감하면 학습에 들어갑니다</span></div>
       {% for c in closings %}
