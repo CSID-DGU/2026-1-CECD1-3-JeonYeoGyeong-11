@@ -64,10 +64,16 @@ class RoundSettings:
     learning_rate: float = 0.001
     seed: int = 0
     deadline_seconds: int = 600  # cover the whole cohort when one PC trains sellers in turn
+    resend_seconds: int | None = None  # D0035 T for protected rounds; None: the deadline alone discards
+
+    def __post_init__(self):
+        if self.resend_seconds is not None and not (type(self.resend_seconds) is int and self.resend_seconds > 0):
+            raise ValueError("resend_seconds must be a positive whole number of seconds")
 
 
 class RoundLedger:
-    """`<root>/<round_id>.json` per round: state, base model, deadline, cohort size, seed, result model.
+    """`<root>/<round_id>.json` per round: state, base model, deadline, cohort size, seed, result model,
+    and `reopen` on a round opened again right after a failed send (D0035).
 
     One ledger directory is one run, and `seed` is the round seed that run uses."""
 
@@ -101,6 +107,14 @@ class RoundLedger:
         for path in self._root.glob("*.json"):
             entry = json.loads(path.read_bytes())
             if entry["state"] == "aggregated" and entry.get("base_tensors_sha256") == base_tensors_sha256:
+                return True
+        return False
+
+    def reopened(self, base_tensors_sha256: str) -> bool:
+        """Whether this run already opened a round again right away on a base with these weights (D0035)."""
+        for path in self._root.glob("*.json"):
+            entry = json.loads(path.read_bytes())
+            if entry.get("reopen") and entry.get("base_tensors_sha256") == base_tensors_sha256:
                 return True
         return False
 
@@ -139,7 +153,7 @@ class Coordinator:
 
     @_locked
     def open_round(self, cohort: Sequence[str], settings: RoundSettings = RoundSettings(), *,
-                   round_id: str | None = None) -> Payload:
+                   round_id: str | None = None, reopen: bool = False) -> Payload:
         self._sync()
         if _running(self._round):
             raise ContractError("ILLEGAL_STATE_TRANSITION")
@@ -179,11 +193,14 @@ class Coordinator:
         if self.mode == "protected":
             # D0026: the clip follows the training settings and travels in the peers message.
             self._round = ProtectedRound(self.registry, config, cohort,
-                                         clip_for(settings.local_steps, settings.learning_rate), now=self._now)
+                                         clip_for(settings.local_steps, settings.learning_rate), now=self._now,
+                                         resend_seconds=settings.resend_seconds)
         else:
             self._round = SyntheticRound(self.registry, config, cohort, now=self._now)
         self._declared = {}
         base = {"base_tensors_sha256": base_tensors} if self.mode == "protected" else {}
+        if reopen:  # written before any key, so a restart in the middle still sees it (!99 review F1)
+            base["reopen"] = True
         self.ledger.record(round_id, state="open", model_version=config["model_version"],
                            deadline=config["deadline"], cohort_size=len(cohort), seed=settings.seed, **base)
         return dict(config)
@@ -205,8 +222,15 @@ class Coordinator:
         return _running(self._round)
 
     @_locked
+    def resends(self) -> int:
+        """Resend requests made so far in the running protected round's stage (D0035), 0 to 3."""
+        self._sync()
+        rnd = self._round
+        return rnd.resends() if isinstance(rnd, ProtectedRound) and _running(rnd) else 0
+
+    @_locked
     def last_failure(self) -> tuple[str, tuple[str, ...]] | None:
-        """(round_id, members that sent) of the last round if its deadline discarded it with some missing."""
+        """(round_id, members that sent) of the last round if it was discarded with some missing."""
         self._sync()
         rnd = self._round
         if (not isinstance(rnd, ProtectedRound) or rnd.state != "discarded" or rnd.responded is None
@@ -345,7 +369,7 @@ class Coordinator:
             return
         entry = self.ledger.get(rnd.round_id)
         if entry is not None and entry["state"] == "open":
-            fields = {"state": rnd.state}
+            fields = {"state": rnd.state, "cohort_size": len(rnd.cohort)}  # D0035 may have left some out
             if rnd.release is not None:
                 fields["result_model_version"] = rnd.release["model_version"]
             self.ledger.record(rnd.round_id, **fields)

@@ -99,6 +99,8 @@ def participate_protected(runtime: RecommenderRuntime, jobs: SellerJobExecutor, 
     peers = transport.send_key(round_id, session.key_message())
     result = jobs.submit(lambda: runtime.train_round(local_data_ref, config, model_variant=model_variant)).result()
     if not result.completed:
+        if key_file is not None:
+            key_file.mark_submitted(round_id)  # nothing to send in this round: do not try it again
         return None
     deadline = datetime.strptime(config["deadline"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     while peers is None:
@@ -180,6 +182,23 @@ class RoundKeyFile:
 
     def clear(self) -> None:
         self.path.unlink(missing_ok=True)
+
+
+class RoundKeyMemory(RoundKeyFile):
+    """RoundKeyFile without a state_dir (D0035): the key, then the masked bytes, live in memory and
+    go with the process, so an upload lost on the network goes again with the very same bytes."""
+
+    def __init__(self):
+        self._data: dict | None = None
+
+    def _read(self) -> dict | None:
+        return dict(self._data) if self._data else None
+
+    def _write(self, data: dict) -> None:
+        self._data = dict(data)
+
+    def clear(self) -> None:
+        self._data = None
 
 
 def install_latest(runtime: RecommenderRuntime, jobs: SellerJobExecutor, transport: CoordinatorTransport,

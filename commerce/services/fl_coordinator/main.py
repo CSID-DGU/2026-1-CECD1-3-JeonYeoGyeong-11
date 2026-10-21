@@ -17,6 +17,9 @@ after a round; a long daily window lets stores open at different hours meet in o
 as their apps are up when the window closes (the cohort is who is present then).
 FL_AUTO_DEADLINE_SECONDS (default: RoundSettings, 600) is when such a round gives up on a store
 that vanished after the cohort was fixed; normal training ends long before it.
+FL_AUTO_RESEND_SECONDS (default none) is D0035's T: each stage of a protected round waits T and
+asks the missing stores three times more, so a stage lasts at most 4T; without
+FL_AUTO_DEADLINE_SECONDS the deadline is then 8T.
 FL_AUTO_COHORT_FROM=window (default present) makes the cohort every store that asked during the
 window, so stores need not be up at the same moment (D0034).
 """
@@ -64,6 +67,7 @@ class CoordinatorSettings:
     auto_gap_seconds: float = 60.0  # FL_AUTO_GAP_SECONDS
     auto_deadline_seconds: int | None = None  # FL_AUTO_DEADLINE_SECONDS; None keeps RoundSettings' deadline
     auto_cohort_from: str = "present"  # FL_AUTO_COHORT_FROM: present, or window (D0034)
+    auto_resend_seconds: int | None = None  # FL_AUTO_RESEND_SECONDS (D0035 T); None: the deadline alone
 
     def __post_init__(self):
         if self.mode not in MODES:
@@ -78,6 +82,9 @@ class CoordinatorSettings:
         if self.auto_deadline_seconds is not None and not (isinstance(self.auto_deadline_seconds, int)
                                                         and self.auto_deadline_seconds > 0):
             raise ValueError("FL_AUTO_DEADLINE_SECONDS must be a positive whole number of seconds")
+        if self.auto_resend_seconds is not None and not (type(self.auto_resend_seconds) is int
+                                                         and self.auto_resend_seconds > 0):
+            raise ValueError("FL_AUTO_RESEND_SECONDS must be a positive whole number of seconds")
         if self.auto_cohort_from not in ("present", "window"):
             raise ValueError("FL_AUTO_COHORT_FROM must be present or window")
         if self.model_variant is not None and self.model_variant not in ARCHITECTURE_OF_VARIANT:
@@ -109,7 +116,9 @@ def settings_from_env() -> CoordinatorSettings | None:
                                auto_gap_seconds=float(os.environ.get("FL_AUTO_GAP_SECONDS", "60")),
                                auto_deadline_seconds=int(deadline) if (deadline := os.environ.get(
                                    "FL_AUTO_DEADLINE_SECONDS")) else None,
-                               auto_cohort_from=os.environ.get("FL_AUTO_COHORT_FROM", "present"))
+                               auto_cohort_from=os.environ.get("FL_AUTO_COHORT_FROM", "present"),
+                               auto_resend_seconds=int(resend) if (resend := os.environ.get(
+                                   "FL_AUTO_RESEND_SECONDS")) else None)
 
 
 class _TooLarge(Exception):
@@ -219,6 +228,9 @@ def create_app(settings: CoordinatorSettings | None = None, *, now=None,
         auto_settings = auto_settings or AutoSettings(join_seconds=settings.auto_join_seconds,
                                                       gap_seconds=settings.auto_gap_seconds,
                                                       cohort_from=settings.auto_cohort_from)
+        if settings.auto_resend_seconds is not None:  # D0035: each stage waits T and asks three times more
+            round_settings = replace(round_settings, resend_seconds=settings.auto_resend_seconds,
+                                     deadline_seconds=8 * settings.auto_resend_seconds)  # two stages of 4T
         if settings.auto_deadline_seconds is not None:  # e.g. an hour after a morning join window (OQ11)
             round_settings = replace(round_settings, deadline_seconds=settings.auto_deadline_seconds)
         app.state.auto = holder["auto"] = AutoCohort(coordinator, round_settings, auto_settings)
