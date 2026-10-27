@@ -2,15 +2,24 @@
 
 States: keys -> masked -> aggregated | discarded. The cohort (three or more, D0029) is fixed
 when the round opens. Every member sends one X25519 public key; once all keys are in, one
-protected_peers.v1 is published and never changes. Masked vectors are summed only when
-every member has submitted against that peers message; a partial sum is never computed,
+protected_peers.v1 is published and never changes.
+
+D0035, with `resend_seconds` T: each stage (keys, then masked vectors from the peers on) waits
+T and then asks the members that have not sent again, three times T apart (`resends()`); the
+members ask, so the request is the round still being open to them. After 4T a member still
+without its key is left out and the peers go out with the others, three or more, so no key
+is made again; that is the only change to the cohort. After 4T at the mask stage the round
+is discarded, since the missing member's pair masks would not cancel. Without T only the
+deadline ends a stage. The deadline bounds the whole round either way.
+
+Masked vectors are summed only when every member has submitted against that peers message; a partial sum is never computed,
 because without dropout recovery it would be meaningless, and it is never published,
 because a subset sum must not leak (G4). Past the deadline the round is discarded and the
 last model stays. Only the mean delta and the metric sums leave this object.
 
-D0029: a round discarded at its deadline keeps `responded`, the members that finished the
-step the round had reached (key, or masked vector once the peers were out), so the
-scheduler can try them once more in a new round. The masked vectors are gone either way.
+A discarded round keeps `responded`, the members that finished the step the round had
+reached (key, or masked vector once the peers were out), so the scheduler can open a new
+round with them (D0035). The masked vectors are gone either way.
 
 HTTP-free like SyntheticRound; service.Coordinator runs it when FL_MODE=protected and the
 HTTP routes are in main.py (architecture.md §3).
@@ -30,7 +39,7 @@ from commerce.packages.contracts import ids
 from commerce.packages.contracts.errors import ContractError
 from commerce.packages.contracts.types import Payload
 from commerce.packages.fl_client.secure_mask import (
-    FRAC_BITS, METRIC_CLIP, METRIC_FRAC_BITS, METRIC_SLOTS, MIN_COHORT, check_contract, check_no_wrap,
+    FRAC_BITS, METRIC_CLIP, METRIC_FRAC_BITS, METRIC_SLOTS, MIN_COHORT, RESEND_TRIES, check_contract, check_no_wrap,
     check_public_key, clip_for, decode_sum, element_count, peers_hash,
 )
 from commerce.services.fl_coordinator.npz_payload import MAX_PAYLOAD_BYTES, PayloadTooLarge, encode_npz
@@ -45,8 +54,10 @@ class _Slot:
 class ProtectedRound:
     def __init__(self, registry: ModelRegistry, config: Payload, cohort: Sequence[str], clip: float, *,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 monotonic: Callable[[], float] | None = None):
+                 monotonic: Callable[[], float] | None = None, resend_seconds: int | None = None):
         check_contract("round_config.v1", config)
+        if resend_seconds is not None and not (type(resend_seconds) is int and resend_seconds > 0):
+            raise ValueError("resend_seconds must be a positive whole number of seconds")
         latest = registry.latest()
         if latest is None or config["model_version"] != latest["model_version"]:
             raise ContractError("MANIFEST_MISMATCH", "/model_version")
@@ -74,6 +85,8 @@ class ProtectedRound:
             raise ContractError("SCHEMA_INVALID", "/element_count")
         self._deadline = _parse_deadline(config["deadline"])
         self._now = now
+        self._resend = resend_seconds
+        self._stage_started = now()  # when the current stage (keys, then masked vectors) began
         self._monotonic = monotonic or time.monotonic
         self._started = self._monotonic()
         self._keys: dict[str, str] = {}
@@ -120,18 +133,22 @@ class ProtectedRound:
             raise ContractError("DUPLICATE_ROUND_SUBMIT", "/public_key")
         self._keys[seller_id] = message["public_key"]
         if len(self._keys) == len(self.cohort):
-            self._peers = {
-                "schema_version": "protected_peers.v1", "round_id": self.round_id,
-                "model_version": self.config["model_version"], "manifest_hash": self.config["manifest_hash"],
-                "architecture_version": self.config["architecture_version"], "element_count": self.element_count,
-                "clip": self.clip, "frac_bits": FRAC_BITS, "metric_clip": METRIC_CLIP,
-                "metric_frac_bits": METRIC_FRAC_BITS,
-                "keys": [{"seller_id": s, "public_key": self._keys[s]} for s in self.cohort],
-            }
-            check_contract("protected_peers.v1", self._peers)
-            self._peers_hash = peers_hash(self._peers)
-            self.state = "masked"
+            self._publish_peers()
         return self.peers()
+
+    def _publish_peers(self) -> None:
+        self._peers = {
+            "schema_version": "protected_peers.v1", "round_id": self.round_id,
+            "model_version": self.config["model_version"], "manifest_hash": self.config["manifest_hash"],
+            "architecture_version": self.config["architecture_version"], "element_count": self.element_count,
+            "clip": self.clip, "frac_bits": FRAC_BITS, "metric_clip": METRIC_CLIP,
+            "metric_frac_bits": METRIC_FRAC_BITS,
+            "keys": [{"seller_id": s, "public_key": self._keys[s]} for s in self.cohort],
+        }
+        check_contract("protected_peers.v1", self._peers)
+        self._peers_hash = peers_hash(self._peers)
+        self.state = "masked"
+        self._stage_started = self._now()
 
     def peers(self) -> Payload | None:
         """The one peers message of this round, or None while keys are missing."""
@@ -187,10 +204,30 @@ class ProtectedRound:
             "staleness_rounds": staleness, "aggregated_in_round_id": aggregated_in,
         }
 
+    def resends(self) -> int:
+        """How many times the members still missing in this stage were asked again (D0035), 0 to 3."""
+        if self._resend is None or self.state not in ("keys", "masked"):
+            return 0
+        waited = (self._now() - self._stage_started).total_seconds()
+        return min(RESEND_TRIES, int(waited // self._resend))
+
     def expire(self) -> None:
-        if self.state in ("keys", "masked") and self._now() > self._deadline:
+        if self.state not in ("keys", "masked"):
+            return
+        now = self._now()
+        if now > self._deadline:
             self.responded = tuple(sorted(self._slots if self.state == "masked" else self._keys))
             self._discard()
+            return
+        if self._resend is None or (now - self._stage_started).total_seconds() < (1 + RESEND_TRIES) * self._resend:
+            return
+        if self.state == "keys" and len(self._keys) >= MIN_COHORT:
+            # D0035: no mask exists yet, so the members with a key go on alone and keep their keys
+            self.cohort = tuple(sorted(self._keys))
+            self._publish_peers()
+            return
+        self.responded = tuple(sorted(self._slots if self.state == "masked" else self._keys))
+        self._discard()
 
     def _validate(self, seller_id: str, envelope: Payload, payload: bytes) -> np.ndarray:
         if envelope["seller_id"] != seller_id:

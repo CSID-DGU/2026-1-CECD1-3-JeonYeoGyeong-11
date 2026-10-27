@@ -95,9 +95,12 @@ class FLClient:
         self.pending: str | None = None  # close_snapshot: the pinned local_data_ref still to send
         self._sent: str | None = None  # close_snapshot: the round the pending snapshot went to
         self._ready: tuple[str, bool] | None = None  # OQ20: (local_data_ref, has training examples)
-        # D0034: with a state_dir a protected round's key survives an app restart
-        self._keys = (rounds.RoundKeyFile(Path(config.state_dir) / "protected_key.json")
-                      if config.mode == "protected" and config.state_dir is not None else None)
+        # D0034: with a state_dir a protected round's key, then its masked bytes, survive an app
+        # restart; without one they stay in memory, so a send lost on the network goes again (D0035)
+        self._keys = None
+        if config.mode == "protected":
+            self._keys = (rounds.RoundKeyFile(Path(config.state_dir) / "protected_key.json")
+                          if config.state_dir is not None else rounds.RoundKeyMemory())
 
     async def start(self) -> None:
         if not self.config.enabled:
@@ -168,11 +171,10 @@ class FLClient:
         if config is None:
             return
         round_id = config["round_id"]
-        resume = keys is not None and keys.pending(round_id)  # its key or masked bytes went out before a restart
         if keys is not None and keys.submitted(round_id):
             self.joined.add(round_id)  # sent before a restart: never a second submission
-        if round_id in self.joined and not resume:
-            return
+        if round_id in self.joined:
+            return  # a new process starts empty, so what the key file kept resumes its round there
         self.joined.add(round_id)  # one submission per round, never a second
         submitting = []
         try:
@@ -193,7 +195,7 @@ class FLClient:
             return
         except TRANSIENT:
             if not submitting or (keys is not None and keys.pending(round_id)):
-                self.joined.discard(round_id)  # nothing went out, or the same key can go out again (D0034)
+                self.joined.discard(round_id)  # nothing went out, or the same key or bytes can go again (D0034, D0035)
             raise
         self.last_outcome = "round:%s" % (ack["disposition"] if ack else "none")
         if self.config.close_snapshot and ack is not None:
