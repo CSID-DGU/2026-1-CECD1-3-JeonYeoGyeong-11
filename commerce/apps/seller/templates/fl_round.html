@@ -71,7 +71,7 @@
 <script>
 (function () {
   var NS = 'http://www.w3.org/2000/svg';
-  var STORES = [[{{ store_name | tojson }}, '우리 가게'], ['식당 B', ''], ['식당 C', ''], ['식당 D', ''], ['식당 E', ''], ['식당 F', '']];
+  var STORES = [[{{ store_name | tojson }}, '우리 가게'], ['카페 B', ''], ['카페 C', ''], ['카페 D', ''], ['카페 E', ''], ['카페 F', '']];
   var HUB = {x: 280, y: 80};
   var pos = STORES.map(function (_, i) { var col = i % 3, row = Math.floor(i / 3); return {x: 40 + col * 170, y: 190 + row * 100}; });
   function el(tag, attrs, parent, text) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); if (text != null) n.textContent = text; parent.appendChild(n); return n; }

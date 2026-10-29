@@ -12,7 +12,7 @@
     <label class="field">메뉴 이름<input type="text" name="title_text" value="{{ item.title_text }}" required></label>
     <div class="form-row">
       <label class="field">가격(원)<input type="number" name="display_price_minor" min="0" value="{{ item.display_price_minor }}" required></label>
-      <label class="field"><span>분류 <span class="field-hint">'>'로 구분, 예: 식당 > 찌개</span></span>
+      <label class="field"><span>분류 <span class="field-hint">'>'로 구분, 예: 카페 > 커피</span></span>
         <input type="text" name="category" value="{{ (item.category_path or []) | join(' > ') }}"></label>
       <label class="field">판매 상태
         <select name="listing_status">

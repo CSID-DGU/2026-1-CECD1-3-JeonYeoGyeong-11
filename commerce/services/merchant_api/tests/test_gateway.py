@@ -155,7 +155,7 @@ class GatewayTest(unittest.TestCase):
         r, data = self._req("GET", "/stores")
         self.assertEqual(r.status, 200)
         self.assertIn("/pos/merchant-2/", data)
-        self.assertIn("오이네 한식당", data)
+        self.assertIn("코너스 DDP점", data)
 
 
 if __name__ == "__main__":

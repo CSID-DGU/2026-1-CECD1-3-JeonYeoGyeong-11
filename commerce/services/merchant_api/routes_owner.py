@@ -153,7 +153,7 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
         item_id = "menu-" + uuid.uuid4().hex[:8]
         orders_service.register_catalog_item(
             conn, seller_id=seller_id, item_id_local=item_id, title_text=title_text.strip(),
-            description_text=description_text.strip() or None, category_path=["식당", section.strip()[:20] or "식사"],
+            description_text=description_text.strip() or None, category_path=["카페", section.strip()[:20] or "음료"],
             display_price_minor=display_price_minor, runtime=request.app.state.merchant.runtime)
         return RedirectResponse(f"/seller/{seller_id}/guests?item={item_id}#new-menu", status_code=303)
 

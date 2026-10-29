@@ -1,7 +1,7 @@
 """The restaurant POS: table checks, kitchen, members by phone (never stored), split and cash
 payments, settling into one A order that reaches B with only menu items and time, refunds,
 day closing; each store's own floor plan (zones, table names, seats) and counter style; the POS
-JSON calls (CSRF) and the owner's pages; the restaurant dataset."""
+JSON calls (CSRF) and the owner's pages; the cafe dataset."""
 from __future__ import annotations
 
 import dataclasses
@@ -445,7 +445,10 @@ class MenuOptionsTest(unittest.TestCase):
         self.conn = _db(Path(tmp.name))
         self.addCleanup(self.conn.close)
         from commerce.services.merchant_api import pos_options
-        pos.set_item_options(self.conn, S, "m-kimchi", pos_options.groups_for("bunsik", "떡볶이", "떡볶이"))
+        groups = [pos_options._single("맵기", ["순한맛", "보통", "매운맛"], default=1),
+                  pos_options._multi("추가", [("치즈", 1000), ("계란", 500), ("라면사리", 1000)]),
+                  pos_options._single("양", ["보통", ("곱빼기", 1000)])]
+        pos.set_item_options(self.conn, S, "m-kimchi", groups)
 
     def test_picks_change_price_and_memo(self):
         t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
@@ -610,25 +613,35 @@ class RestaurantDatasetTest(unittest.TestCase):
         names = {r[0] for r in conn.execute("SELECT customer_id_local FROM orders")}
         self.assertTrue(any(n.startswith("m-") for n in names) and any(n.startswith("guest-") for n in names))
 
-    def test_each_store_has_its_own_floor_and_counter_style(self):
-        from commerce.services.merchant_api import restaurant_dataset as rd
-        for store in rd.STORES:  # every drawn plan is one the editor would accept
+    def test_each_cafe_has_its_own_floor_kiosk_and_options(self):
+        from commerce.services.merchant_api import pos_options, restaurant_dataset as rd
+        for store in rd.STORES:  # every drawn plan is one the editor would accept; every menu has a photo
             pos_layout._validate(rd.PLANS[store.key]())
+            for item_id, *_ in store.menu:
+                self.assertTrue((rd.PHOTOS / (store.photo_of.get(item_id, item_id) + ".jpg")).is_file(), item_id)
+        self.assertEqual(pos_options.groups_for("milip", "커피", "아메리카노")[2]["name"], "원두")  # this store asks which beans
+        self.assertNotIn("원두", [g["name"] for g in pos_options.groups_for("corners", "커피", "아메리카노")])
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         conn = orders_db.connect(Path(tmp.name) / "orders.sqlite")
         self.addCleanup(conn.close)
-        hansik = dataclasses.replace(rd.STORES[0], members=8, per_day=(4, 6), history_days=6)
-        bunsik = dataclasses.replace(rd.STORES[2], members=8, per_day=(4, 6), history_days=6)
-        rd.seed_store(conn, "merchant-1", hansik)
-        rd.seed_store(conn, "merchant-3", bunsik)
-        self.assertEqual(pos_layout.plan(conn, "merchant-1")["zones"], ["홀", "방"])
-        seats = {t["no"]: t["seats"] for t in pos_layout.tables(conn, "merchant-1")}
-        for no, guests in conn.execute("SELECT table_no, guests FROM pos_tickets WHERE seller_id = 'merchant-1' AND table_no IS NOT NULL"):
-            self.assertLessEqual(guests, seats[no])  # a party sits at a table that seats it
-        self.assertEqual(pos.settings(conn, "merchant-3")["service_mode"], "prepay")
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = 'merchant-3' AND table_no IS NOT NULL").fetchone()[0], 0)
-        self.assertGreater(conn.execute("SELECT MAX(call_no) FROM pos_tickets WHERE seller_id = 'merchant-3'").fetchone()[0], 1)
+        corners = dataclasses.replace(rd.STORES[0], members=8, per_day=(6, 8), history_days=6)
+        beghall = dataclasses.replace(rd.STORES[3], members=8, per_day=(10, 12), history_days=8)
+        rd.seed_store(conn, "merchant-1", corners)
+        rd.seed_store(conn, "merchant-4", beghall)
+        self.assertEqual(pos_layout.plan(conn, "merchant-1")["zones"], ["1층", "2층", "3층", "4층", "5층"])
+        for seller in ("merchant-1", "merchant-4"):
+            settings = pos.settings(conn, seller)
+            self.assertEqual((settings["service_mode"], bool(settings["kiosk_enabled"])), ("prepay", True))
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = ? AND table_no IS NOT NULL",
+                                          (seller,)).fetchone()[0], 0)  # paid at the counter, called by number
+            self.assertGreater(conn.execute("SELECT MAX(call_no) FROM pos_tickets WHERE seller_id = ?", (seller,)).fetchone()[0], 1)
+        channels = {r[0] for r in conn.execute("SELECT DISTINCT channel FROM pos_tickets WHERE seller_id = 'merchant-1'")}
+        self.assertEqual(channels, {"kiosk", "pos"})
+        beer_hours = [int(r[0][11:13]) for r in conn.execute(
+            "SELECT t.opened_at FROM pos_lines l JOIN pos_tickets t ON t.seller_id = l.seller_id AND t.ticket_id = l.ticket_id "
+            "WHERE l.seller_id = 'merchant-4' AND l.item_id_local IN ('bg-paleale', 'bg-ipa', 'bg-weizen')")]
+        self.assertTrue(all((h + 9) % 24 >= 18 for h in beer_hours))  # beer only from 6 pm (KST)
 
 
 class PartialPaymentTest(unittest.TestCase):
