@@ -40,7 +40,7 @@ CHANNELS = {"pos": "POS", "kiosk": "키오스크"}
 THEMES = {"olive": "올리브", "charcoal": "차콜", "navy": "네이비", "terracotta": "테라코타", "teal": "틸", "plum": "플럼"}
 _NS = uuid.UUID("2b1f7c61-8a1e-5d4b-9c3e-6f7a8b9c0d1e")
 _PHONE = re.compile(r"^01[016789]\d{7,8}$")
-MEMOS = ("덜 맵게", "맵게", "곱빼기", "양 적게", "얼음 적게", "따로 포장", "빨리 부탁")
+MEMOS = ("연하게", "진하게", "얼음 적게", "덜 달게", "아주 뜨겁게", "따로 포장", "빨리 부탁")
 
 
 def _now() -> str:
@@ -240,7 +240,7 @@ def add_line(conn, seller_id: str, ticket_id: str, item_id: str, quantity: int =
              at: Optional[str] = None, line_id: Optional[str] = None, options: Any = None) -> None:
     """Add an item; the same item with the same memo that is not yet in the kitchen just grows.
     `options` are the guest's picks from the menu's option groups: they move the unit price and
-    their non-default labels lead the memo, so the kitchen ticket reads "매운맛 · 치즈 +1,000 · 덜 맵게"."""
+    their non-default labels lead the memo, so the order ticket reads "HOT · 샷 추가 +500 · 연하게"."""
     _open(conn, seller_id, ticket_id)
     item = next((m for m in menu(conn, seller_id) if m["item_id"] == item_id), None)
     if item is None:
