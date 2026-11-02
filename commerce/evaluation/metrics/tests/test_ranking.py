@@ -77,6 +77,7 @@ class ArrayEntryPointTest(unittest.TestCase):
     def test_sorting_only_the_reachable_top_gives_the_full_ranking_result(self):
         # expected_metrics sorts only candidates that can reach max(ks); the ranked-list
         # functions over every candidate must give exactly the same numbers.
+        import numpy as np
         from commerce.evaluation.metrics.ranking import expected_metrics
         rng = random.Random(3)
         for _ in range(300):

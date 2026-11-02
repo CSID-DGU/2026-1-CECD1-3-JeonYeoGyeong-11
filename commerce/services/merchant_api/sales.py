@@ -26,7 +26,7 @@ def summary(orders: list[dict[str, Any]], titles: dict[str, str], *, days: int =
             today: Optional[dt.date] = None, net: Optional[dict[str, int]] = None) -> dict[str, Any]:
     """`net` is what each order kept (pos.order_net): discounts come off and refunded orders drop out."""
     net = net or {}
-    _kept = lambda o: net.get(o["order_id"], _total(o))  # noqa: E731
+    _kept = lambda o: net.get(o.get("order_id"), _total(o))  # noqa: E731
     done = [o for o in orders if o["status"] == "completed" and o.get("completed_at") and _kept(o) > 0]
     latest = max((_day(o["completed_at"]) for o in done), default=None)
     today = today or max(filter(None, [dt.datetime.now(KST).date(), latest]))
