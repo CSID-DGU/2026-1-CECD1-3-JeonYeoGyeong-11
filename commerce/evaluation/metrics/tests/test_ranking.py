@@ -77,7 +77,7 @@ class ArrayEntryPointTest(unittest.TestCase):
     def test_sorting_only_the_reachable_top_gives_the_full_ranking_result(self):
         # expected_metrics sorts only candidates that can reach max(ks); the ranked-list
         # functions over every candidate must give exactly the same numbers.
-        import numpy as np
+        from commerce.evaluation.metrics.ranking import expected_metrics
         rng = random.Random(3)
         for _ in range(300):
             n = rng.randint(1, 300)
@@ -170,7 +170,7 @@ class CrossCheckWithTemporaryScoringTest(unittest.TestCase):
     """B scored E-G0 with its own copy of these definitions; both must give the same numbers."""
 
     def test_random_rankings_with_heavy_ties_agree(self):
-        import numpy as np
+        from commerce.evaluation.metrics.ranking import expected_metrics
         from commerce.evaluation import scoring
         rng = random.Random(7)
         for _ in range(500):
@@ -198,6 +198,13 @@ class CrossCheckWithTemporaryScoringTest(unittest.TestCase):
         for name in b["macro"]:
             self.assertAlmostEqual(a["macro"][name], b["macro"][name], places=12)
             self.assertAlmostEqual(a["micro"][name], b["micro"][name], places=12)
+
+
+class NanScoreTest(unittest.TestCase):
+    def test_a_nan_score_is_refused_rather_than_looping(self):
+        from commerce.evaluation.metrics.ranking import expected_metrics
+        with self.assertRaises(ValueError):
+            expected_metrics([0.5, float("nan")], [0], ks=(1,))
 
 
 if __name__ == "__main__":

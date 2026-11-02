@@ -145,6 +145,11 @@ class GatewayTest(unittest.TestCase):
         r = req("POST", "/gate", body="code=%EC%98%A4%EC%9D%B4-2026".encode())
         self.assertEqual(r.status, 303)
 
+    def test_a_dot_after_the_store_number_goes_nowhere(self):
+        for path in ("/seller/merchant-1.x/signup", "/seller/merchant-1.x/today", "/favicon/merchant-1.x"):
+            r, _ = self._req("GET", path)
+            self.assertEqual(r.status, 404, path)
+
     def test_unknown_store_and_index(self):
         r, _ = self._req("GET", "/pos/merchant-9/")
         self.assertEqual(r.status, 404)

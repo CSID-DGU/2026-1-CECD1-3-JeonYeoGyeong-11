@@ -26,6 +26,7 @@ from commerce.services.merchant_api import orders_service
 
 MIN_PEOPLE = 3  # never a pick that stands on one or two customers
 MAX_PEOPLE = 12  # cart people and as many others; one predict_local each, about 10 ms apiece
+MIN_LIFT = 0.001  # below this it is rounding noise: everyone asked ranked the menu alike
 TOP = 5  # a menu backs a person's pick when it is in their model top five
 _TTL = 60.0
 _cache: dict[tuple, tuple[float, Optional[dict[str, Any]]]] = {}
@@ -126,7 +127,7 @@ def _ask(conn, seller_id, cart, on_sale, runtime, limit, skip) -> Optional[dict[
     lift = {item: s - usual.get(item, 0.0) for item, s in score.items()}
     items = []
     for item, gain in sorted(lift.items(), key=lambda kv: (-kv[1], kv[0])):
-        if gain <= 0 or backers[item] < MIN_PEOPLE or item not in on_sale:
+        if gain < MIN_LIFT or backers[item] < MIN_PEOPLE or item not in on_sale:
             continue
         items.append(dict(on_sale[item], people=backers[item], lift=round(gain, 3)))
         if len(items) >= limit:
