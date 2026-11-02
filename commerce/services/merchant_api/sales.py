@@ -23,15 +23,18 @@ def _total(order: dict[str, Any]) -> int:
 
 
 def summary(orders: list[dict[str, Any]], titles: dict[str, str], *, days: int = 14,
-            today: Optional[dt.date] = None) -> dict[str, Any]:
-    done = [o for o in orders if o["status"] == "completed" and o.get("completed_at")]
+            today: Optional[dt.date] = None, net: Optional[dict[str, int]] = None) -> dict[str, Any]:
+    """`net` is what each order kept (pos.order_net): discounts come off and refunded orders drop out."""
+    net = net or {}
+    _kept = lambda o: net.get(o.get("order_id"), _total(o))  # noqa: E731
+    done = [o for o in orders if o["status"] == "completed" and o.get("completed_at") and _kept(o) > 0]
     latest = max((_day(o["completed_at"]) for o in done), default=None)
     today = today or max(filter(None, [dt.datetime.now(KST).date(), latest]))
     by_day: dict[dt.date, int] = defaultdict(int)
     count_by_day: dict[dt.date, int] = defaultdict(int)
     for o in done:
         d = _day(o["completed_at"])
-        by_day[d] += _total(o)
+        by_day[d] += _kept(o)
         count_by_day[d] += 1
     series = []
     for n in range(days - 1, -1, -1):
@@ -45,7 +48,7 @@ def summary(orders: list[dict[str, Any]], titles: dict[str, str], *, days: int =
 
     last7, prev7 = window(7), [o for o in window(14) if _day(o["completed_at"]) < today - dt.timedelta(days=6)]
     last30 = window(30)
-    rev7, rev_prev7 = sum(map(_total, last7)), sum(map(_total, prev7))
+    rev7, rev_prev7 = sum(map(_kept, last7)), sum(map(_kept, prev7))
     item_rev: Counter = Counter()
     item_qty: Counter = Counter()
     for o in last30:
@@ -62,8 +65,8 @@ def summary(orders: list[dict[str, Any]], titles: dict[str, str], *, days: int =
         "revenue_today": by_day.get(today, 0), "orders_today": count_by_day.get(today, 0),
         "revenue_7d": rev7, "revenue_prev_7d": rev_prev7,
         "change_7d": round(100 * (rev7 - rev_prev7) / rev_prev7) if rev_prev7 else None,
-        "revenue_30d": sum(map(_total, last30)), "orders_30d": len(last30),
-        "aov_30d": round(sum(map(_total, last30)) / len(last30)) if last30 else 0,
+        "revenue_30d": sum(map(_kept, last30)), "orders_30d": len(last30),
+        "aov_30d": round(sum(map(_kept, last30)) / len(last30)) if last30 else 0,
         "buyers": len(buyers), "repeat_buyers": repeat,
         "repeat_share": round(100 * repeat / len(buyers)) if buyers else 0,
         "top_items": top, "top_peak": top[0]["revenue"] if top else 0,

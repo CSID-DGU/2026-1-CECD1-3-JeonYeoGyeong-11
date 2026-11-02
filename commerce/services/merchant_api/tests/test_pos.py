@@ -631,6 +631,90 @@ class RestaurantDatasetTest(unittest.TestCase):
         self.assertGreater(conn.execute("SELECT MAX(call_no) FROM pos_tickets WHERE seller_id = 'merchant-3'").fetchone()[0], 1)
 
 
+class AuditFixesTest(unittest.TestCase):
+    """What the 2026-11 code audit found: a refused payment sends nothing, a failed settling can
+    be finished, declined members stay away from the model, revenue is what was kept."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conn = _db(Path(tmp.name))
+        self.addCleanup(self.conn.close)
+        self.t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
+        pos.add_line(self.conn, S, self.t, "m-kimchi", 1)  # 9,000
+
+    def test_a_refused_payment_sends_nothing_to_the_kitchen(self):
+        with self.assertRaises(ContractError):
+            pos.pay(self.conn, S, self.t, method="cash", received=1000)
+        self.assertEqual(pos.kitchen_queue(self.conn, S), [])
+        self.assertEqual(pos.view(self.conn, S, self.t)["unsent"], 1)
+        pos.pay(self.conn, S, self.t, method="cash", received=10000)
+        self.assertEqual(len(pos.kitchen_queue(self.conn, S)), 1)
+
+    def test_a_failed_settling_survives_a_consent_change_and_the_bill_cannot_move(self):
+        m = pos.attach_member(self.conn, S, self.t, "01011112222")
+        pos.set_consent(self.conn, S, self.t, True)
+        with mock.patch.object(pos.orders_service, "transition_order", side_effect=RuntimeError("died")):
+            with self.assertRaises(RuntimeError):
+                pos.pay(self.conn, S, self.t, method="card")
+        pos.set_consent(self.conn, S, self.t, False)
+        for change in (lambda: pos.add_line(self.conn, S, self.t, "m-cola", 1), lambda: pos.set_discount(self.conn, S, self.t, amount=1000)):
+            with self.assertRaises(ContractError) as caught:
+                change()
+            self.assertEqual(caught.exception.field_path, "/paid")
+        v = pos.pay(self.conn, S, self.t, method="card")  # finishes, charges nothing more
+        self.assertEqual((v["status"], v["paid"], len(v["payments"])), ("paid", 9000, 1))
+        order = self.conn.execute("SELECT customer_id_local FROM orders WHERE seller_id = ?", (S,)).fetchone()
+        self.assertEqual(order[0], m["member_id"])  # the order as first made
+
+    def test_the_new_menu_page_asks_the_model_only_about_members_who_agreed(self):
+        from commerce.services.merchant_api.routes_owner import menu_targets
+        yes = pos.attach_member(self.conn, S, self.t, "01011112222")
+        pos.set_consent(self.conn, S, self.t, True)
+        no = pos.attach_member(self.conn, S, self.t, "01033334444")
+        pos.set_consent(self.conn, S, self.t, False)
+        pos.detach_member(self.conn, S, self.t)
+        asked = []
+
+        class Runtime:
+            def predict_local(self, request, **_):
+                asked.append(request["customer_id_local"])
+                return {"fallback_reason": "no_customer_history", "items": [{"item_id_local": "m-cola", "score": 1.0}]}
+        members = pos.members_overview(self.conn, S)
+        out = menu_targets(self.conn, S, "m-cola", Runtime(), members)
+        self.assertEqual(asked, [yes["member_id"]])
+        self.assertNotIn(no["member_id"], asked)
+        self.assertIsNone(out["ai"])  # B's popularity order is not a prediction for this member
+
+    def test_revenue_keeps_discounts_and_drops_refunds(self):
+        from commerce.services.merchant_api import sales
+        pos.set_discount(self.conn, S, self.t, amount=1000)
+        pos.pay(self.conn, S, self.t, method="card")
+        other = pos.open_ticket(self.conn, S, table_no=2)["ticket_id"]
+        pos.add_line(self.conn, S, other, "m-cola", 1)
+        pos.pay(self.conn, S, other, method="card")
+        pos.refund(self.conn, S, other)
+        orders = orders_service.list_orders(self.conn, seller_id=S)
+        stats = sales.summary(orders, {}, net=pos.order_net(self.conn, S))
+        self.assertEqual((stats["revenue_today"], stats["orders_today"]), (8000, 1))
+
+    def test_a_refund_is_counted_on_the_day_the_money_went_back(self):
+        pos.pay(self.conn, S, self.t, method="card", at="2026-10-01T03:00:00.000000Z")
+        pos.refund(self.conn, S, self.t, at="2026-10-02T03:00:00.000000Z")
+        self.assertEqual(pos.day_summary(self.conn, S, "2026-10-01")["refunds"], 0)
+        day = pos.day_summary(self.conn, S, "2026-10-02")
+        self.assertEqual((day["refunds"], day["refunded_amount"]), (1, 9000))
+
+    def test_stock_limits_the_line_and_a_refund_does_not_reopen_a_sold_out_menu(self):
+        fulfillment.set_stock(self.conn, S, "m-cola", 1)
+        with self.assertRaises(ContractError):
+            pos.add_line(self.conn, S, self.t, "m-cola", 2)
+        pos.pay(self.conn, S, self.t, method="card")
+        fulfillment.set_stock(self.conn, S, "m-kimchi", 0)  # the owner marks it sold out
+        pos.refund(self.conn, S, self.t)
+        self.assertTrue(next(m for m in pos.menu(self.conn, S) if m["item_id"] == "m-kimchi")["sold_out"])
+
+
 class PartialPaymentTest(unittest.TestCase):
     """B review on !49: a check paid in part could fall to nothing due and stay open for good
     (pay, void and refund all refused). Now the change is refused, and a partial payment can be

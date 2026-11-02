@@ -73,12 +73,14 @@ def menu_targets(conn, seller_id: str, item_id: str, runtime, members: list[dict
     if runtime is not None and members:
         active = list(menu)
         ranks = []
-        for m in members[:10]:
+        for m in [x for x in members if x["consent"]][:10]:  # only members who agreed reach the model
             try:
                 rec = runtime.predict_local(build_recommendation_request(seller_id, m["member_id"], candidate_item_ids=active, top_n=len(active)))
             except Exception:
                 break
-            if rec.get("fallback_reason") and rec["fallback_reason"] != "no_customer_history":
+            if rec.get("fallback_reason") == "no_customer_history":
+                continue  # B's popularity order, not a prediction for this member
+            if rec.get("fallback_reason"):
                 break
             ids = [e["item_id_local"] for e in rec["items"]]
             if item_id in ids:
@@ -99,7 +101,7 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
         s_today, s_yday = pos.day_summary(conn, seller_id, today), pos.day_summary(conn, seller_id, yesterday)
         orders = orders_service.list_orders(conn, seller_id=seller_id)
         titles = {i["item_id_local"]: i["title_text"] for i in orders_service.list_catalog_for_display(conn, seller_id=seller_id)}
-        stats = sales.summary(orders, titles)
+        stats = sales.summary(orders, titles, net=pos.order_net(conn, seller_id))
         floor = pos.floor(conn, seller_id)
         context = request.app.state.merchant
         probe = orders_service.get_recommendations_for_display(
@@ -133,7 +135,7 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
         inactive = [i for i in orders_service.list_catalog_for_display(conn, seller_id=seller_id) if i["listing_status"] != "active"]
         orders = orders_service.list_orders(conn, seller_id=seller_id)
         titles = {i["item_id_local"]: i["title_text"] for i in orders_service.list_catalog_for_display(conn, seller_id=seller_id)}
-        sold = {t["item_id_local"]: t["quantity"] for t in sales.summary(orders, titles)["top_items"]}
+        sold = {t["item_id_local"]: t["quantity"] for t in sales.summary(orders, titles, net=pos.order_net(conn, seller_id))["top_items"]}
         counts: dict[str, int] = {}
         for o in orders:
             if o["status"] == "completed":

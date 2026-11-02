@@ -19,12 +19,12 @@ from commerce.services.merchant_api import cart_model, orders_service, personali
 from commerce.services.merchant_api.routes_sns import ScreenDeps
 
 ERRORS = {
-    "/stock": "품절된 메뉴입니다.", "/phone": "휴대폰 번호 11자리를 확인해 주세요.", "/amount": "받을 금액을 확인해 주세요.",
+    "/stock": "품절이거나 재고가 부족한 메뉴입니다.", "/phone": "휴대폰 번호 11자리를 확인해 주세요.", "/amount": "받을 금액을 확인해 주세요.",
     "/received": "받은 현금이 결제 금액보다 적습니다.", "/points": "쓸 수 있는 포인트보다 많습니다.", "/status": "이미 결제가 끝난 주문입니다.",
     "/table_no": "그 테이블은 지금 다른 주문이 있습니다.", "/lines": "담긴 메뉴가 없습니다.", "/discount": "할인 금액을 확인해 주세요.",
     "/member": "포인트를 쓴 주문은 회원을 바꿀 수 없습니다.", "/open_tickets": "아직 결제하지 않은 테이블이 있습니다.",
     "/table": "지금 배치도에 없는 테이블입니다. 사장님 화면의 테이블 배치를 확인해 주세요.",
-    "/paid": "받은 금액과 맞지 않습니다. 부분 결제만 취소할 수 있고, 다 받은 주문은 결제 취소(환불)로 처리해 주세요.",
+    "/paid": "받은 금액과 맞지 않습니다. 다 받은 주문은 '결제 마무리'를 먼저 눌러 주세요. 그 뒤 취소는 결제 취소(환불)로 합니다.",
 }
 
 

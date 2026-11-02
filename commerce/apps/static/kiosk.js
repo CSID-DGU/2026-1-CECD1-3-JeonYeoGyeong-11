@@ -123,12 +123,12 @@
     var box = $('k-rec'); if (!rec) { box.hidden = true; return; }
     var list = rec.cart || [];
     var title = {model: '함께 고르면 좋은 메뉴', together: '같이 주문 많이 합니다'}[rec.cart_mode] || '지금 많이 찾는 메뉴';
-    var sub = {model: 'AI 추천 · 이 메뉴를 고른 손님들의 다음 주문 예측', together: '담은 메뉴와 함께 나간 조합'}[rec.cart_mode] || '최근 30일 판매 순';
+    var sub = {model: 'AI 예측과 주문 기록을 함께 보여 드립니다', together: '담은 메뉴와 함께 나간 조합'}[rec.cart_mode] || '최근 30일 판매 순';
     if (!list.length) { box.hidden = true; return; }
     box.hidden = false;
     box.innerHTML = '<div class="k-rec-h"><b>' + title + '</b><span>' + sub + '</span></div><div class="k-rec-row">' + list.slice(0, 4).map(function (m) {
       return '<button type="button" class="k-rec-item" data-id="' + m.item_id + '">' + img(m.photo) + '<span><span class="n">' + esc(m.title) + '</span><span class="p">' + won(m.price) + '</span>' +
-        (m.people ? '<span class="m">손님 ' + m.people + '명 추천</span>' : m.with_title ? '<span class="m">' + esc(m.with_title) + '와 ' + m.times + '번</span>' : '') + '</span></button>';
+        (m.people ? '<span class="m">AI 예측</span>' : m.with_title ? '<span class="m">' + esc(m.with_title) + '와 ' + m.times + '번</span>' : rec.cart_mode === 'model' ? '<span class="m">인기 메뉴</span>' : '') + '</span></button>';
     }).join('') + '</div>';
     box.querySelectorAll('[data-id]').forEach(function (b) { b.onclick = function () { openItem(b.dataset.id); }; });
   }
@@ -196,7 +196,10 @@
     $('k-member-box').querySelectorAll('[data-add]').forEach(function (b) { b.onclick = function () { api('/' + order.ticket_id + '/lines', {item_id: b.dataset.add}).then(function (r) { if (r) { render(); toast('담았습니다 · ' + won(order.total)); } }); }; });
   }
   pointsView();
-  $('k-points-skip').onclick = function () { show('pay'); payView(); };
+  $('k-points-skip').onclick = function () {  // a number typed by mistake must not earn points or teach the model
+    if (!order.member) { show('pay'); payView(); return; }
+    api('/' + order.ticket_id + '/member', {}).then(function (j) { if (j) { show('pay'); payView(); } });
+  };
 
   // ── pay ──────────────────────────────────────────────────────────────────────
   function payView() {
