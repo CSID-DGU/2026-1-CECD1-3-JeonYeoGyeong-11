@@ -10,9 +10,9 @@
     <legend>결제 방식</legend>
     <div class="choice-row">
       <label class="choice-card"><input type="radio" name="service_mode" value="postpay" {{ 'checked' if pos.service_mode != 'prepay' }}>
-        <b>후불</b><span>테이블에서 주문 → 주방 전송 → 다 먹고 나서 계산. 자리에서 주문받는 브런치 카페나 식당 방식입니다.</span></label>
+        <b>후불</b><span>테이블에서 주문 → 주방 전송 → 식사 뒤 계산. 한식, 고깃집, 중식이 보통 이렇습니다.</span></label>
       <label class="choice-card"><input type="radio" name="service_mode" value="prepay" {{ 'checked' if pos.service_mode == 'prepay' }}>
-        <b>선불</b><span>카운터에서 주문과 동시에 결제하고 번호로 부릅니다. 대부분의 카페가 이렇습니다.</span></label>
+        <b>선불</b><span>카운터에서 주문과 동시에 결제하고 번호로 부릅니다. 분식, 카페, 샐러드집.</span></label>
     </div>
   </fieldset>
   <fieldset class="field">

@@ -21,7 +21,7 @@ if [ "${1:-}" = "--fresh-data" ]; then
   sleep 1
   for n in 1 2 3 4 5 6; do
     rm -f commerce/deploy/var/merchant_$n/orders.sqlite* commerce/deploy/var/merchant_$n/features.sqlite* commerce/deploy/var/merchant_$n/media/menu-*.jpg \
-      commerce/deploy/var/merchant_$n/media/logo.svg  # the store's mark is copied again for its (new) key
+      commerce/deploy/var/merchant_$n/media/logo.svg  # the mark is copied again with the data
   done
   "$ROOT/venv/bin/python" -m commerce.services.merchant_api.restaurant_dataset --stores 6 --now today | tail -6
 fi

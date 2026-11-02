@@ -1,31 +1,24 @@
-"""Synthetic cafes for the POS version: six stores, their menus, point-card members, walk-in
-guests and months of counter orders, all written through pos_service (open an order, take the
-lines, pay at the counter or the kiosk, hand it over), so every paid order is an ordinary
-completed A order whose purchase_event reaches B through the outbox, exactly as a live sale would.
+"""Synthetic restaurants for the POS version: six stores, their menus, point-card members, walk-in
+guests and months of table checks, all written through pos_service (open a table, take the
+order, send it to the kitchen, settle the bill), so every paid check is an ordinary completed A
+order whose purchase_event reaches B through the outbox, exactly as a live sale would.
 
-The industry is fixed to cafes (team decision 2026-10-27, after the professor's midterm comment).
-Each store is modelled on a real cafe near the school, renamed, with its menu taken from that
-cafe's public menu (names, prices, signature drinks) and its concept (a five-floor roastery with
-a city view, a takeout coffee chain at the station exit, a bakery with a terrace, a dim dessert
-cafe that pours beer at night, a hotel lobby filter-coffee bar, a small new drip-coffee shop).
-Descriptions are ours; nothing is copied from reviews.
+What makes the history learnable: members come back on a rhythm (weekly lunch regulars,
+biweekly, monthly), each has a favourite section and two or three favourite dishes; parties
+order a main per guest plus shared sides and drinks; every store has dishes ordered together
+(김치찌개 + 공기밥, 짜장면 + 탕수육, 떡볶이 + 김밥, ...); one dish is added late in the period
+(a new menu with little history: the case where the shared text model helps most). Walk-ins
+(about 40% of checks) have no member id; each walk-in check is its own customer for B.
 
-What makes the history learnable: members come back on a rhythm (daily commuters, weekly,
-monthly), each has a favourite drink section, two or three favourite drinks and often a
-favourite bake; a party orders a drink per guest plus a dessert or two; every store has things
-ordered together (아인슈페너 + 브루키, 아메리카노 + 소금빵, 레몬커피 + 티그레, ...); one menu is
-added late in the period (a seasonal drink with little history: the case where the shared text
-model helps most); whole cakes, bean bags and other gifts sell rarely. Walk-ins have no member
-id; each walk-in order is its own customer for B.
-
-Every store takes orders at the counter and pays first (call numbers), with a kiosk next to the
-counter (STYLE), and has its own floor plan (PLANS: floors, a roastery, a terrace, a room, bar
-seats along the window). The owner can change all of it later in the floor editor and settings.
+Each store is set up its own way, like real ones (STYLE and PLANS): its floor plan (zones, tables
+named as the staff call them, seats, kitchen and counter), postpaid table service (한식, 흑돼지 with a
+two-hour limit, 중식) or prepaid counter service with call numbers (분식, 카페, 샐러드). The owner can
+change all of it later in the floor editor and settings.
 
 Everything is invented (data.md §6). The end time is fixed (DEFAULT_NOW) so two machines make
-the same data; `--now today` ends the history at the current minute for a live demo (orders
-still at the counter if the store is open). Phone numbers are generated, and stored only as
-salted hashes.
+the same data; `--now today` ends the history at the current minute for a live demo (tables still eating if it
+is meal time). Phone numbers are generated, and stored only as salted hashes (the salt is
+fixed per store here so member ids repeat; a real store gets a random one).
 
     python -m commerce.services.merchant_api.restaurant_dataset --stores 6 [--now today] [--export DIR]
 """
@@ -48,254 +41,201 @@ from commerce.services.merchant_api import (accounts_db, accounts_service, fulfi
 from commerce.services.merchant_api.platform_dataset import export_seller_input
 
 KST = pos.KST
-DEFAULT_NOW = dt.datetime(2026, 10, 10, 6, 30, tzinfo=dt.timezone.utc)  # 15:30 KST on a Saturday, a busy afternoon
+DEFAULT_NOW = dt.datetime(2026, 10, 10, 10, 30, tzinfo=dt.timezone.utc)  # 19:30 KST, a busy dinner
 PASSWORD = "demo-pass-1234"
 OWNER = "owner-{n}"  # one login per store: owner-1 for merchant-1, owner-2 for merchant-2, ...
 VAR = Path(__file__).resolve().parents[2] / "deploy" / "var"
-RARE_PRICE = 15000  # whole cakes, bean bags: bought now and then, not with every coffee
+
+SHARED = {  # sold by several stores with the same text (like real staples)
+    "staple-rice": ("공기밥", 1000, "사이드", "갓 지은 흰쌀밥 한 공기"),
+    "staple-cola": ("콜라 355ml", 2000, "음료", "시원한 캔 콜라"),
+    "staple-cider": ("사이다 355ml", 2000, "음료", "시원한 캔 사이다"),
+    "staple-soju": ("소주", 5000, "주류", "참이슬 프레시 360ml"),
+    "staple-beer": ("맥주", 5000, "주류", "카스 500ml 병맥주"),
+}
 
 
 @dataclass
-class Cafe:
+class Restaurant:
     key: str
     name: str
     reg_no: str
     intro: str
     hours: str
+    tables: int
     menu: list[tuple[str, str, int, str, str]]                 # id, title, price, section, description
-    mains: tuple[str, ...]                                      # sections a guest picks one of (the drinks)
+    mains: tuple[str, ...]                                      # sections a guest picks one of
     pairs: list[tuple[str, str]] = field(default_factory=list)  # ordered together
     new_item: Optional[str] = None
-    photo_of: dict[str, str] = field(default_factory=dict)      # menu id -> photo file in PHOTOS (without .jpg)
-    late: tuple[str, ...] = ()                                  # sold only from LATE_FROM (beer in the evening)
     members: int = 70
-    per_day: tuple[int, int] = (18, 26)                         # orders per weekday (min, max)
-    lunch_share: float = 0.5                                    # share of guests in the first slot
-    takeout_share: float = 0.3
-    kiosk_share: float = 0.7                                    # orders taken at the kiosk rather than the counter
+    per_day: tuple[int, int] = (18, 26)                         # checks per weekday (min, max)
+    lunch_share: float = 0.6
+    takeout_share: float = 0.2
     history_days: int = 90
-    slots: tuple[tuple[float, float], ...] = ((9.5, 13.5), (13.5, 19.5))  # KST hours: morning to lunch, afternoon
+    slots: tuple[tuple[float, float], ...] = ((11.5, 13.8), (17.5, 20.8))  # KST hours: lunch, dinner
 
 
-LATE_FROM = 18.0
+def _s(*keys: str) -> list[tuple[str, str, int, str, str]]:
+    return [(k, *SHARED[k]) for k in keys]
 
 
-def _cafe(key: str, name: str, reg_no: str, intro: str, hours: str, rows: list[tuple], **kw: Any) -> Cafe:
-    """rows: (id, title, price, section, description, photo)."""
-    return Cafe(key, name, reg_no, intro, hours, [r[:5] for r in rows], photo_of={r[0]: r[5] for r in rows}, **kw)
-
-
-STORES: list[Cafe] = [
-    _cafe("corners", "코너스 DDP점", "123-45-67890",
-          "1층 로스팅실에서 직접 볶은 원두로 내려요. 주문은 2층, 5층까지 통창으로 DDP와 도시가 내려다보이는 대형 카페.",
-          "10:00~23:00",
-          [("kn-americano", "아메리카노", 5500, "커피", "1층 로스팅실에서 직접 볶은 하우스 블렌드로 내린 진하고 고소한 아메리카노", "americano"),
-           ("kn-latte", "카페라떼", 6000, "커피", "하우스 블렌드 에스프레소에 우유를 부드럽게 더한 라떼", "latte"),
-           ("kn-vanilla", "바닐라빈 라떼", 6500, "커피", "바닐라빈을 직접 우려 만든 시럽의 달콤한 라떼", "iced-latte"),
-           ("kn-flatwhite", "플랫화이트", 6000, "커피", "리스트레토 두 샷에 얇은 우유 거품, 커피 맛이 진한 라떼", "flat-white"),
-           ("kn-einspanner", "아인슈페너", 6800, "커피", "진한 에스프레소 위에 손으로 휘핑한 크림을 두껍게 올린 시그니처", "einspanner"),
-           ("kn-coldbrew", "콜드브루", 6000, "커피", "직접 로스팅한 원두를 16시간 찬물로 내린 콜드브루", "coldbrew"),
-           ("kn-handdrip", "오늘의 핸드드립", 7500, "커피", "매일 바꾸는 싱글오리진 원두를 한 잔씩 핸드드립으로", "pour-over"),
-           ("kn-decaf", "디카페인 아메리카노", 6000, "커피", "카페인을 뺀 콜롬비아 원두로 내린 아메리카노", "long-black"),
-           ("kn-lemonade", "레몬에이드", 6500, "음료", "생레몬을 짜 넣은 상큼한 탄산 레몬에이드", "lemonade"),
-           ("kn-grapefruit", "자몽에이드", 6500, "음료", "자몽 과육을 듬뿍 넣은 쌉싸름한 에이드", "grapefruit-ade"),
-           ("kn-lemontea", "레몬티", 6000, "음료", "직접 담근 레몬청으로 만든 따뜻한 차", "citrus-tea"),
-           ("kn-milktea", "얼그레이 밀크티", 6500, "음료", "얼그레이 찻잎을 우유에 진하게 우린 밀크티", "milk-tea"),
-           ("kn-matcha", "말차라떼", 6500, "음료", "제주 말차를 곱게 풀어 우유와 섞은 라떼", "matcha-latte"),
-           ("kn-choco", "초콜릿 라떼", 6500, "음료", "다크 초콜릿을 녹여 만든 진한 초콜릿 음료", "hot-chocolate"),
-           ("kn-brookie", "브루키", 5500, "디저트", "브라우니 반죽 위에 쿠키 반죽을 얹어 구운 꾸덕한 디저트", "brownie"),
-           ("kn-basque", "바스크 치즈케이크", 7500, "디저트", "겉은 진하게 그을리고 속은 크리미한 치즈케이크 한 조각", "basque-cheesecake"),
-           ("kn-tiramisu", "티라미수", 7000, "디저트", "하우스 에스프레소를 적신 마스카포네 티라미수", "tiramisu"),
-           ("kn-carrot", "당근케이크", 7000, "디저트", "크림치즈 프로스팅과 호두를 넣은 당근케이크", "carrot-cake"),
-           ("kn-croissant", "버터 크루아상", 4500, "베이커리", "프랑스 버터로 겹겹이 구운 크루아상", "croissant"),
-           ("kn-saltbread", "소금빵", 3800, "베이커리", "버터를 품고 구운 겉은 바삭, 속은 촉촉한 소금빵", "salt-bread"),
-           ("kn-scone", "플레인 스콘", 4500, "베이커리", "버터 향 가득한 스콘과 딸기잼", "scone"),
-           ("kn-financier", "휘낭시에", 3000, "베이커리", "태운 버터와 아몬드 가루로 구운 휘낭시에", "financier-2"),
-           ("kn-chestnut", "밤 크림 라떼", 7000, "커피", "군밤을 갈아 만든 크림을 올린 라떼, 가을 한정 신메뉴", "chestnut-latte")],
-          mains=("커피", "음료"),
-          pairs=[("kn-einspanner", "kn-brookie"), ("kn-americano", "kn-basque"), ("kn-latte", "kn-croissant"),
-                 ("kn-handdrip", "kn-financier"), ("kn-milktea", "kn-tiramisu"), ("kn-lemonade", "kn-scone")],
-          new_item="kn-chestnut", members=90, per_day=(34, 48), lunch_share=0.35, takeout_share=0.25, kiosk_share=0.6,
-          slots=((10.3, 14.0), (14.0, 22.3))),
-    _cafe("milip", "밀립커피", "234-56-78901",
-          "동대문역사문화공원역 7번 출구 바로 앞. 바깥 키오스크로 주문하고 바로 받아 가는 테이크아웃 커피.",
-          "07:30~22:00",
-          [("ml-americano", "아메리카노", 2500, "커피", "원두를 골라 내리는 아메리카노 (브라질·과테말라·케냐AA·에티오피아 구지)", "americano"),
-           ("ml-latte", "카페라떼", 3500, "커피", "고소한 블렌드 원두와 우유의 기본 라떼", "latte"),
-           ("ml-drawlatte", "드로우라떼", 4200, "커피", "우유 위에 에스프레소를 천천히 부어 층이 보이는 라떼", "layered-latte"),
-           ("ml-condensed", "연유라떼", 4500, "커피", "연유의 달콤함이 진한 베트남식 라떼", "almond-latte"),
-           ("ml-onyx", "오닉스라떼", 4500, "커피", "흑당 시럽과 진한 에스프레소로 만든 검은 라떼", "caramel-latte"),
-           ("ml-einspanner", "아인슈페너", 4500, "커피", "에스프레소 위에 달콤한 크림을 올린 아인슈페너", "einspanner-2"),
-           ("ml-sesame", "흑임자크림라떼", 4500, "커피", "고소한 흑임자 크림을 올린 아이스 라떼", "iced-latte-2"),
-           ("ml-sesame-oat", "흑임자오트라떼", 5300, "커피", "오트 밀크와 흑임자로 만든 고소한 라떼", "flat-white-2"),
-           ("ml-milip", "밀립라떼", 4200, "밀립라떼", "가게 이름을 건 시그니처, 우유와 크림을 반씩 넣은 달콤한 커피 라떼", "iced-latte"),
-           ("ml-choco", "초코 밀립라떼", 4200, "밀립라떼", "진한 초코 소스로 만든 밀립라떼", "chocolate-drink"),
-           ("ml-matcha", "말차 밀립라떼", 4200, "밀립라떼", "말차를 넣어 쌉싸름하게 만든 밀립라떼", "matcha-latte"),
-           ("ml-milktea", "밀크티 밀립라떼", 4200, "밀립라떼", "홍차를 진하게 우린 밀크티 밀립라떼", "milk-tea-2"),
-           ("ml-matcha-spanner", "말차슈페너", 4500, "말차·티", "말차 라떼 위에 크림을 두껍게 올린 말차 아인슈페너", "matcha-latte"),
-           ("ml-uji", "교토 우지말차", 4800, "말차·티", "교토 우지 말차로 진하게 만든 말차 라떼", "matcha-latte"),
-           ("ml-citrus-matcha", "청귤말차", 4200, "말차·티", "청귤청과 말차를 섞은 상큼한 차", "citrus-tea"),
-           ("ml-earlgrey", "얼그레이 하이피치", 4500, "말차·티", "얼그레이 찻잎과 복숭아를 우린 아이스티", "iced-tea"),
-           ("ml-hibiscus", "히비스커스 유자티", 3900, "말차·티", "히비스커스와 유자청의 새콤한 차", "hibiscus-tea"),
-           ("ml-applemint", "청송사과민트티", 4200, "말차·티", "청송 사과와 민트를 우린 상쾌한 차", "black-tea-2"),
-           ("ml-citrus-ade", "청귤에이드", 4500, "에이드", "제주 청귤청에 탄산을 더한 에이드", "citrus-ade"),
-           ("ml-grapefruit", "자몽 에이드", 4300, "에이드", "자몽청에 탄산을 더한 에이드", "grapefruit-ade"),
-           ("ml-lemon", "레몬 에이드", 4300, "에이드", "레몬청에 탄산을 더한 에이드", "lemonade"),
-           ("ml-grape", "청포도 에이드", 4300, "에이드", "청포도청에 탄산을 더한 에이드", "sparkling-lemon"),
-           ("ml-kale", "케일 포레스트 클렌즈", 4900, "클렌즈 주스", "케일·사과·바나나를 갈아 만든 그린 주스", "kale-juice"),
-           ("ml-beet", "비트 루비 클렌즈", 4900, "클렌즈 주스", "비트·사과·레몬을 갈아 만든 붉은 주스", "beet-juice"),
-           ("ml-carrot", "캐럿 선라이즈 클렌즈", 4900, "클렌즈 주스", "당근·오렌지·생강을 갈아 만든 주스", "orange-juice"),
-           ("ml-pineapple", "파인애플 선샤인 클렌즈", 4900, "클렌즈 주스", "파인애플·망고·코코넛워터 주스", "pineapple-juice"),
-           ("ml-whitecookie", "화이트 쿠키", 1500, "베이커리", "화이트초콜릿과 마카다미아를 넣은 쿠키", "cookie"),
-           ("ml-chococookie", "초코쿠키", 1500, "베이커리", "초코칩을 듬뿍 넣은 쫀득한 쿠키", "choco-cookie"),
-           ("ml-saltbread", "소금빵", 2900, "베이커리", "버터 풍미 가득한 소금빵", "salt-bread-2"),
-           ("ml-bagel", "플레인 베이글", 2800, "베이커리", "쫄깃하게 구운 기본 베이글", "plain-bagel"),
-           ("ml-tomato-bagel", "토마토 바질 베이글", 3200, "베이커리", "선드라이 토마토와 바질을 넣은 베이글", "plain-bagel-2"),
-           ("ml-mentaiko-bagel", "명란 베이글", 3600, "베이커리", "명란 크림을 발라 구운 짭짤한 베이글", "cheese-bagel"),
-           ("ml-jalapeno-bagel", "치즈 할라피뇨 베이글", 3600, "베이커리", "치즈와 할라피뇨를 넣은 매콤한 베이글", "bagel-cream-cheese"),
-           ("ml-ciabatta", "마르게리따 치킨 치아바타", 5800, "샌드위치", "토마토·모차렐라·바질과 닭가슴살을 넣은 치아바타", "ciabatta-sandwich"),
-           ("ml-baguette", "불고기 크림 바게트", 5800, "샌드위치", "불고기와 크림치즈를 넣은 바게트 샌드위치", "baguette-sandwich"),
-           ("ml-croque", "크로크무슈", 4200, "샌드위치", "햄과 치즈, 베샤멜 소스를 올려 구운 토스트", "croque-monsieur"),
-           ("ml-applecinnamon", "청송사과시나몬티", 4200, "말차·티", "청송 사과와 시나몬을 우린 따뜻한 차, 가을 신메뉴", "black-tea-3")],
-          mains=("커피", "밀립라떼", "말차·티", "에이드", "클렌즈 주스"),
-          pairs=[("ml-americano", "ml-saltbread"), ("ml-milip", "ml-chococookie"), ("ml-americano", "ml-croque"),
-                 ("ml-condensed", "ml-whitecookie"), ("ml-kale", "ml-bagel"), ("ml-latte", "ml-ciabatta")],
-          new_item="ml-applecinnamon", members=110, per_day=(42, 58), lunch_share=0.45, takeout_share=0.8, kiosk_share=0.85,
-          slots=((7.6, 11.2), (11.5, 21.6))),
-    _cafe("susanna", "수잔나커피", "345-67-89012",
-          "아침 8시에 문 여는 충무로 베이커리 카페. 매일 굽는 소금빵과 브런치, 볕 좋은 테라스 자리가 있어요.",
-          "08:00~21:00",
-          [("sz-espresso", "에스프레소", 4500, "커피", "진하고 묵직한 에스프레소 한 잔", "espresso"),
-           ("sz-americano", "아메리카노", 4900, "커피", "고소한 블렌드 원두의 아메리카노", "americano"),
-           ("sz-longblack", "롱블랙", 4900, "커피", "물 위에 에스프레소를 부어 크레마를 살린 롱블랙", "long-black-2"),
-           ("sz-latte", "카페라떼", 5500, "커피", "블렌드 에스프레소와 우유의 라떼", "latte"),
-           ("sz-piccolo", "피콜로라떼 크림쇼콜라", 7400, "커피", "진한 에스프레소에 마스카포네 크림과 초콜릿을 올린 시그니처", "mocha-2"),
-           ("sz-milktea", "로얄밀크티", 6500, "음료", "홍차를 우유에 끓여 낸 진한 로얄 밀크티", "milk-tea"),
-           ("sz-matcha", "말차라떼", 6500, "음료", "슈퍼 말차로 만든 진한 말차라떼", "matcha-latte"),
-           ("sz-strawberry", "딸기 라떼", 7900, "음료", "직접 담근 딸기청과 우유", "strawberry-latte"),
-           ("sz-orangemango", "오렌지망고에이드", 7900, "음료", "직접 담근 오렌지·망고청으로 만든 에이드", "mango-ade"),
-           ("sz-blueberry", "블루베리레몬에이드", 7900, "음료", "직접 담근 블루베리·레몬청 에이드", "blueberry-ade"),
-           ("sz-saltbread", "소금빵", 4200, "베이커리", "크루아상처럼 결이 살아 있는 버터 소금빵", "salt-bread"),
-           ("sz-nurungji", "누룽지 소금빵", 4500, "베이커리", "바닥을 누룽지처럼 바삭하게 구운 소금빵", "salt-bread-2"),
-           ("sz-bagel", "수잔나 베이글", 8000, "베이커리", "크림치즈와 제철 과일을 듬뿍 넣은 시그니처 베이글", "bagel-cream-cheese"),
-           ("sz-garlic", "통마늘바게트", 7400, "베이커리", "통마늘과 버터 소스를 듬뿍 바른 바게트", "garlic-baguette"),
-           ("sz-canele", "까눌레", 3900, "베이커리", "겉은 캐러멜처럼 바삭하고 속은 촉촉한 까눌레", "canele"),
-           ("sz-castella", "하트 카스테라", 9000, "베이커리", "하트 모양 틀에 구운 촉촉한 카스테라", "castella"),
-           ("sz-basque", "바스크 치즈케이크 (홀)", 25000, "케이크", "진하게 구운 바스크 치즈케이크 한 판", "basque-cheesecake"),
-           ("sz-strawberry-cake", "딸기 생크림 케이크 (홀)", 47700, "케이크", "생딸기와 생크림을 층층이 올린 홀케이크", "strawberry-cake"),
-           ("sz-acai", "아사이볼", 17800, "브런치", "아사이베리에 딸기·바나나·망고·블루베리와 그래놀라를 올린 볼", "acai-bowl"),
-           ("sz-salad", "닭가슴살 샐러드", 8900, "브런치", "닭가슴살과 제철 채소의 샐러드", "chicken-salad"),
-           ("sz-stollen", "슈톨렌 (소)", 19900, "케이크", "크리스마스를 기다리며 한 조각씩 먹는 독일 빵, 시즌 신메뉴", "stollen")],
-          mains=("커피", "음료", "브런치"),
-          pairs=[("sz-piccolo", "sz-saltbread"), ("sz-americano", "sz-nurungji"), ("sz-latte", "sz-canele"),
-                 ("sz-acai", "sz-blueberry"), ("sz-milktea", "sz-garlic"), ("sz-americano", "sz-bagel")],
-          new_item="sz-stollen", members=100, per_day=(36, 50), lunch_share=0.5, takeout_share=0.45, kiosk_share=0.6,
-          slots=((8.2, 12.5), (12.5, 20.5))),
-    _cafe("beghall", "베그홀", "456-78-90123",
-          "장충동 골목 안, 영화관처럼 불을 낮춘 디저트 카페. 혼자 작업하기 좋고 저녁 6시부터는 수제 맥주도 있어요.",
-          "09:00~22:00",
-          [("bg-americano", "아메리카노", 4500, "커피", "고소한 블렌드의 아메리카노", "americano"),
-           ("bg-latte", "카페라떼", 5000, "커피", "블렌드 에스프레소와 우유의 라떼", "latte"),
-           ("bg-lemoncoffee", "레몬커피", 6000, "커피", "레몬청과 탄산수 위에 에스프레소를 띄운 시그니처, 아샷추보다 상큼해요", "espresso-tonic-2"),
-           ("bg-decaf", "디카페인 아메리카노", 5000, "커피", "카페인을 뺀 원두로 내린 아메리카노", "long-black"),
-           ("bg-drip", "오늘의 드립커피", 6000, "커피", "그날 고른 원두를 핸드드립으로", "pour-over-2"),
-           ("bg-matcha", "교토 말차라떼", 6800, "음료", "교토산 말차의 쌉싸름한 맛을 살린 라떼", "matcha-latte"),
-           ("bg-milktea", "밀크티", 6000, "음료", "홍차를 진하게 우린 밀크티", "milk-tea"),
-           ("bg-squash", "레몬스퀴시", 6000, "음료", "레몬을 통째로 갈아 넣은 새콤한 레몬 음료", "lemon-squash"),
-           ("bg-tigre", "티그레", 4000, "디저트", "가운데에 초콜릿 가나슈를 채운 아몬드 피낭시에, 겉은 바삭 속은 쫀득", "tigre"),
-           ("bg-financier", "휘낭시에", 3500, "디저트", "태운 버터 향이 진한 휘낭시에", "financier"),
-           ("bg-fig-financier", "무화과 휘낭시에", 4000, "디저트", "무화과 조각을 넣어 구운 휘낭시에", "financier-2"),
-           ("bg-levain", "르뱅쿠키", 4000, "디저트", "두툼하게 구운 뉴욕식 초코칩 쿠키", "levain-cookie"),
-           ("bg-pudding", "커스터드 푸딩", 5000, "디저트", "캐러멜 소스를 얹은 단단한 옛날 푸딩", "pudding"),
-           ("bg-scone", "스콘", 4000, "디저트", "버터 향 가득한 플레인 스콘", "scone-2"),
-           ("bg-butterstick", "소금버터스틱", 3500, "디저트", "버터를 넣고 길게 구운 소금빵 스틱", "butter-stick"),
-           ("bg-jambon", "잠봉버터스틱", 6500, "디저트", "잠봉 햄과 버터를 넣은 바게트 스틱", "jambon-beurre"),
-           ("bg-focaccia", "포카치아 크림치즈 샌드위치", 8500, "샌드위치", "직접 구운 포카치아에 크림치즈와 채소를 넣은 샌드위치", "focaccia-sandwich"),
-           ("bg-paleale", "페일에일", 7000, "맥주", "저녁 6시부터, 시트러스 향의 수제 페일에일", "pale-ale"),
-           ("bg-ipa", "IPA", 7500, "맥주", "저녁 6시부터, 홉의 쌉쌀함이 진한 수제 IPA", "ipa"),
-           ("bg-weizen", "바이젠", 7000, "맥주", "저녁 6시부터, 바나나 향이 부드러운 밀맥주", "weizen"),
-           ("bg-pumpkin", "펌킨파이", 5500, "디저트", "단호박 필링을 채워 구운 파이, 가을 한정 신메뉴", "pumpkin-pie")],
-          mains=("커피", "음료", "맥주"),
-          pairs=[("bg-lemoncoffee", "bg-tigre"), ("bg-americano", "bg-financier"), ("bg-latte", "bg-levain"),
-                 ("bg-milktea", "bg-scone"), ("bg-americano", "bg-focaccia"), ("bg-ipa", "bg-jambon")],
-          new_item="bg-pumpkin", late=("bg-paleale", "bg-ipa", "bg-weizen"), members=60, per_day=(18, 28),
-          lunch_share=0.45, takeout_share=0.2, kiosk_share=0.6, slots=((9.3, 13.5), (13.5, 21.6))),
-    _cafe("chet", "커피chet", "567-89-01234",
-          "호텔 1층의 스페셜티 필터커피 바. 시그니처 음료마다 쳇 베이커가 부른 노래 이름을 붙였어요.",
-          "08:00~20:00",
-          [("ct-almostblue", "ALMOST BLUE", 6500, "시그니처", "블루베리 콤포트 위에 우유와 에스프레소를 층층이 올린 라떼", "iced-latte-2"),
-           ("ct-getlost", "LET'S GET LOST", 6500, "시그니처", "흑당 시럽과 시나몬 크림을 얹은 아이스 라떼", "cinnamon-latte-2"),
-           ("ct-valentine", "MY FUNNY VALENTINE", 6500, "시그니처", "딸기청 우유 위에 바닐라 크림과 에스프레소를 올린 라떼", "strawberry-latte-2"),
-           ("ct-timeafter", "TIME AFTER TIME", 6500, "시그니처", "솔티 캐러멜 크림을 올린 더블샷 라떼", "caramel-latte"),
-           ("ct-chorok", "초록 (CHOROK)", 6500, "시그니처", "제주 말차에 쑥 크림을 올린 커피 없는 라떼", "matcha-latte"),
-           ("ct-someone", "LIKE SOMEONE IN LOVE", 6000, "시그니처", "오렌지 껍질 향을 입힌 에스프레소 토닉", "espresso-tonic"),
-           ("ct-notforme", "BUT NOT FOR ME", 6000, "시그니처", "다크 초콜릿과 에스프레소를 섞은 진한 모카", "mocha"),
-           ("ct-anotheryou", "ANOTHER YOU", 6000, "시그니처", "연유 크림과 구운 견과를 얹은 아인슈페너", "einspanner-3"),
-           ("ct-fallinlove", "FALL IN LOVE", 6000, "시그니처", "얼그레이 밀크 크림을 띄운 콜드브루", "coldbrew"),
-           ("ct-strawberry-matcha", "딸기 말차", 6500, "말차", "딸기청 우유 위에 말차를 부은 라떼", "strawberry-matcha"),
-           ("ct-blueberry-matcha", "블루베리 말차", 6500, "말차", "블루베리 콤포트와 말차 라떼", "blueberry-ade"),
-           ("ct-filter", "오늘의 싱글오리진 필터", 7000, "필터커피", "매일 바뀌는 싱글오리진을 한 잔씩 내리는 필터커피", "pour-over"),
-           ("ct-americano", "아메리카노", 5000, "커피", "달콤한 산미가 도는 하우스 블렌드 아메리카노", "americano"),
-           ("ct-latte", "카페라떼", 5500, "커피", "하우스 블렌드 에스프레소와 우유의 라떼", "latte"),
-           ("ct-blend-rest", "쉼표 블렌드 원두 200g", 12000, "원두", "고소함 뒤에 스톤프루트의 산미가 오는 블렌드 원두", "coffee-beans"),
-           ("ct-blend-night", "푸른밤 블렌드 원두 200g", 14000, "원두", "깊고 풍부한 과일 향의 프루티 블렌드 원두", "coffee-beans"),
-           ("ct-blend-dream", "꿈결 블렌드 원두 200g", 13000, "원두", "고소하게 시작해 과일 여운으로 끝나는 밸런스 블렌드 원두", "coffee-beans"),
-           ("ct-dripbag", "드립백", 1900, "원두", "집에서 내려 마시는 하우스 블렌드 드립백 한 개", "drip-bag"),
-           ("ct-canele", "바닐라 까눌레", 3800, "디저트", "바닐라빈을 넣어 구운 까눌레", "canele-2"),
-           ("ct-pound", "레몬 파운드", 4500, "디저트", "레몬 글레이즈를 바른 촉촉한 파운드케이크", "pound-cake"),
-           ("ct-cookie", "다크 초콜릿 쿠키", 3500, "디저트", "다크 초콜릿을 큼직하게 넣은 쿠키", "choco-cookie-2"),
-           ("ct-autumn", "AUTUMN LEAVES", 6500, "시그니처", "군밤 크림과 메이플 시럽을 올린 라떼, 가을 한정 신메뉴", "chestnut-latte-2")],
-          mains=("시그니처", "커피", "필터커피", "말차"),
-          pairs=[("ct-almostblue", "ct-canele"), ("ct-filter", "ct-pound"), ("ct-americano", "ct-cookie"),
-                 ("ct-filter", "ct-dripbag"), ("ct-timeafter", "ct-canele"), ("ct-notforme", "ct-cookie")],
-          new_item="ct-autumn", members=70, per_day=(22, 32), lunch_share=0.5, takeout_share=0.35, kiosk_share=0.4,
-          slots=((8.2, 12.0), (12.0, 19.6))),
-    _cafe("pair", "cafe페어", "678-90-12345",
-          "장충동의 작은 드립커피 집. 시나몬라떼와 스콘이 대표 메뉴고 반려견과 함께 와도 돼요. 이번 달에 문 열었어요.",
-          "10:00~21:00",
-          [("pr-americano", "아메리카노", 4500, "커피", "오페라·썸머 블렌드 중에서 골라 내리는 아메리카노", "americano"),
-           ("pr-small-latte", "스몰라떼", 4800, "커피", "우유를 적게 넣어 커피 맛이 진한 작은 라떼", "flat-white-2"),
-           ("pr-latte", "라떼", 5000, "커피", "블렌드 에스프레소와 우유의 라떼", "latte"),
-           ("pr-vanilla", "바닐라라떼", 5500, "커피", "바닐라 시럽을 넣은 달콤한 라떼", "iced-latte"),
-           ("pr-cinnamon", "시나몬라떼", 6000, "커피", "시나몬 향이 은은한 시그니처 라떼, 오트 밀크로 바꿀 수 있어요", "cinnamon-latte"),
-           ("pr-almond", "아몬드라떼", 5500, "커피", "아몬드 밀크로 만든 고소한 라떼", "almond-latte"),
-           ("pr-einspanner", "아인슈페너", 5500, "커피", "에스프레소 위에 크림을 올린 아인슈페너", "einspanner-3"),
-           ("pr-coldbrew", "콜드브루", 5000, "커피", "찬물로 오래 내린 콜드브루", "coldbrew"),
-           ("pr-filter", "필터 커피", 6500, "커피", "원두 향을 맡아 보고 골라 내리는 핸드드립", "pour-over-3"),
-           ("pr-jujube", "대추라떼", 7000, "음료", "대추를 오래 고아 만든 페이스트에 우유를 섞은 라떼", "jujube-latte"),
-           ("pr-raspberry", "라즈베리 페어", 5500, "음료", "라즈베리 퓨레와 우유 위에 크림을 올린 시그니처 음료", "strawberry-latte-2"),
-           ("pr-chocolate", "초콜릿", 6000, "음료", "진한 초콜릿을 녹인 음료", "hot-chocolate-2"),
-           ("pr-matcha", "말차라떼", 5500, "음료", "말차를 곱게 풀어 우유와 섞은 라떼", "matcha-latte"),
-           ("pr-lemontea", "레몬차", 6000, "음료", "직접 담근 레몬청으로 만든 차", "citrus-tea"),
-           ("pr-lemonade", "레몬에이드", 6000, "음료", "직접 담근 레몬청에 탄산을 더한 에이드", "lemonade"),
-           ("pr-organic", "유기농차", 5500, "음료", "유기농 허브차 (캐모마일·페퍼민트·루이보스)", "black-tea"),
-           ("pr-scone", "스콘 with 잼", 4500, "디저트", "이즈니 버터로 구운 플레인 스콘과 잼", "scone"),
-           ("pr-earlgrey-scone", "얼그레이 스콘 with 오렌지잼", 5000, "디저트", "얼그레이 찻잎을 넣은 스콘과 오렌지잼", "scone-3"),
-           ("pr-applecookie", "애플잼 쿠키", 3500, "디저트", "사과잼을 올려 구운 쿠키", "cookie-2"),
-           ("pr-milktea", "[시즈널] 밀크티", 6500, "음료", "직접 끓인 로얄 밀크티, 가을 한정", "milk-tea-3")],
-          mains=("커피", "음료"),
-          pairs=[("pr-cinnamon", "pr-earlgrey-scone"), ("pr-americano", "pr-scone"), ("pr-filter", "pr-applecookie"),
-                 ("pr-latte", "pr-scone")],
-          new_item="pr-milktea", members=35, per_day=(12, 20), lunch_share=0.4, takeout_share=0.3, history_days=30,
-          slots=((10.3, 14.0), (14.0, 20.6))),
+STORES: list[Restaurant] = [
+    Restaurant("hansik", "오이네 한식당", "123-45-67890", "제주 엄마 손맛 그대로, 매일 새로 끓이는 찌개와 정식.", "11:00~21:00 (브레이크 15:00~17:00)", 12,
+               [("hs-kimchi", "김치찌개", 9000, "찌개", "1년 묵은지와 돼지고기를 넣고 푹 끓인 얼큰한 김치찌개"),
+                ("hs-doenjang", "된장찌개", 9000, "찌개", "제주 재래된장에 두부·애호박·바지락을 넣은 구수한 된장찌개"),
+                ("hs-sundubu", "순두부찌개", 9500, "찌개", "몽글몽글 순두부에 해물을 넣은 매콤한 찌개, 날계란 포함"),
+                ("hs-budae", "부대찌개", 10000, "찌개", "햄·소시지·라면사리가 들어간 진한 부대찌개"),
+                ("hs-jeyuk", "제육볶음 정식", 11000, "정식", "고추장 양념 돼지고기 볶음과 밥·국·반찬"),
+                ("hs-mackerel", "고등어구이 정식", 12000, "정식", "제주 고등어를 노릇하게 구운 생선구이 정식"),
+                ("hs-bulgogi", "불고기 정식", 12000, "정식", "달콤한 간장 양념 소불고기와 밥·국·반찬"),
+                ("hs-tteokgalbi", "떡갈비 정식", 13000, "정식", "한우 섞은 수제 떡갈비 두 장과 반찬"),
+                ("hs-galchi", "갈치조림", 15000, "일품", "제주 은갈치와 무를 매콤하게 졸인 조림"),
+                ("hs-bibim", "비빔밥", 9000, "식사", "제철 나물과 고추장, 계란후라이를 올린 비빔밥"),
+                ("hs-dolsot", "돌솥비빔밥", 10000, "식사", "뜨거운 돌솥에 누룽지까지 즐기는 비빔밥"),
+                ("hs-yukgaejang", "육개장", 10000, "식사", "소고기와 대파를 듬뿍 넣은 얼큰한 육개장"),
+                ("hs-galbitang", "갈비탕", 13000, "식사", "소갈비를 오래 고아 낸 맑고 진한 갈비탕"),
+                ("hs-kimchijeon", "김치전", 12000, "일품", "바삭하게 부친 묵은지 김치전"),
+                ("hs-pajeon", "해물파전", 15000, "일품", "쪽파와 오징어·새우를 듬뿍 넣은 해물파전"),
+                ("hs-gyeranmari", "계란말이", 8000, "사이드", "채소를 넣어 도톰하게 만 계란말이"),
+                ("hs-egg", "계란후라이", 1500, "사이드", "반숙 계란후라이 하나"),
+                ("hs-sikhye", "식혜", 3000, "음료", "직접 만든 살얼음 식혜"),
+                ("hs-makgeolli", "막걸리", 5000, "주류", "제주 생막걸리 한 병"),
+                ("hs-makguksu", "들기름 막국수", 9000, "식사", "강원 메밀면에 들기름과 김가루를 듬뿍, 새로 나온 여름 메뉴")]
+               + _s("staple-rice", "staple-cola", "staple-cider", "staple-soju", "staple-beer"),
+               mains=("찌개", "정식", "식사"),
+               pairs=[("hs-kimchi", "staple-rice"), ("hs-doenjang", "staple-rice"), ("hs-sundubu", "staple-rice"),
+                      ("hs-budae", "staple-rice"), ("hs-jeyuk", "hs-egg"), ("hs-pajeon", "hs-makgeolli"),
+                      ("hs-kimchijeon", "hs-makgeolli"), ("hs-galchi", "staple-soju")],
+               new_item="hs-makguksu", members=80, per_day=(20, 30)),
+    Restaurant("bbq", "돌담 흑돼지", "234-56-78901", "제주 흑돼지를 직접 숙성해 숯불에 구워 드려요.", "16:00~23:00", 14,
+               [("bb-ogyeop", "흑돼지 오겹살 (200g)", 18000, "고기", "껍질째 두툼하게 썬 제주 흑돼지 오겹살"),
+                ("bb-moksal", "흑돼지 목살 (200g)", 17000, "고기", "육즙 가득한 흑돼지 목살"),
+                ("bb-hangjeong", "항정살 (150g)", 16000, "고기", "꼬들꼬들한 식감의 흑돼지 항정살"),
+                ("bb-gabri", "가브리살 (150g)", 16000, "고기", "마블링 좋은 흑돼지 가브리살"),
+                ("bb-yangnyeom", "양념갈비 (300g)", 16000, "고기", "과일로 재운 달콤한 돼지 양념갈비"),
+                ("bb-skin", "돼지껍데기", 9000, "고기", "쫄깃하게 구워 콩가루에 찍어 먹는 껍데기"),
+                ("bb-doenjang", "고깃집 된장찌개", 5000, "식사", "차돌을 넣은 진한 된장찌개"),
+                ("bb-kimchi", "묵은지 김치찌개", 6000, "식사", "고기 굽고 남은 기름에 끓인 김치찌개"),
+                ("bb-naengmyeon", "물냉면", 8000, "식사", "새콤한 육수의 시원한 물냉면"),
+                ("bb-bibimnaeng", "비빔냉면", 8000, "식사", "매콤달콤 양념의 비빔냉면"),
+                ("bb-fried-rice", "볶음밥", 3000, "식사", "불판에 김치와 볶아 먹는 볶음밥"),
+                ("bb-gyeranjjim", "계란찜", 4000, "사이드", "뚝배기에 폭신하게 부풀린 계란찜"),
+                ("bb-ssam", "쌈 추가", 2000, "사이드", "상추·깻잎·명이나물 추가"),
+                ("bb-highball", "하이볼", 7000, "주류", "레몬을 넣은 위스키 하이볼"),
+                ("bb-shoulder", "흑돼지 숄더랙 (300g)", 22000, "고기", "뼈째 굽는 흑돼지 어깨 갈비, 이달의 신메뉴")]
+               + _s("staple-rice", "staple-cola", "staple-cider", "staple-soju", "staple-beer"),
+               mains=("고기",),
+               pairs=[("bb-ogyeop", "bb-doenjang"), ("bb-moksal", "bb-fried-rice"), ("bb-ogyeop", "staple-soju"),
+                      ("bb-moksal", "staple-beer"), ("bb-hangjeong", "bb-naengmyeon"), ("bb-yangnyeom", "staple-rice"),
+                      ("bb-skin", "staple-soju")],
+               new_item="bb-shoulder", members=65, per_day=(14, 22), lunch_share=0.0, takeout_share=0.05,
+               slots=((17.0, 18.5), (18.5, 21.8))),
+    Restaurant("bunsik", "한라 분식", "345-67-89012", "학교 앞 그 맛, 김밥은 주문 즉시 말아요.", "10:00~20:00", 8,
+               [("bs-gimbap", "기본 김밥", 4000, "김밥", "햄·계란·단무지·시금치를 넣은 기본 김밥"),
+                ("bs-tuna", "참치 김밥", 5000, "김밥", "참치마요가 듬뿍 들어간 김밥"),
+                ("bs-cheese", "치즈 김밥", 5000, "김밥", "슬라이스 치즈를 두 장 넣은 고소한 김밥"),
+                ("bs-tteokbokki", "떡볶이", 5000, "떡볶이", "쌀떡에 어묵을 넣은 매콤달콤 떡볶이"),
+                ("bs-rose", "로제 떡볶이", 7000, "떡볶이", "크림과 고추장을 섞은 부드러운 로제 떡볶이"),
+                ("bs-sundae", "순대", 5000, "사이드", "찹쌀순대와 간·허파 모둠"),
+                ("bs-twigim", "튀김 모둠", 5000, "사이드", "김말이·오징어·고구마 튀김 모둠"),
+                ("bs-ramyeon", "라면", 5000, "면", "계란과 파를 넣은 얼큰한 라면"),
+                ("bs-cheese-ramyeon", "치즈 라면", 6000, "면", "치즈를 올린 라면"),
+                ("bs-jjolmyeon", "쫄면", 7000, "면", "채소를 듬뿍 올린 새콤달콤 쫄면"),
+                ("bs-udon", "우동", 6000, "면", "가쓰오 국물의 따끈한 우동"),
+                ("bs-donkatsu", "돈까스", 9000, "식사", "바삭하게 튀긴 수제 등심 돈까스"),
+                ("bs-omurice", "오므라이스", 8500, "식사", "케첩볶음밥을 부드러운 계란으로 감싼 오므라이스"),
+                ("bs-kimchi-rice", "김치볶음밥", 7500, "식사", "계란후라이를 올린 김치볶음밥"),
+                ("bs-eomuktang", "어묵탕", 6000, "사이드", "꼬치 어묵과 무를 넣은 어묵탕"),
+                ("bs-coolpis", "쿨피스", 1500, "음료", "떡볶이와 찰떡궁합 쿨피스"),
+                ("bs-mala", "마라 떡볶이", 7500, "떡볶이", "얼얼한 마라 소스로 볶은 떡볶이, 신메뉴")]
+               + _s("staple-cola", "staple-cider"),
+               mains=("김밥", "떡볶이", "면", "식사"),
+               pairs=[("bs-tteokbokki", "bs-gimbap"), ("bs-tteokbokki", "bs-twigim"), ("bs-tteokbokki", "bs-sundae"),
+                      ("bs-ramyeon", "bs-gimbap"), ("bs-rose", "bs-cheese"), ("bs-tteokbokki", "bs-coolpis")],
+               new_item="bs-mala", members=70, per_day=(22, 34), lunch_share=0.55, takeout_share=0.45,
+               slots=((11.3, 14.0), (15.5, 19.5))),
+    Restaurant("cafe", "오름 카페 & 브런치", "456-78-90123", "오름이 보이는 창가에서 브런치와 스페셜티 커피.", "09:00~19:00", 10,
+               [("cf-americano", "아메리카노", 4500, "커피", "산미가 산뜻한 오늘의 원두 아메리카노"),
+                ("cf-latte", "카페라떼", 5000, "커피", "고소한 우유와 에스프레소"),
+                ("cf-vanilla", "바닐라 라떼", 5500, "커피", "바닐라빈 시럽을 넣은 달콤한 라떼"),
+                ("cf-coldbrew", "콜드브루", 5500, "커피", "18시간 우려낸 부드러운 콜드브루"),
+                ("cf-matcha", "제주 말차 라떼", 6000, "음료", "제주 유기농 말차로 만든 라떼"),
+                ("cf-gyul-ade", "감귤 에이드", 6500, "음료", "제주 감귤청에 탄산을 더한 에이드"),
+                ("cf-hallabong-tea", "한라봉 티", 6000, "음료", "직접 담근 한라봉청 차"),
+                ("cf-croffle", "크로플", 6000, "디저트", "버터 크루아상 생지를 와플로 구워 아이스크림 한 스쿱"),
+                ("cf-croissant", "버터 크루아상", 4000, "베이커리", "프랑스 버터로 겹겹이 구운 크루아상"),
+                ("cf-saltbread", "소금빵", 3500, "베이커리", "버터 풍미 가득한 소금빵"),
+                ("cf-carrot-cake", "당근 케이크", 6500, "디저트", "크림치즈 프로스팅 당근 케이크"),
+                ("cf-basque", "바스크 치즈케이크", 7000, "디저트", "겉을 그을린 진한 치즈케이크"),
+                ("cf-tiramisu", "티라미수", 6500, "디저트", "마스카포네 크림 티라미수"),
+                ("cf-ricotta", "리코타 샐러드", 11000, "브런치", "수제 리코타 치즈와 제철 채소 샐러드"),
+                ("cf-benedict", "에그 베네딕트", 14000, "브런치", "수란과 홀랜다이즈 소스를 올린 잉글리시 머핀"),
+                ("cf-french-toast", "프렌치토스트", 12000, "브런치", "브리오슈로 만든 촉촉한 프렌치토스트와 베리"),
+                ("cf-avocado", "아보카도 샌드위치", 12000, "브런치", "아보카도와 수란을 올린 오픈 샌드위치"),
+                ("cf-fig-bagel", "무화과 크림치즈 베이글", 6500, "베이커리", "무화과 잼과 크림치즈를 듬뿍 바른 베이글, 신메뉴")],
+               mains=("커피", "음료", "브런치"),
+               pairs=[("cf-americano", "cf-croffle"), ("cf-latte", "cf-saltbread"), ("cf-americano", "cf-basque"),
+                      ("cf-benedict", "cf-americano"), ("cf-french-toast", "cf-latte"), ("cf-vanilla", "cf-carrot-cake")],
+               new_item="cf-fig-bagel", members=85, per_day=(26, 38), lunch_share=0.5, takeout_share=0.35,
+               slots=((9.5, 12.5), (13.0, 17.5))),
+    Restaurant("chinese", "바다향 중화요리", "567-89-01234", "새벽에 받은 해산물로 끓이는 짬뽕이 자랑이에요.", "11:00~21:30", 12,
+               [("cn-jjajang", "짜장면", 7000, "면", "춘장을 볶아 만든 정통 짜장면"),
+                ("cn-ganjjajang", "간짜장", 8000, "면", "주문 즉시 볶는 고소한 간짜장"),
+                ("cn-jjamppong", "짬뽕", 8500, "면", "홍합·오징어를 넣은 얼큰한 해물 짬뽕"),
+                ("cn-samseon", "삼선짬뽕", 11000, "면", "새우·관자·전복까지 넣은 삼선짬뽕"),
+                ("cn-fried-rice", "볶음밥", 8000, "밥", "고슬고슬 볶은 계란 볶음밥과 짜장 소스"),
+                ("cn-japchae-rice", "잡채밥", 9000, "밥", "고추잡채를 올린 덮밥"),
+                ("cn-mapa", "마파두부밥", 9000, "밥", "얼얼한 산초 향의 마파두부 덮밥"),
+                ("cn-tangsuyuk-s", "탕수육 (소)", 16000, "요리", "바삭한 찹쌀 탕수육과 새콤달콤 소스"),
+                ("cn-tangsuyuk-m", "탕수육 (중)", 22000, "요리", "여럿이 나눠 먹는 찹쌀 탕수육"),
+                ("cn-kkanpung", "깐풍기", 24000, "요리", "매콤달콤 마늘 소스의 닭튀김"),
+                ("cn-shrimp", "깐쇼새우", 26000, "요리", "칠리 소스에 볶은 큼직한 새우"),
+                ("cn-yuringi", "유린기", 22000, "요리", "간장 소스를 끼얹은 바삭한 닭튀김"),
+                ("cn-gunmandu", "군만두", 6000, "요리", "직접 빚어 바삭하게 구운 군만두"),
+                ("cn-goguma", "고추잡채", 20000, "요리", "꽃빵과 함께 먹는 고추잡채"),
+                ("cn-kaoliang", "고량주", 12000, "주류", "향이 진한 연태 고량주"),
+                ("cn-tsingtao", "칭따오", 6000, "주류", "중식과 어울리는 칭따오 맥주"),
+                ("cn-chadol", "차돌 짬뽕", 10000, "면", "구운 차돌박이를 듬뿍 올린 짬뽕, 신메뉴")]
+               + _s("staple-cola", "staple-cider"),
+               mains=("면", "밥"),
+               pairs=[("cn-jjajang", "cn-tangsuyuk-s"), ("cn-jjamppong", "cn-gunmandu"), ("cn-jjajang", "cn-jjamppong"),
+                      ("cn-tangsuyuk-m", "cn-kaoliang"), ("cn-kkanpung", "cn-tsingtao"), ("cn-fried-rice", "cn-jjamppong")],
+               new_item="cn-chadol", members=70, per_day=(20, 30), takeout_share=0.25),
+    Restaurant("salad", "그린볼 샐러드", "678-90-12345", "제주 채소로 만드는 포케와 샐러드, 이번 달에 문 열었어요.", "10:30~20:00", 8,
+               [("gb-caesar", "시저 샐러드", 9900, "샐러드", "로메인과 파르메산, 수제 크루통의 시저 샐러드"),
+                ("gb-salmon-poke", "연어 포케", 12900, "포케", "생연어와 아보카도, 현미밥 포케"),
+                ("gb-chicken-poke", "닭가슴살 포케", 11900, "포케", "수비드 닭가슴살과 퀴노아 포케"),
+                ("gb-tofu-poke", "두부 포케", 11500, "포케", "구운 두부와 병아리콩의 비건 포케"),
+                ("gb-ricotta", "리코타 볼", 10900, "샐러드", "리코타 치즈와 견과류, 베리 샐러드"),
+                ("gb-greek", "그릭요거트 볼", 7900, "샐러드", "꾸덕한 그릭요거트에 그래놀라와 꿀"),
+                ("gb-pasta", "콜드 파스타", 10900, "샐러드", "바질 페스토로 버무린 차가운 파스타 샐러드"),
+                ("gb-wrap", "비건 랩", 8900, "랩", "후무스와 구운 채소를 말은 통밀 랩"),
+                ("gb-soup", "오늘의 수프", 5500, "사이드", "매일 바뀌는 채소 수프"),
+                ("gb-kombucha", "콤부차", 4900, "음료", "유기농 콤부차"),
+                ("gb-smoothie", "그린 스무디", 6500, "음료", "케일·바나나·사과 스무디"),
+                ("gb-icetea", "아이스티", 3900, "음료", "직접 우린 복숭아 아이스티"),
+                ("gb-sparkling", "탄산수", 2500, "음료", "레몬 탄산수")],
+               mains=("샐러드", "포케", "랩"),
+               pairs=[("gb-salmon-poke", "gb-kombucha"), ("gb-caesar", "gb-soup"), ("gb-chicken-poke", "gb-smoothie")],
+               members=40, per_day=(10, 18), lunch_share=0.7, takeout_share=0.5, history_days=30),
 ]
 
 
 # --- how each store works and what its floor looks like (24 x 14 grid cells) -----------------
 
 STYLE = {  # service mode, table time limit (minutes, 0 none), takeout, colour theme, kiosk
-    "corners": ("prepay", 0, True, "charcoal", True), "milip": ("prepay", 0, True, "teal", True),
-    "susanna": ("prepay", 0, True, "terracotta", True), "beghall": ("prepay", 0, True, "plum", True),
-    "chet": ("prepay", 0, True, "navy", True), "pair": ("prepay", 0, True, "olive", True),
+    "hansik": ("postpay", 0, True, "olive", False), "bbq": ("postpay", 120, False, "charcoal", False),
+    "bunsik": ("prepay", 0, True, "terracotta", True), "cafe": ("prepay", 0, True, "navy", True),
+    "chinese": ("postpay", 0, True, "plum", False), "salad": ("prepay", 0, True, "teal", True),
 }
-PHOTOS = Path(__file__).resolve().parents[2] / "apps" / "static" / "menu"  # one JPEG per photo name, credits in credits.md
+PHOTOS = Path(__file__).resolve().parents[2] / "apps" / "static" / "menu"  # one JPEG per menu id, with credits.json
 LOGOS = Path(__file__).resolve().parents[2] / "apps" / "static" / "logos"  # one SVG mark per store key
-# Photos a team member supplies for a menu without a CC photo (named by menu id). They are not
-# cleared for the public mirror, so they live in the gitignored var folder of each machine.
+# Photos the team supplied for menus without a CC photo. They are not cleared for the public mirror,
+# so they live in the gitignored var folder of each machine (copy them there by hand).
 TEAM_PHOTOS = VAR / "menu_photos"
 
 
-def install_logo(store: Cafe, media_folder: Optional[Path]) -> bool:
+def install_logo(store: Restaurant, media_folder: Optional[Path]) -> bool:
     """Put the store's logo mark into its media folder as logo.svg (the screens inline it), once."""
     src = LOGOS / (store.key + ".svg")
     if media_folder is None or not src.is_file() or (media_folder / "logo.svg").is_file():
@@ -305,7 +245,7 @@ def install_logo(store: Cafe, media_folder: Optional[Path]) -> bool:
     return True
 
 
-def install_menu_photos(conn, seller_id: str, store: Cafe, media_folder: Optional[Path]) -> int:
+def install_menu_photos(conn, seller_id: str, store: Restaurant, media_folder: Optional[Path]) -> int:
     """Copy the demo photo of each menu into the store's media folder (next to its DB, like an
     upload) and register it as the menu's picture, once. Menus without a photo keep the
     placeholder. Returns how many were added."""
@@ -315,9 +255,9 @@ def install_menu_photos(conn, seller_id: str, store: Cafe, media_folder: Optiona
     added = 0
     now = _iso(dt.datetime.now(dt.timezone.utc))
     for item_id, *_ in store.menu:
-        src = TEAM_PHOTOS / (item_id + ".jpg")
+        src = PHOTOS / (item_id + ".jpg")
         if not src.is_file():
-            src = PHOTOS / (store.photo_of.get(item_id, item_id) + ".jpg")
+            src = TEAM_PHOTOS / (item_id + ".jpg")
         if have.get(item_id) or not src.is_file():
             continue
         media_folder.mkdir(parents=True, exist_ok=True)
@@ -338,91 +278,87 @@ def _f(zone, shape, x, y, w, h, name=None):
             "x": x, "y": y, "w": w, "h": h}
 
 
-def _corners():
-    """Five floors: roastery and pickup below, the order counter and floor seats on 2, the view above."""
-    one = [_f("1층", "kitchen", 0, 0, 7, 4, "로스팅실"), _f("1층", "counter", 9, 0, 6, 2, "픽업대"),
-           _f("1층", "stairs", 21, 0, 3, 4), _f("1층", "window", 0, 13, 18, 1, "통창 (사거리)"), _f("1층", "entrance", 20, 12, 4, 2)]
-    one += [_t("1층", "1바%d" % (k + 1), 1, "bar", 1 + k, 11, 1, 1) for k in range(8)]
-    one += [_t("1층", 101 + k, 2, "round", 10 + 3 * k, 5, 2, 2) for k in range(3)]
-    two = [_f("2층", "counter", 0, 0, 7, 2, "주문 카운터"), _f("2층", "kitchen", 0, 2, 7, 3, "커피 바"),
-           _f("2층", "stairs", 21, 0, 3, 4), _f("2층", "window", 0, 13, 24, 1, "통창")]
-    two += [_t("2층", "마루%d" % (k + 1), 4, "floor", 1 + 6 * k, 9, 5, 3) for k in range(3)]
-    two += [_t("2층", 201 + k, 2, "round", 10 + 3 * k, 1, 2, 2) for k in range(3)]
-    three = [_f("3층", "stairs", 21, 0, 3, 4), _f("3층", "restroom", 21, 5, 3, 2), _f("3층", "window", 0, 13, 24, 1, "통창 (DDP 뷰)")]
-    three += [_t("3층", 301 + k, 4, "square", 1 + 5 * k, 2, 3, 2) for k in range(4)]
-    three += [_t("3층", 305 + k, 2, "round", 1 + 4 * k, 7, 2, 2) for k in range(5)]
-    three += [_t("3층", "3바%d" % (k + 1), 1, "bar", 2 + k, 11, 1, 1) for k in range(10)]
-    four = [_f("4층", "stairs", 21, 0, 3, 4), _f("4층", "window", 0, 13, 24, 1, "통창 (DDP 뷰)")]
-    four += [_t("4층", 401 + k, 6, "rect", 1 + 7 * k, 2, 5, 2) for k in range(3)]
-    four += [_t("4층", 404 + k, 4, "booth", 1 + 6 * k, 8, 4, 2) for k in range(3)]
-    five = [_f("5층", "stairs", 21, 0, 3, 4), _f("5층", "restroom", 21, 5, 3, 2), _f("5층", "window", 0, 0, 20, 1, "루프 통창")]
-    five += [_t("5층", 501, 10, "rect", 2, 3, 8, 2), _t("5층", 502, 8, "rect", 12, 3, 7, 2)]
-    five += [_t("5층", 503 + k, 2, "round", 2 + 4 * k, 8, 2, 2) for k in range(4)]
-    return {"zones": ["1층", "2층", "3층", "4층", "5층"], "items": one + two + three + four + five}
+def _hansik():
+    hall = [_f("홀", "kitchen", 0, 0, 6, 3), _f("홀", "window", 8, 0, 15, 1, "창가"), _f("홀", "restroom", 0, 7, 2, 2),
+            _f("홀", "counter", 0, 11, 4, 1), _f("홀", "entrance", 20, 13, 3, 1)]
+    n = 1
+    for y in (1, 4):
+        for x in (8, 12, 16, 20):
+            hall.append(_t("홀", n, 4, "square", x, y, 3, 2)); n += 1
+    hall += [_t("홀", 9, 2, "square", 8, 8, 2, 2), _t("홀", 10, 2, "square", 11, 8, 2, 2), _t("홀", 11, 6, "rect", 15, 8, 5, 2)]
+    room = [_t("방", "방1", 8, "floor", 2, 2, 6, 4), _t("방", "방2", 8, "floor", 10, 2, 6, 4), _t("방", "방3", 6, "floor", 18, 2, 5, 4),
+            _f("방", "wall", 9, 0, 1, 7), _f("방", "wall", 17, 0, 1, 7), _f("방", "entrance", 10, 12, 4, 1, "방 복도")]
+    return {"zones": ["홀", "방"], "items": hall + room}
 
 
-def _milip():
-    """A narrow takeout shop at the station exit: a kiosk outside, a long counter, a few bar seats."""
-    shop = [_f("매장", "counter", 0, 0, 10, 2, "주문·픽업"), _f("매장", "kitchen", 0, 2, 10, 3, "커피 바"),
-            _f("매장", "selfbar", 12, 0, 4, 1, "빨대·컵홀더"), _f("매장", "selfbar", 19, 12, 5, 2, "바깥 키오스크"),
-            _f("매장", "entrance", 15, 12, 4, 2, "출입문 (7번 출구)"), _f("매장", "window", 0, 13, 14, 1, "통유리")]
-    shop += [_t("매장", "바%d" % (k + 1), 1, "bar", 1 + k, 11, 1, 1) for k in range(8)]
-    shop += [_t("매장", k + 1, 2, "square", 12 + 3 * k, 5, 2, 2) for k in range(3)]
-    return {"zones": ["매장"], "items": shop}
-
-
-def _susanna():
-    """A bakery hall with the bread shelves by the counter, and a terrace."""
-    hall = [_f("홀", "kitchen", 0, 0, 6, 4, "베이킹실"), _f("홀", "counter", 7, 0, 8, 2, "빵 진열대·주문"),
-            _f("홀", "selfbar", 16, 0, 4, 1, "트레이·집게"), _f("홀", "restroom", 0, 11, 2, 2), _f("홀", "entrance", 20, 12, 4, 2),
-            _f("홀", "window", 4, 13, 14, 1, "창가")]
-    hall += [_t("홀", k + 1, 2, "square", 8 + 3 * k, 4, 2, 2) for k in range(5)]
-    hall += [_t("홀", 6 + k, 4, "square", 8 + 4 * k, 8, 3, 2) for k in range(3)]
-    hall += [_t("홀", 9, 6, "rect", 1, 6, 5, 2)]
-    terrace = [_f("테라스", "entrance", 10, 0, 4, 1, "홀 출입문"), _f("테라스", "wall", 0, 13, 24, 1, "화단")]
-    terrace += [_t("테라스", "T%d" % (k + 1), 2, "round", 2 + 4 * k, 3, 2, 2) for k in range(5)]
-    terrace += [_t("테라스", "T%d" % (k + 6), 4, "round", 3 + 6 * k, 8, 3, 3) for k in range(3)]
+def _bbq():
+    hall = [_f("홀", "selfbar", 1, 9, 6, 1, "셀프바 (쌈채소)"), _f("홀", "kitchen", 8, 11, 6, 3, "주방·숯 준비"),
+            _f("홀", "restroom", 1, 12, 2, 2), _f("홀", "counter", 15, 12, 4, 1), _f("홀", "entrance", 21, 13, 3, 1)]
+    n = 1
+    for y in (1, 5):
+        for x in (1, 5, 9, 13):
+            hall.append(_t("홀", n, 4, "round", x, y, 3, 3)); n += 1
+    for y in (1, 4, 7):
+        hall.append(_t("홀", n, 6, "booth", 18, y, 5, 2)); n += 1
+    terrace = [_t("테라스", "T%d" % (k + 1), 4, "round", 2 + 5 * k, 2, 3, 3) for k in range(4)]
+    terrace += [_f("테라스", "entrance", 10, 12, 4, 1, "홀 출입문"), _f("테라스", "wall", 0, 7, 24, 1, "난간")]
     return {"zones": ["홀", "테라스"], "items": hall + terrace}
 
 
-def _beghall():
-    """A dim hall with lecture-room desks facing one way like cinema rows, and one private room."""
-    hall = [_f("홀", "counter", 0, 0, 6, 2, "주문 카운터"), _f("홀", "kitchen", 0, 2, 6, 3, "바"),
-            _f("홀", "wall", 8, 0, 14, 1, "스크린 벽"), _f("홀", "restroom", 0, 11, 2, 2), _f("홀", "entrance", 20, 12, 4, 2)]
+def _bunsik():
+    hall = [_f("홀", "counter", 0, 0, 6, 2, "주문 카운터"), _f("홀", "kitchen", 0, 2, 6, 5), _f("홀", "selfbar", 0, 9, 4, 1, "물·단무지"),
+            _f("홀", "window", 8, 13, 10, 1, "창가"), _f("홀", "entrance", 21, 13, 3, 1)]
     n = 1
-    for y in (3, 6, 9):  # cinema rows of two-seat desks
-        for x in (8, 12, 16):
-            hall.append(_t("홀", n, 2, "rect", x, y, 3, 1)); n += 1
-    hall += [_t("홀", "바%d" % (k + 1), 1, "bar", 21, 2 + k, 1, 1) for k in range(6)]
-    room = [_t("룸", "룸", 4, "square", 9, 4, 4, 3), _f("룸", "wall", 6, 2, 1, 8), _f("룸", "entrance", 9, 12, 3, 1, "룸 문")]
-    return {"zones": ["홀", "룸"], "items": hall + room}
-
-
-def _chet():
-    """A hotel lobby bar: seats along the filter-coffee bar, lounge tables, a door to the lobby."""
-    lobby = [_f("라운지", "kitchen", 0, 0, 10, 2, "필터커피 바"), _f("라운지", "counter", 11, 0, 4, 2, "주문"),
-             _f("라운지", "selfbar", 16, 0, 4, 1, "원두·드립백"), _f("라운지", "entrance", 20, 6, 4, 2, "호텔 로비"),
-             _f("라운지", "entrance", 10, 13, 4, 1, "길 쪽 문"), _f("라운지", "window", 0, 13, 9, 1, "창가")]
-    lobby += [_t("라운지", "바%d" % (k + 1), 1, "bar", 1 + k, 3, 1, 1) for k in range(8)]
-    lobby += [_t("라운지", k + 1, 2, "round", 1 + 4 * k, 6, 2, 2) for k in range(4)]
-    lobby += [_t("라운지", 5 + k, 4, "booth", 1 + 6 * k, 10, 4, 2) for k in range(3)]
-    return {"zones": ["라운지"], "items": lobby}
-
-
-def _pair():
-    """A small room: the drip bar, a handful of two-seat tables, a window ledge."""
-    hall = [_f("홀", "counter", 0, 0, 6, 2, "주문"), _f("홀", "kitchen", 0, 2, 6, 3, "드립 바"),
-            _f("홀", "selfbar", 0, 9, 3, 1, "강아지 물그릇"), _f("홀", "entrance", 20, 12, 4, 2), _f("홀", "window", 8, 13, 10, 1, "창가")]
-    hall += [_t("홀", k + 1, 2, "square", 8 + 4 * k, 2, 2, 2) for k in range(4)]
-    hall += [_t("홀", 5, 4, "square", 9, 7, 3, 2), _t("홀", 6, 2, "square", 14, 7, 2, 2)]
-    hall += [_t("홀", "창%d" % (k + 1), 1, "bar", 9 + k, 12, 1, 1) for k in range(6)]
+    for y in (1, 4):
+        for x in (9, 13, 17):
+            hall.append(_t("홀", n, 4, "square", x, y, 3, 2)); n += 1
+    hall += [_t("홀", 7, 2, "square", 9, 8, 2, 2), _t("홀", 8, 2, "square", 12, 8, 2, 2)]
+    hall += [_t("홀", "바%d" % (k + 1), 1, "bar", 9 + k, 12, 1, 1) for k in range(6)]
     return {"zones": ["홀"], "items": hall}
 
 
-PLANS = {"corners": _corners, "milip": _milip, "susanna": _susanna, "beghall": _beghall, "chet": _chet, "pair": _pair}
+def _cafe():
+    one = [_f("1층", "counter", 0, 0, 7, 2, "주문·픽업"), _f("1층", "kitchen", 0, 3, 5, 4, "주방"), _f("1층", "stairs", 0, 11, 2, 3, "2층 계단"),
+           _f("1층", "window", 8, 13, 12, 1, "오름 뷰 창"), _f("1층", "entrance", 21, 12, 3, 2)]
+    n = 1
+    for x in (9, 12, 15, 18):
+        one.append(_t("1층", n, 2, "round", x, 1, 2, 2)); n += 1
+    for x in (9, 13, 17):
+        one.append(_t("1층", n, 4, "square", x, 5, 3, 2)); n += 1
+    one += [_t("1층", "바%d" % (k + 1), 1, "bar", 9 + k, 12, 1, 1) for k in range(6)]
+    two = [_f("2층", "window", 6, 0, 16, 1, "통창"), _f("2층", "stairs", 21, 11, 2, 3, "계단"), _f("2층", "restroom", 18, 11, 2, 2)]
+    two += [_t("2층", 201 + k, 4, "booth", 1, 1 + 3 * k, 3, 2) for k in range(3)]
+    two += [_t("2층", 204 + k, 2, "round", 8 + 3 * k, 2, 2, 2) for k in range(3)]
+    two += [_t("2층", 207, 8, "rect", 8, 7, 6, 2)]
+    return {"zones": ["1층", "2층"], "items": one + two}
 
 
-def store_index(i: int) -> Cafe:
+def _chinese():
+    hall = [_f("홀", "kitchen", 0, 0, 7, 4, "주방 (웍)"), _f("홀", "restroom", 0, 6, 2, 2), _f("홀", "counter", 0, 11, 5, 2),
+            _f("홀", "entrance", 18, 13, 4, 1)]
+    n = 1
+    for y in (1, 4, 7):
+        for x in (9, 13, 17):
+            hall.append(_t("홀", n, 4, "square", x, y, 3, 2)); n += 1
+    hall += [_t("홀", 10, 6, "round", 21, 1, 3, 3), _t("홀", 11, 6, "round", 21, 5, 3, 3)]
+    rooms = [_t("룸", "룸1", 10, "round", 2, 2, 5, 5), _t("룸", "룸2", 8, "round", 10, 2, 5, 5), _t("룸", "룸3", 6, "rect", 18, 2, 5, 3),
+             _f("룸", "wall", 8, 0, 1, 9), _f("룸", "wall", 16, 0, 1, 9), _f("룸", "entrance", 10, 12, 4, 1, "룸 복도")]
+    return {"zones": ["홀", "룸"], "items": hall + rooms}
+
+
+def _salad():
+    hall = [_f("홀", "counter", 0, 0, 6, 2, "주문 카운터"), _f("홀", "kitchen", 0, 2, 6, 4, "샐러드 바"), _f("홀", "selfbar", 0, 8, 4, 1, "수저·소스"),
+            _f("홀", "window", 8, 11, 10, 1, "창가"), _f("홀", "entrance", 20, 12, 3, 2)]
+    hall += [_t("홀", 1 + k, 2, "square", 9 + 3 * k, 1, 2, 2) for k in range(4)]
+    hall += [_t("홀", 5, 4, "square", 9, 5, 3, 2), _t("홀", 6, 4, "square", 13, 5, 3, 2)]
+    hall += [_t("홀", "바%d" % (k + 1), 1, "bar", 9 + k, 10, 1, 1) for k in range(8)]
+    return {"zones": ["홀"], "items": hall}
+
+
+PLANS = {"hansik": _hansik, "bbq": _bbq, "bunsik": _bunsik, "cafe": _cafe, "chinese": _chinese, "salad": _salad}
+
+
+def store_index(i: int) -> Restaurant:
     return STORES[(i - 1) % len(STORES)]
 
 
@@ -438,8 +374,7 @@ class Member:
     section: str
     favourites: list[str]
     party: int
-    dinner: bool                # comes in the second slot (afternoon/evening)
-    bake: Optional[str] = None  # the dessert or bread they usually add
+    dinner: bool
     consent: bool = True        # agreed that their purchases may train the model (most do, not all)
 
 
@@ -454,35 +389,33 @@ def _pick_options(groups: list, rng: random.Random) -> dict:
     return picks
 
 
-def _members(store: Cafe, rng: random.Random) -> list[Member]:
+def _members(store: Restaurant, rng: random.Random) -> list[Member]:
     by_section: dict[str, list[str]] = {}
-    for item_id, _t, price, section, _d in store.menu:
-        if item_id != store.new_item and item_id not in store.late:
+    for item_id, _t, _p, section, _d in store.menu:
+        if item_id != store.new_item:
             by_section.setdefault(section, []).append(item_id)
     mains = [s for s in store.mains if s in by_section]
-    bakes = [i for s, ids in by_section.items() if s not in store.mains for i in ids
-             if next(r[2] for r in store.menu if r[0] == i) < RARE_PRICE]
     out = []
     for n in range(store.members):
-        gap = rng.choice([1, 2, 3, 4, 5, 7, 7, 10, 14])
+        gap = rng.choice([2, 3, 4, 5, 7, 7, 10, 14])
         section = rng.choice(mains)
         favs = rng.sample(by_section[section], k=min(2, len(by_section[section])))
         other = rng.choice(mains)
         favs += rng.sample(by_section[other], k=1)
         out.append(Member(phone="010%04d%04d" % (rng.randint(1000, 9999), rng.randint(1000, 9999)), gap=gap,
                           next_visit=rng.uniform(1, store.history_days), section=section, favourites=favs,
-                          party=rng.choice([1, 1, 1, 2, 2, 2, 3, 4]), dinner=rng.random() > store.lunch_share,
-                          bake=rng.choice(bakes) if bakes and rng.random() < 0.6 else None, consent=rng.random() < 0.85))
+                          party=rng.choice([1, 1, 2, 2, 2, 3, 4]), dinner=rng.random() > store.lunch_share,
+                          consent=rng.random() < 0.85))
     return out
 
 
-def _basket(store: Cafe, rng: random.Random, guests: int, member: Optional[Member], available: set[str],
+def _basket(store: Restaurant, rng: random.Random, guests: int, member: Optional[Member], available: set[str],
             popularity: dict[str, float]) -> list[tuple[str, int]]:
     menu = {i[0]: i for i in store.menu if i[0] in available}
     mains = [i for i, row in menu.items() if row[3] in store.mains]
     sides = [i for i, row in menu.items() if row[3] not in store.mains]
     lines: dict[str, int] = {}
-    for g in range(guests):  # a drink each
+    for g in range(guests):
         if member and g == 0 and rng.random() < 0.8:
             pick = rng.choice([f for f in member.favourites if f in menu] or mains)
         elif member and rng.random() < 0.35:
@@ -490,12 +423,10 @@ def _basket(store: Cafe, rng: random.Random, guests: int, member: Optional[Membe
         else:
             pick = rng.choices(mains, weights=[popularity.get(i, 1.0) for i in mains])[0]
         lines[pick] = lines.get(pick, 0) + 1
-    if member and member.bake in menu and rng.random() < 0.55:
-        lines[member.bake] = lines.get(member.bake, 0) + 1
     for a, b in store.pairs:
-        if a in lines and b in menu and rng.random() < 0.6:
-            lines[b] = lines.get(b, 0) + 1
-    if sides and rng.random() < 0.4:
+        if a in lines and b in menu and rng.random() < 0.65:
+            lines[b] = lines.get(b, 0) + (lines[a] if menu[b][3] in ("사이드", "식사") and menu[b][2] <= 1500 else 1)
+    if sides and rng.random() < 0.45:
         extra = rng.choices(sides, weights=[popularity.get(i, 1.0) for i in sides])[0]
         lines[extra] = lines.get(extra, 0) + 1
     if store.new_item in menu and rng.random() < 0.1:
@@ -503,7 +434,7 @@ def _basket(store: Cafe, rng: random.Random, guests: int, member: Optional[Membe
     return sorted(lines.items())
 
 
-def seed_store(conn, seller_id: str, store: Cafe, now: Optional[dt.datetime] = None,
+def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetime] = None,
                media_folder: Optional[Path] = None, salt_secret: Optional[str] = None) -> dict[str, int]:
     """Fill one store. The member salt is random unless `salt_secret` (the operator's own value,
     never in code) is given: then it is HMAC(secret, store key), so two runs repeat the same
@@ -518,7 +449,7 @@ def seed_store(conn, seller_id: str, store: Cafe, now: Optional[dt.datetime] = N
         accounts_service.signup_seller(conn, seller_id=seller_id, username=owner, display_name=store.name, password=PASSWORD,
                                        business_reg_no=store.reg_no, business_open_date="20190301", business_rep_name="데모")
     pos.settings(conn, seller_id)
-    mode, time_limit, takeout_ok, theme, kiosk = STYLE.get(store.key, ("prepay", 0, True, "olive", True))
+    mode, time_limit, takeout_ok, theme, kiosk = STYLE.get(store.key, ("postpay", 0, True, "olive", False))
     with conn:
         if salt_secret:
             conn.execute("UPDATE pos_settings SET member_salt = ? WHERE seller_id = ?",
@@ -535,19 +466,18 @@ def seed_store(conn, seller_id: str, store: Cafe, now: Optional[dt.datetime] = N
     for item_id, title, price, section, desc in store.menu:
         if orders_service.get_catalog_item_for_display(conn, seller_id=seller_id, item_id_local=item_id) is None:
             orders_service.register_catalog_item(conn, seller_id=seller_id, item_id_local=item_id, title_text=title,
-                                                 description_text=desc, category_path=["카페", section], display_price_minor=price)
+                                                 description_text=desc, category_path=["식당", section], display_price_minor=price)
         listed = _iso(new_from if item_id == store.new_item else start - dt.timedelta(days=1))
         _backdate_listing(conn, seller_id, item_id, listed)
     added["photos"] = install_menu_photos(conn, seller_id, store, media_folder)
     install_logo(store, media_folder)
+    for item_id, title, _price, section, _desc in store.menu:
+        pos.set_item_options(conn, seller_id, item_id, pos_options.groups_for(store.key, section, title))
     option_groups = {item_id: pos_options.groups_for(store.key, section, title) for item_id, title, _p, section, _d in store.menu}
-    for item_id, groups in option_groups.items():
-        pos.set_item_options(conn, seller_id, item_id, groups)
 
-    rng = random.Random("cafe-" + store.key)
+    rng = random.Random("restaurant-" + store.key)
     members = _members(store, rng)
-    popularity = {i[0]: rng.uniform(0.4, 2.0) * (0.12 if i[2] >= RARE_PRICE and i[3] not in store.mains else 1.0)
-                  for i in store.menu}
+    popularity = {i[0]: rng.uniform(0.4, 2.0) for i in store.menu}
     for a, _b in store.pairs:
         popularity[a] = popularity.get(a, 1.0) * 1.6
     existing = {r[0] for r in conn.execute("SELECT ticket_id FROM pos_tickets WHERE seller_id = ?", (seller_id,))}
@@ -557,7 +487,7 @@ def seed_store(conn, seller_id: str, store: Cafe, now: Optional[dt.datetime] = N
         day = today_kst - dt.timedelta(days=day_ago)
         drng = random.Random("%s/%s" % (store.key, day.isoformat()))
         weekend = day.weekday() >= 5
-        n = drng.randint(*store.per_day) + (drng.randint(3, 8) if weekend else 0)
+        n = drng.randint(*store.per_day) + (drng.randint(2, 6) if weekend else 0)
         visits: list[Optional[Member]] = [None] * n
         for m in members:  # members whose turn has come take a slot
             due = (now - dt.datetime.combine(day, dt.time(12), KST)).total_seconds() / 86400
@@ -573,7 +503,7 @@ def seed_store(conn, seller_id: str, store: Cafe, now: Optional[dt.datetime] = N
         for opened, k, member in plan:
             ticket_id = pos._id(seller_id, "ticket", day.isoformat(), str(k))
             takeout = takeout_ok and drng.random() < store.takeout_share
-            guests = 1 if takeout and drng.random() < 0.6 else (member.party if member else drng.choice([1, 1, 2, 2, 2, 3, 4]))
+            guests = 1 if takeout and drng.random() < 0.6 else (member.party if member else drng.choice([1, 2, 2, 2, 3, 4, 5]))
             if prepay:  # paid at the counter a minute or two after ordering
                 stay = dt.timedelta(minutes=drng.uniform(1, 3))
             else:
@@ -585,9 +515,7 @@ def seed_store(conn, seller_id: str, store: Cafe, now: Optional[dt.datetime] = N
             open_now = opened + stay > now
             if ticket_id in existing:
                 continue
-            hour = opened.astimezone(KST).hour + opened.astimezone(KST).minute / 60
-            available = {i[0] for i in store.menu if not (i[0] == store.new_item and opened < new_from)
-                         and not (i[0] in store.late and hour < LATE_FROM)}
+            available = {i[0] for i in store.menu if not (i[0] == store.new_item and opened < new_from)}
             lines = _basket(store, drng, guests, member, available, popularity)
             table = None
             if not takeout and not prepay:  # a free table that seats the party (the smallest such, like a host would)
@@ -598,8 +526,8 @@ def seed_store(conn, seller_id: str, store: Cafe, now: Optional[dt.datetime] = N
                     fit = min(t["seats"] for t in free)
                     snug = [t for t in free if t["seats"] <= max(fit, 4)]
                     table = snug[k % len(snug)]["no"]
-            # a kiosk store takes many counter orders at the kiosk (the history shows both devices)
-            channel = "kiosk" if kiosk and table is None and drng.random() < store.kiosk_share else "pos"
+            # a kiosk store takes most counter orders at the kiosk (the history shows both devices)
+            channel = "kiosk" if kiosk and table is None and drng.random() < 0.7 else "pos"
             pos.open_ticket(conn, seller_id, table_no=table, guests=guests, at=_iso(opened), ticket_id=ticket_id,
                             kind="takeout" if takeout else "dine_in", channel=channel)
             for j, (item, qty) in enumerate(lines):
@@ -610,7 +538,7 @@ def seed_store(conn, seller_id: str, store: Cafe, now: Optional[dt.datetime] = N
                 pos.attach_member(conn, seller_id, ticket_id, member.phone, at=_iso(opened))
                 pos.set_consent(conn, seller_id, ticket_id, member.consent, at=_iso(opened))
             sent = opened + dt.timedelta(minutes=2)
-            if sent < now and not prepay:  # a prepaid order goes to the bar with its payment
+            if sent < now and not prepay:  # a prepaid order goes to the kitchen with its payment
                 pos.send_to_kitchen(conn, seller_id, ticket_id, at=_iso(sent))
             served = opened + dt.timedelta(minutes=drng.uniform(8, 18))
             if prepay and open_now:
@@ -641,21 +569,21 @@ def seed_store(conn, seller_id: str, store: Cafe, now: Optional[dt.datetime] = N
                     pay_n += 1
             v = pos.view(conn, seller_id, ticket_id)
             if v["due"]:
-                if guests >= 3 and drng.random() < 0.15:  # each pays their own
+                if guests >= 3 and drng.random() < 0.2:  # split the bill
                     part = (v["due"] // guests // 10) * 10
                     for g in range(guests - 1):
                         pos.pay(conn, seller_id, ticket_id, method="card", amount=part, at=_iso(paid_at),
                                 payment_id=pos._id(ticket_id, "pay", str(pay_n)))
                         pay_n += 1
                     v = pos.view(conn, seller_id, ticket_id)
-                method = drng.choices(["card", "easy", "cash", "transfer"], weights=[66, 27, 6, 1])[0]
+                method = drng.choices(["card", "easy", "cash", "transfer"], weights=[68, 20, 10, 2])[0]
                 received = None
                 if method == "cash":
                     received = -(-v["due"] // 10000) * 10000
                 pos.pay(conn, seller_id, ticket_id, method=method, received=received, at=_iso(paid_at),
                         payment_id=pos._id(ticket_id, "pay", str(pay_n)))
-            if prepay:  # the bar hands it over a few minutes later; one still being made stays on the bar screen
-                done = paid_at + dt.timedelta(minutes=drng.uniform(3, 9))
+            if prepay:  # the kitchen hands it over later; one still cooking stays on the kitchen screen
+                done = paid_at + dt.timedelta(minutes=drng.uniform(5, 14))
                 if done < now:
                     with conn:
                         conn.execute("UPDATE pos_lines SET served_at = ? WHERE seller_id = ? AND ticket_id = ? AND sent_at IS NOT NULL",
@@ -700,14 +628,14 @@ def summary(conn, seller_id: str) -> dict[str, Any]:
 def _resolve_now(text: Optional[str]) -> dt.datetime:
     if not text:
         return DEFAULT_NOW
-    if text in ("today", "now"):  # up to this minute: nothing in the future, orders still at the counter if open
+    if text in ("today", "now"):  # up to this minute: nothing in the future, tables still eating if it is meal time
         return dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0)
     t = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
 def main(argv: Optional[list[str]] = None) -> None:
-    parser = argparse.ArgumentParser(description="Generate the synthetic cafe POS dataset.")
+    parser = argparse.ArgumentParser(description="Generate the synthetic restaurant POS dataset.")
     parser.add_argument("--stores", type=int, default=6, help="how many launcher sellers to fill (merchant-1..N)")
     parser.add_argument("--var", default=str(VAR), help="launcher var folder (default commerce/deploy/var)")
     parser.add_argument("--export", help="write each store's SellerInput JSON and a summary here")
@@ -749,7 +677,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         finally:
             conn.close()
         totals.append({"seller_id": seller_id, "store": store.name, "key": store.key, **stats})
-        print("%s %s: +%d orders (open %d) · menu %d (사진 +%d) · members %d · paid %d · revenue %s원"
+        print("%s %s: +%d checks (open %d) · menu %d (사진 +%d) · members %d · paid %d · revenue %s원"
               % (seller_id, store.name, added["tickets"], added["open"], stats["menu"], added.get("photos", 0), stats["members"],
                  stats["tickets_paid"], format(stats["revenue"], ",")))
     if args.export:

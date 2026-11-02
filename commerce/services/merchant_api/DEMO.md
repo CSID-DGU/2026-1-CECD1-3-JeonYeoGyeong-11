@@ -1,18 +1,22 @@
 # 판매자 앱 시연 순서 · A
 
-## 0. 카페 POS 버전 시연 (지금 버전, 이 절만 보면 됨)
+## 0. 식당 POS 버전 시연 (지금 버전, 이 절만 보면 됨)
 
 ```powershell
 # 0) 모델(처음 한 번): Git에 있는 B의 release를 가게마다 설치 (torch 환경, N = 1..6)
 python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_N\models --release-dir commerce\models\releases\ic100-R_lm-r1000 --variant text_relation
 python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_N\models --release-dir commerce\models\releases\ic100-T_lm-r1000 --variant text_only
-# 1) 데이터: 카페 6곳, 지금 시각까지 (서버를 끈 상태, 가게 폴더의 orders.sqlite*·features.sqlite*와 media/의 menu-*.jpg·logo.svg를 지운 뒤. models/는 그대로)
+# 1) 데이터: 식당 6곳, 지금 시각까지 (서버를 끈 상태, 가게 폴더의 orders.sqlite*·features.sqlite*를 지운 뒤. models/는 그대로)
 .venv\Scripts\python.exe -m commerce.services.merchant_api.restaurant_dataset --stores 6 --now today
 # 2) 서버: torch가 있는 환경에서 (가게당 약 10초)
 python -m commerce.services.merchant_api.serve_demo --merchants 6
 ```
 
-6곳 모두 카운터 선불(호출 번호)이고 키오스크가 켜져 있다. 키오스크 주소는 `http://127.0.0.1:810N/kiosk/merchant-N/`(N = 1..6)이고, 가게별 POS·사장님 화면 주소는 아래 표에 있다.
+| 가게 | 키오스크 (설정에서 켠 가게) |
+| --- | --- |
+| 한라 분식 | http://127.0.0.1:8103/kiosk/merchant-3/ |
+| 오름 카페 & 브런치 | http://127.0.0.1:8104/kiosk/merchant-4/ |
+| 그린볼 샐러드 | http://127.0.0.1:8106/kiosk/merchant-6/ |
 
 키오스크는 직원이 로그인한 브라우저에서 한 번 열면 그 브라우저에 키오스크 쿠키가 남아, 로그아웃해도 손님 화면으로 돈다. POS와 키오스크는 기기 그림 안에서 돌아간다: 오른쪽 위 "화면만 보기"(F 키)로 화면만 크게, "고객 화면"으로 뒷면, "소리 끄기/켜기"로 효과음. 카드 결제는 승인 버튼 뒤 리더기에 카드가 꽂히는 연출과 손님 화면 안내가 이어지고, "승인 거부 연출"을 켜면 실패 흐름을 보여 준다. 결제가 끝나면 프린터에서 영수증이 나오고 종이를 누르면 뜯어 크게 본다.
 
@@ -30,29 +34,27 @@ cloudflared tunnel --url http://127.0.0.1:8100                         # 찍히�
 
 학과 실습 서버에 상시로 올려 둔 판은 `server/run.sh`(가게 6곳 + 게이트웨이를 tmux 세션 `oioo`로)와 `server/update.sh`(노트북이 보낸 git bundle로 코드 갱신 → 패키지 → 재시작, `--fresh-data`면 데이터도 새로)로 돌린다. 저장소가 비공개라 서버는 GitLab에서 직접 받지 않고, 노트북에서 `git bundle create oioo.bundle commerce/a/rehearsal` → scp → `~/oioo/update.sh` 순으로 반영한다. 공개 주소는 서버 안의 cloudflared(tmux 창 `tunnel`)가 만든다.
 
-화면 4분할 시연(회의 결정): 코너스 POS(8101), 밀립커피 키오스크(8102), 베그홀 키오스크(8104)를 각각 한 칸에, 넷째 칸에 `http://127.0.0.1:8101/seller/merchant-1/fl/round`(라운드 개념 화면)를 띄운다.
+화면 4분할 시연(회의 결정): 한식당 POS(8101), 분식 키오스크(8103), 카페 키오스크(8104)를 각각 한 칸에, 넷째 칸에 `http://127.0.0.1:8101/seller/merchant-1/fl/round`(라운드 개념 화면)를 띄운다.
 
-| 가게 (참고한 실제 카페) | 컨셉 | POS | 사장님 화면 |
-| --- | --- | --- | --- |
-| 코너스 DDP점 (콘하스 DDP점) | 5층 통창 로스터리 대형 카페 | http://127.0.0.1:8101/pos/merchant-1/ | http://127.0.0.1:8101/seller/merchant-1/today |
-| 밀립커피 (만랩커피 을지로5가점) | 역 앞 테이크아웃, 바깥 키오스크 | http://127.0.0.1:8102/pos/merchant-2/ | http://127.0.0.1:8102/seller/merchant-2/today |
-| 수잔나커피 (수잔나의 앞치마) | 베이커리·브런치, 테라스 | http://127.0.0.1:8103/pos/merchant-3/ | http://127.0.0.1:8103/seller/merchant-3/today |
-| 베그홀 (홀베그) | 어두운 작업 카페, 디저트, 저녁 맥주 | http://127.0.0.1:8104/pos/merchant-4/ | http://127.0.0.1:8104/seller/merchant-4/today |
-| 커피chet (BORN TO BE BLUE) | 호텔 1층 필터커피 바, 노래 이름 시그니처 | http://127.0.0.1:8105/pos/merchant-5/ | http://127.0.0.1:8105/seller/merchant-5/today |
-| cafe페어 (어페어커피 장충점, 신규 30일) | 작은 드립커피 집, 시나몬라떼·스콘 | http://127.0.0.1:8106/pos/merchant-6/ | http://127.0.0.1:8106/seller/merchant-6/today |
-
-이름은 바꿨고 메뉴 이름·가격·시그니처는 각 카페의 네이버 지도 메뉴(2026-10-29 기준)를 참고했다. 메뉴 설명은 우리가 쓴 것이다.
+| 가게 | POS | 사장님 화면 |
+| --- | --- | --- |
+| 오이네 한식당 | http://127.0.0.1:8101/pos/merchant-1/ | http://127.0.0.1:8101/seller/merchant-1/today |
+| 돌담 흑돼지 | http://127.0.0.1:8102/pos/merchant-2/ | http://127.0.0.1:8102/seller/merchant-2/today |
+| 한라 분식 | http://127.0.0.1:8103/pos/merchant-3/ | http://127.0.0.1:8103/seller/merchant-3/today |
+| 오름 카페 & 브런치 | http://127.0.0.1:8104/pos/merchant-4/ | http://127.0.0.1:8104/seller/merchant-4/today |
+| 바다향 중화요리 | http://127.0.0.1:8105/pos/merchant-5/ | http://127.0.0.1:8105/seller/merchant-5/today |
+| 그린볼 샐러드 (신규, 학습 불참) | http://127.0.0.1:8106/pos/merchant-6/ | http://127.0.0.1:8106/seller/merchant-6/today |
 
 로그인은 가게 번호대로 `owner-1`…`owner-6` / `demo-pass-1234`다(마스터 계정 없음). 게이트웨이(8100)의 `/`에서 로그인하면 그 계정의 가게로 바로 들어간다. 시연 흐름은 다음과 같다.
-1. POS 카운터 주문 → 메뉴 담기(온도·사이즈·샷 추가 옵션) → 적립 번호 입력(오른쪽 AI 추천·단골 메뉴) → 결제(나눠 내기·현금 거스름돈) → 영수증·호출 번호
+1. POS 테이블 → 메뉴 담기 → 적립 번호 입력(오른쪽 AI 추천·단골 메뉴) → 주방 전송 → 결제(나눠 내기·현금 거스름돈) → 영수증
 2. 사장님 화면 오늘·매출에 바로 반영
 3. 손님 → 단골 상세의 "다음에 주문할 것 같은 메뉴"
 4. 메뉴에 새 메뉴 등록 → "새 메뉴를 알릴 손님"
 5. 연합학습 → "이 PC에만 있는 것 / 밖으로 나가는 것", 학습 날 목록. POS 마감을 누르면 그날 결제로 이 PC가 학습하고 결과가 마감 화면과 여기에 남는다
-5-1. 키오스크(6곳 모두) → 매장/포장 → 메뉴 담기(같이 주문 조합) → 적립 번호(넣으면 "이것도 어때요?" 모델 추천) → 카드 → 주문 번호와 주문표 출력 → POS 주방 화면에 "키오스크" 표시로 들어옴
-6. 테이블 배치 → 테이블 끌어 옮기기·추가·이름 바꾸기·번호 다시 매기기 → 저장 → POS 첫 화면에 바로 반영. 설정에서 후불(자리 주문)로 바꾸면 POS의 테이블 주문·주방 전송 버튼이 나온다.
+5-1. 키오스크(분식·카페·샐러드) → 매장/포장 → 메뉴 담기(같이 주문 조합) → 적립 번호(넣으면 "이것도 어때요?" 모델 추천) → 카드 → 주문 번호와 주문표 출력 → POS 주방 화면에 "키오스크" 표시로 들어옴
+6. 테이블 배치 → 테이블 끌어 옮기기·추가·이름 바꾸기·번호 다시 매기기 → 저장 → POS 첫 화면에 바로 반영. 설정에서 후불/선불을 바꾸면 POS의 카운터 주문 버튼과 결제 버튼이 바뀐다.
 
-가게마다 배치가 다르다: 코너스(1~5층, 1층 로스팅실·2층 주문 카운터와 마루 좌석), 밀립(좁은 매장, 바 좌석·바깥 키오스크), 수잔나(홀+테라스, 빵 진열대), 베그홀(영화관처럼 한 방향 책상 줄+룸, 맥주는 저녁 6시부터), 커피chet(호텔 라운지, 필터커피 바 좌석), cafe페어(작은 홀, 창가 좌석).
+가게마다 배치와 방식이 다르다: 한식(홀+방, 후불), 흑돼지(홀+테라스, 후불·이용 120분), 분식·샐러드(선불·호출 번호·바 좌석), 카페(1층·2층, 선불), 중식(홀+룸, 후불).
 
 아래 1~9절은 이전 온라인 플랫폼 버전 기준이다(태그 `legacy-platform-20261013`).
 

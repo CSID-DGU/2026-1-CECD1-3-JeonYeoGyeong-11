@@ -34,11 +34,11 @@ from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SELLER = re.compile(r"^/(?:pos|seller|kiosk|media|favicon)/merchant-(\d+)(?:[/.]|$)")
+SELLER = re.compile(r"^/(?:pos/|seller/|kiosk/|media/|favicon/(?=merchant-\d+\.svg$))merchant-(\d+)(?:/|\.svg$|$)")
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
        "transfer-encoding", "upgrade", "host", "content-length"}
-STORES = ["코너스 DDP점", "밀립커피", "수잔나커피", "베그홀", "커피chet", "cafe페어"]
-KIOSK = {1, 2, 3, 4, 5, 6}
+STORES = ["오이네 한식당", "돌담 흑돼지", "한라 분식", "오름 카페 & 브런치", "바다향 중화요리", "그린볼 샐러드"]
+KIOSK = {3, 4, 6}
 SIGNUP = re.compile(r"^/(?:seller|buyer)/merchant-\d+/signup(?:/|$)")
 SHARED = ("/static/", "/favicon.ico", "/healthz")  # the same on every store; served by the first
 GATE_COOKIE = "oioo_gate"

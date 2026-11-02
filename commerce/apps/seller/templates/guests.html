@@ -69,7 +69,7 @@
     <div class="card stack">
       {% for p in ai_pairs %}
       <div class="pair-row"><span class="grow"><b>{{ p.a }}</b> + <b>{{ p.b }}</b></span>
-        <span class="muted-note">단골 {{ p.people }}명 추천 · 실제로 같이 {{ p.together }}번</span></div>
+        <span class="muted-note">단골 {{ p.people }}명의 AI 예측 상위 · 실제로 같이 {{ p.together }}번</span></div>
       {% else %}<p class="muted-note">추천 모델이 연결되고 학습에 동의한 단골이 3명 이상이면 보입니다.</p>{% endfor %}
       <p class="muted-note">잘 팔리는 메뉴마다, 그 메뉴를 자주 시키는 단골에게 모델이 다른 단골보다 높게 권하는 메뉴입니다(예측). 위 칸은 지금까지의 사실, 이 칸은 앞으로의 예측입니다. 새 세트를 구상할 때 참고하세요.</p>
     </div>

@@ -1,7 +1,7 @@
 """The restaurant POS: table checks, kitchen, members by phone (never stored), split and cash
 payments, settling into one A order that reaches B with only menu items and time, refunds,
 day closing; each store's own floor plan (zones, table names, seats) and counter style; the POS
-JSON calls (CSRF) and the owner's pages; the cafe dataset."""
+JSON calls (CSRF) and the owner's pages; the restaurant dataset."""
 from __future__ import annotations
 
 import dataclasses
@@ -445,10 +445,7 @@ class MenuOptionsTest(unittest.TestCase):
         self.conn = _db(Path(tmp.name))
         self.addCleanup(self.conn.close)
         from commerce.services.merchant_api import pos_options
-        groups = [pos_options._single("맵기", ["순한맛", "보통", "매운맛"], default=1),
-                  pos_options._multi("추가", [("치즈", 1000), ("계란", 500), ("라면사리", 1000)]),
-                  pos_options._single("양", ["보통", ("곱빼기", 1000)])]
-        pos.set_item_options(self.conn, S, "m-kimchi", groups)
+        pos.set_item_options(self.conn, S, "m-kimchi", pos_options.groups_for("bunsik", "떡볶이", "떡볶이"))
 
     def test_picks_change_price_and_memo(self):
         t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
@@ -613,35 +610,109 @@ class RestaurantDatasetTest(unittest.TestCase):
         names = {r[0] for r in conn.execute("SELECT customer_id_local FROM orders")}
         self.assertTrue(any(n.startswith("m-") for n in names) and any(n.startswith("guest-") for n in names))
 
-    def test_each_cafe_has_its_own_floor_kiosk_and_options(self):
-        from commerce.services.merchant_api import pos_options, restaurant_dataset as rd
-        for store in rd.STORES:  # every drawn plan is one the editor would accept; every menu has a photo
+    def test_each_store_has_its_own_floor_and_counter_style(self):
+        from commerce.services.merchant_api import restaurant_dataset as rd
+        for store in rd.STORES:  # every drawn plan is one the editor would accept
             pos_layout._validate(rd.PLANS[store.key]())
-            for item_id, *_ in store.menu:
-                self.assertTrue((rd.PHOTOS / (store.photo_of.get(item_id, item_id) + ".jpg")).is_file(), item_id)
-        self.assertEqual(pos_options.groups_for("milip", "커피", "아메리카노")[2]["name"], "원두")  # this store asks which beans
-        self.assertNotIn("원두", [g["name"] for g in pos_options.groups_for("corners", "커피", "아메리카노")])
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         conn = orders_db.connect(Path(tmp.name) / "orders.sqlite")
         self.addCleanup(conn.close)
-        corners = dataclasses.replace(rd.STORES[0], members=8, per_day=(6, 8), history_days=6)
-        beghall = dataclasses.replace(rd.STORES[3], members=8, per_day=(10, 12), history_days=8)
-        rd.seed_store(conn, "merchant-1", corners)
-        rd.seed_store(conn, "merchant-4", beghall)
-        self.assertEqual(pos_layout.plan(conn, "merchant-1")["zones"], ["1층", "2층", "3층", "4층", "5층"])
-        for seller in ("merchant-1", "merchant-4"):
-            settings = pos.settings(conn, seller)
-            self.assertEqual((settings["service_mode"], bool(settings["kiosk_enabled"])), ("prepay", True))
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = ? AND table_no IS NOT NULL",
-                                          (seller,)).fetchone()[0], 0)  # paid at the counter, called by number
-            self.assertGreater(conn.execute("SELECT MAX(call_no) FROM pos_tickets WHERE seller_id = ?", (seller,)).fetchone()[0], 1)
-        channels = {r[0] for r in conn.execute("SELECT DISTINCT channel FROM pos_tickets WHERE seller_id = 'merchant-1'")}
-        self.assertEqual(channels, {"kiosk", "pos"})
-        beer_hours = [int(r[0][11:13]) for r in conn.execute(
-            "SELECT t.opened_at FROM pos_lines l JOIN pos_tickets t ON t.seller_id = l.seller_id AND t.ticket_id = l.ticket_id "
-            "WHERE l.seller_id = 'merchant-4' AND l.item_id_local IN ('bg-paleale', 'bg-ipa', 'bg-weizen')")]
-        self.assertTrue(all((h + 9) % 24 >= 18 for h in beer_hours))  # beer only from 6 pm (KST)
+        hansik = dataclasses.replace(rd.STORES[0], members=8, per_day=(4, 6), history_days=6)
+        bunsik = dataclasses.replace(rd.STORES[2], members=8, per_day=(4, 6), history_days=6)
+        rd.seed_store(conn, "merchant-1", hansik)
+        rd.seed_store(conn, "merchant-3", bunsik)
+        self.assertEqual(pos_layout.plan(conn, "merchant-1")["zones"], ["홀", "방"])
+        seats = {t["no"]: t["seats"] for t in pos_layout.tables(conn, "merchant-1")}
+        for no, guests in conn.execute("SELECT table_no, guests FROM pos_tickets WHERE seller_id = 'merchant-1' AND table_no IS NOT NULL"):
+            self.assertLessEqual(guests, seats[no])  # a party sits at a table that seats it
+        self.assertEqual(pos.settings(conn, "merchant-3")["service_mode"], "prepay")
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = 'merchant-3' AND table_no IS NOT NULL").fetchone()[0], 0)
+        self.assertGreater(conn.execute("SELECT MAX(call_no) FROM pos_tickets WHERE seller_id = 'merchant-3'").fetchone()[0], 1)
+
+
+class AuditFixesTest(unittest.TestCase):
+    """What the 2026-11 code audit found: a refused payment sends nothing, a failed settling can
+    be finished, declined members stay away from the model, revenue is what was kept."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conn = _db(Path(tmp.name))
+        self.addCleanup(self.conn.close)
+        self.t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
+        pos.add_line(self.conn, S, self.t, "m-kimchi", 1)  # 9,000
+
+    def test_a_refused_payment_sends_nothing_to_the_kitchen(self):
+        with self.assertRaises(ContractError):
+            pos.pay(self.conn, S, self.t, method="cash", received=1000)
+        self.assertEqual(pos.kitchen_queue(self.conn, S), [])
+        self.assertEqual(pos.view(self.conn, S, self.t)["unsent"], 1)
+        pos.pay(self.conn, S, self.t, method="cash", received=10000)
+        self.assertEqual(len(pos.kitchen_queue(self.conn, S)), 1)
+
+    def test_a_failed_settling_survives_a_consent_change_and_the_bill_cannot_move(self):
+        m = pos.attach_member(self.conn, S, self.t, "01011112222")
+        pos.set_consent(self.conn, S, self.t, True)
+        with mock.patch.object(pos.orders_service, "transition_order", side_effect=RuntimeError("died")):
+            with self.assertRaises(RuntimeError):
+                pos.pay(self.conn, S, self.t, method="card")
+        pos.set_consent(self.conn, S, self.t, False)
+        for change in (lambda: pos.add_line(self.conn, S, self.t, "m-cola", 1), lambda: pos.set_discount(self.conn, S, self.t, amount=1000)):
+            with self.assertRaises(ContractError) as caught:
+                change()
+            self.assertEqual(caught.exception.field_path, "/paid")
+        v = pos.pay(self.conn, S, self.t, method="card")  # finishes, charges nothing more
+        self.assertEqual((v["status"], v["paid"], len(v["payments"])), ("paid", 9000, 1))
+        order = self.conn.execute("SELECT customer_id_local FROM orders WHERE seller_id = ?", (S,)).fetchone()
+        self.assertEqual(order[0], m["member_id"])  # the order as first made
+
+    def test_the_new_menu_page_asks_the_model_only_about_members_who_agreed(self):
+        from commerce.services.merchant_api.routes_owner import menu_targets
+        yes = pos.attach_member(self.conn, S, self.t, "01011112222")
+        pos.set_consent(self.conn, S, self.t, True)
+        no = pos.attach_member(self.conn, S, self.t, "01033334444")
+        pos.set_consent(self.conn, S, self.t, False)
+        pos.detach_member(self.conn, S, self.t)
+        asked = []
+
+        class Runtime:
+            def predict_local(self, request, **_):
+                asked.append(request["customer_id_local"])
+                return {"fallback_reason": "no_customer_history", "items": [{"item_id_local": "m-cola", "score": 1.0}]}
+        members = pos.members_overview(self.conn, S)
+        out = menu_targets(self.conn, S, "m-cola", Runtime(), members)
+        self.assertEqual(asked, [yes["member_id"]])
+        self.assertNotIn(no["member_id"], asked)
+        self.assertIsNone(out["ai"])  # B's popularity order is not a prediction for this member
+
+    def test_revenue_keeps_discounts_and_drops_refunds(self):
+        from commerce.services.merchant_api import sales
+        pos.set_discount(self.conn, S, self.t, amount=1000)
+        pos.pay(self.conn, S, self.t, method="card")
+        other = pos.open_ticket(self.conn, S, table_no=2)["ticket_id"]
+        pos.add_line(self.conn, S, other, "m-cola", 1)
+        pos.pay(self.conn, S, other, method="card")
+        pos.refund(self.conn, S, other)
+        orders = orders_service.list_orders(self.conn, seller_id=S)
+        stats = sales.summary(orders, {}, net=pos.order_net(self.conn, S))
+        self.assertEqual((stats["revenue_today"], stats["orders_today"]), (8000, 1))
+
+    def test_a_refund_is_counted_on_the_day_the_money_went_back(self):
+        pos.pay(self.conn, S, self.t, method="card", at="2026-10-01T03:00:00.000000Z")
+        pos.refund(self.conn, S, self.t, at="2026-10-02T03:00:00.000000Z")
+        self.assertEqual(pos.day_summary(self.conn, S, "2026-10-01")["refunds"], 0)
+        day = pos.day_summary(self.conn, S, "2026-10-02")
+        self.assertEqual((day["refunds"], day["refunded_amount"]), (1, 9000))
+
+    def test_stock_limits_the_line_and_a_refund_does_not_reopen_a_sold_out_menu(self):
+        fulfillment.set_stock(self.conn, S, "m-cola", 1)
+        with self.assertRaises(ContractError):
+            pos.add_line(self.conn, S, self.t, "m-cola", 2)
+        pos.pay(self.conn, S, self.t, method="card")
+        fulfillment.set_stock(self.conn, S, "m-kimchi", 0)  # the owner marks it sold out
+        pos.refund(self.conn, S, self.t)
+        self.assertTrue(next(m for m in pos.menu(self.conn, S) if m["item_id"] == "m-kimchi")["sold_out"])
 
 
 class PartialPaymentTest(unittest.TestCase):
@@ -732,6 +803,29 @@ class PartialPaymentTest(unittest.TestCase):
         with self.assertRaises(ContractError):
             pos.pay(self.conn, S, self.t, method="card", amount=stale["due"])
         self.assertEqual(pos.view(self.conn, S, self.t)["paid"], 5000)
+
+    def test_a_failed_settling_is_finished_by_the_next_pay(self):
+        """B review S1: the last payment is saved, then the settling fails (the order step here).
+        The check is open with nothing due; pay() then settles it on the same order, charging nothing."""
+        real = orders_service.transition_order
+        calls = []
+
+        def fail_on_complete(*a, **k):
+            calls.append(k["action"])
+            if k["action"] == "complete" and calls.count("complete") == 1:
+                raise RuntimeError("store PC lost power")
+            return real(*a, **k)
+        with mock.patch.object(orders_service, "transition_order", fail_on_complete):
+            with self.assertRaises(RuntimeError):
+                pos.pay(self.conn, S, self.t, method="card")  # the remaining 6,000
+            v = pos.view(self.conn, S, self.t)
+            self.assertEqual((v["status"], v["paid"], v["due"]), ("open", 11000, 0))
+            v = pos.pay(self.conn, S, self.t, method="card")  # "결제 마무리"
+        self.assertEqual((v["status"], v["paid"], v["total"]), ("paid", 11000, 11000))
+        self.assertEqual(len(v["payments"]), 2)  # nothing more was charged
+        order = orders_db.fetch_order(self.conn, S, v["order_id"])
+        self.assertEqual(order["status"], "completed")
+        self.assertEqual(calls, ["accept", "complete", "complete"])  # the same order went on from accepted
 
     def test_points_spent_come_back(self):
         m = pos.attach_member(self.conn, S, self.t, "01012345678")

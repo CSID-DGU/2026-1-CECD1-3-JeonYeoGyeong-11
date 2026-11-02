@@ -12,7 +12,7 @@
     <div class="form-row">
       <label class="field">메뉴 이름<input type="text" name="title_text" required maxlength="60" placeholder="예: 들기름 막국수"></label>
       <label class="field">가격(원)<input type="number" name="display_price_minor" min="0" step="100" required></label>
-      <label class="field">분류<input type="text" name="section" list="sections" value="{{ sections[0] if sections else '음료' }}" maxlength="20"></label>
+      <label class="field">분류<input type="text" name="section" list="sections" value="{{ sections[0] if sections else '식사' }}" maxlength="20"></label>
     </div>
     <datalist id="sections">{% for s in sections %}<option value="{{ s }}">{% endfor %}</datalist>
     <label class="field">설명 <span class="field-hint">재료, 맛, 양. 추천 모델은 이 글로 메뉴를 알아봅니다</span>

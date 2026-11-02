@@ -216,7 +216,8 @@
     $('send').disabled = !t.unsent;
     $('send').hidden = PREPAY && !t.paid;
     $('open-pay').disabled = t.total <= 0;
-    $('open-pay').textContent = t.total > 0 ? won(t.paid ? t.due : t.total) + (PREPAY && !t.paid && t.unsent ? ' 결제·주문' : ' 결제') : '결제';
+    $('open-pay').textContent = t.total > 0 && t.paid >= t.total ? '결제 마무리'  // paid in full, settling failed before (B review S1)
+      : t.total > 0 ? won(t.paid ? t.due : t.total) + (PREPAY && !t.paid && t.unsent ? ' 결제·주문' : ' 결제') : '결제';
     renderRecs();
     if (dev && !paying) dev.customer.order(t);
   }
@@ -230,7 +231,7 @@
     if (t.member && r.consent) tabs.push({k: 'ai', label: 'AI 추천', title: r.personal ? '이 손님에게 추천' : '이 손님 추천 (기록 쌓는 중)', sub: r.personal ? '지난 주문을 보고 모델이 고른 다음 메뉴' + (r.differs ? ' · 인기순과 다른 것 ' + r.differs + '개' : '') : (r.label || ''), items: r.items, mark: 'ai'});
     if (t.member && r.usual && r.usual.length) tabs.push({k: 'usual', label: '단골 메뉴', title: '이 손님 단골 메뉴', sub: '주문 횟수로 센 값 (예측 아님)', items: r.usual, mark: 'usual'});
     var cartTitle = {model: '담은 메뉴 다음에 고를 메뉴', together: '담은 메뉴와 같이 나가는 메뉴'}[r.cart_mode] || '오늘 많이 찾는 메뉴';
-    var cartSub = r.cart_mode === 'model' ? 'AI 추천 · 이 메뉴를 시킨 단골 ' + r.cart_people + '명에 대한 모델 예측을 모음'
+    var cartSub = r.cart_mode === 'model' ? 'AI 예측(단골 ' + r.cart_people + '명 기준)과 주문 기록을 줄마다 표시'
       : r.cart_mode === 'together' ? '이 가게 결제 기록에서 센 조합' : (t.member ? '' : '적립 번호를 넣으면 손님별 추천으로 바뀝니다');
     tabs.push({k: 'cart', label: t.lines.length ? (r.cart_mode === 'model' ? 'AI 같이 주문' : '같이 주문') : '인기', title: cartTitle, sub: cartSub, items: r.cart, mark: r.cart_mode === 'model' ? 'cartai' : 'cart'});
     if (!tabs.some(function (x) { return x.k === recTab; })) recTab = tabs[0].k;
@@ -242,7 +243,7 @@
       var meta = '';
       if (cur.mark === 'ai') meta = (m.pop_rank ? '<span class="ri-mark ' + (m.pop_rank > 5 ? '' : 'pop') + '">' + (m.pop_rank > 5 ? '인기 ' + m.pop_rank + '위인데 골랐습니다' : '인기 ' + m.pop_rank + '위') + '</span>' : '<span class="ri-mark">판매 기록 없음</span>');
       else if (cur.mark === 'usual') meta = '<span class="ri-mark pop">' + m.times + '번 주문</span>';
-      else if (cur.mark === 'cartai' && m.people) meta = '<span class="ri-mark">AI · 단골 ' + m.people + '명</span>' + (m.pop_rank ? '<span class="ri-mark ' + (m.pop_rank > 5 ? '' : 'pop') + '">인기 ' + m.pop_rank + '위</span>' : '');
+      else if (cur.mark === 'cartai' && m.people) meta = '<span class="ri-mark">AI 예측 · 단골 ' + m.people + '명 상위</span>' + (m.pop_rank ? '<span class="ri-mark ' + (m.pop_rank > 5 ? '' : 'pop') + '">인기 ' + m.pop_rank + '위</span>' : '');
       else meta = m.with_title ? '<span class="ri-mark pop">' + esc(m.with_title) + '와 ' + m.times + '번</span>' : '<span class="ri-mark pop">' + m.times + '개 팔림</span>';
       html += '<button type="button" class="rec-item" data-add="' + m.item_id + '">' + (m.photo ? '<img src="' + photoUrl(m.photo) + '" alt="">' : '<span class="ph">' + esc(m.title.slice(0, 1)) + '</span>') +
         '<span><span class="ri-name">' + esc(m.title) + '</span><span class="ri-meta"><span>' + won(m.price) + '</span>' + meta + '</span></span></button>';

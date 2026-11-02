@@ -42,7 +42,7 @@
     <div class="row between"><span class="list-title">추천 모델</span>
       <span class="badge {{ 'solid' if model_ok else 'muted' }}">{{ '돌아가는 중' if model_ok else '준비 중' }}</span></div>
     {% if model_ok %}
-    <p class="body-text">여러 카페가 손님 기록은 각자 두고 학습 결과만 모아 만든 공통 모델입니다. 이 PC에서 우리 가게 기록으로 돌리고 있고, 적립 손님이 오면 그 손님 취향대로 메뉴를 골라 줍니다.</p>
+    <p class="body-text">장보기 매장 100곳 데이터로 미리 학습한 공통 모델입니다(보호 집계 없는 시뮬레이션). 이 PC에서 우리 가게 기록으로 돌리고 있고, 적립 손님이 오면 그 손님 취향대로 메뉴를 골라 줍니다.</p>
     <p class="muted-note">모델 <span class="mono">{{ model_version }}</span></p>
     {% else %}
     <p class="body-text">공통 모델이 아직 이 PC에 없습니다. 지금은 많이 팔린 순서로 추천합니다.</p>
