@@ -78,7 +78,6 @@ class ArrayEntryPointTest(unittest.TestCase):
         # expected_metrics sorts only candidates that can reach max(ks); the ranked-list
         # functions over every candidate must give exactly the same numbers.
         import numpy as np
-        from commerce.evaluation.metrics.ranking import expected_metrics
         rng = random.Random(3)
         for _ in range(300):
             n = rng.randint(1, 300)
@@ -171,7 +170,7 @@ class CrossCheckWithTemporaryScoringTest(unittest.TestCase):
     """B scored E-G0 with its own copy of these definitions; both must give the same numbers."""
 
     def test_random_rankings_with_heavy_ties_agree(self):
-        from commerce.evaluation.metrics.ranking import expected_metrics
+        import numpy as np
         from commerce.evaluation import scoring
         rng = random.Random(7)
         for _ in range(500):
