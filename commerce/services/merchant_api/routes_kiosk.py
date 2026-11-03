@@ -135,14 +135,14 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
     def kiosk_add(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),
                   who=Depends(require_api)):
         return mutate(seller_id, ticket_id, request, conn, lambda: pos.add_line(
-            conn, seller_id, ticket_id, str(payload.get("item_id")), int(payload.get("quantity") or 1), payload.get("memo"),
+            conn, seller_id, ticket_id, str(payload.get("item_id")), pos.whole_number(payload.get("quantity") or 1), payload.get("memo"),
             options=payload.get("options")))
 
     @app.post("/kiosk/{seller_id}/api/orders/{ticket_id}/lines/{line_id}")
     def kiosk_line(seller_id: str, ticket_id: str, line_id: str, request: Request, payload: dict = Body(...),
                    conn=Depends(d.get_conn), who=Depends(require_api)):
         return mutate(seller_id, ticket_id, request, conn,
-                      lambda: pos.set_line_quantity(conn, seller_id, ticket_id, line_id, int(payload.get("quantity", 0))))
+                      lambda: pos.set_line_quantity(conn, seller_id, ticket_id, line_id, pos.whole_number(payload.get("quantity", 0))))
 
     @app.post("/kiosk/{seller_id}/api/orders/{ticket_id}/member")
     def kiosk_member(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(default={}), conn=Depends(d.get_conn),

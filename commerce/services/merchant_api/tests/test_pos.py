@@ -364,6 +364,19 @@ class KioskTest(unittest.TestCase):
     def _login(self):
         self.client.post(f"/seller/{S}/login", data={"username": "owner", "password": "pw-1234"})
 
+    def test_a_number_that_is_not_a_number_is_refused_not_a_crash(self):
+        self._login()
+        token = re.search(r'"csrf": "([^"]+)"', self.client.get(f"/kiosk/{S}/").text).group(1)
+        h = {"X-CSRF-Token": token}
+        order = self.client.post(f"/kiosk/{S}/api/orders", json={"kind": "takeout"}, headers=h).json()["order"]["ticket_id"]
+        r = self.client.post(f"/kiosk/{S}/api/orders/{order}/lines", json={"item_id": "m-kimchi", "quantity": "abc"}, headers=h)
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(r.json()["error"], "숫자를 확인해 주세요.")
+        j = self.client.post(f"/kiosk/{S}/api/orders/{order}/lines", json={"item_id": "m-kimchi"}, headers=h).json()
+        line = j["order"]["lines"][0]["line_id"]
+        r = self.client.post(f"/kiosk/{S}/api/orders/{order}/lines/{line}", json={"quantity": None}, headers=h)
+        self.assertEqual(r.status_code, 422)
+
     def test_kiosk_needs_a_staff_member_once_then_runs_on_its_own_cookie(self):
         r = self.client.get(f"/kiosk/{S}/")
         self.assertEqual(r.status_code, 303)  # nobody: to the login
@@ -642,6 +655,13 @@ class AuditFixesTest(unittest.TestCase):
         self.addCleanup(self.conn.close)
         self.t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
         pos.add_line(self.conn, S, self.t, "m-kimchi", 1)  # 9,000
+
+    def test_a_screen_number_is_a_whole_number_or_a_refusal(self):
+        self.assertEqual(pos.whole_number("3"), 3)
+        for bad in ("abc", None, [], float("inf")):
+            with self.assertRaises(ContractError) as caught:
+                pos.whole_number(bad)
+            self.assertEqual(caught.exception.field_path, "/number")
 
     def test_a_refused_payment_sends_nothing_to_the_kitchen(self):
         with self.assertRaises(ContractError):
