@@ -24,6 +24,7 @@ ERRORS = {
     "/table_no": "그 테이블은 지금 다른 주문이 있습니다.", "/lines": "담긴 메뉴가 없습니다.", "/discount": "할인 금액을 확인해 주세요.",
     "/member": "포인트를 쓴 주문은 회원을 바꿀 수 없습니다.", "/open_tickets": "아직 결제하지 않은 테이블이 있습니다.",
     "/table": "지금 배치도에 없는 테이블입니다. 사장님 화면의 테이블 배치를 확인해 주세요.",
+    "/number": "숫자를 확인해 주세요.",
     "/paid": "받은 금액과 맞지 않습니다. 다 받은 주문은 '결제 마무리'를 먼저 눌러 주세요. 그 뒤 취소는 결제 취소(환불)로 합니다.",
 }
 
@@ -167,9 +168,9 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
     def pos_close(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller_form),
                   day: str = Form("")):
         """Closing the day is the store's end of a learning day (team decision, 2026-10-14): the
-        totals are kept, and the store's PC learns from the day's checks right after, on the
-        background job runner. Nothing leaves the PC here; a round takes the learned weights
-        later, one closing day at a time. The day is the one the screen showed (after midnight
+        totals are kept, and the store's PC retrains its own last layer from its records right after, on the
+        background job runner. That layer never leaves the PC; a round trains the shared part
+        separately and sends only that, one closing day at a time. The day is the one the screen showed (after midnight
         that is still the day the sales belong to)."""
         try:
             day = dt.date.fromisoformat(day).isoformat() if day else pos.closing_day(conn, seller_id)
@@ -210,7 +211,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
     def api_add(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),
                 staff=Depends(require_api)):
         return mutate(seller_id, ticket_id, request, conn, lambda: pos.add_line(
-            conn, seller_id, ticket_id, str(payload.get("item_id")), int(payload.get("quantity") or 1), payload.get("memo"),
+            conn, seller_id, ticket_id, str(payload.get("item_id")), pos.whole_number(payload.get("quantity") or 1), payload.get("memo"),
             options=payload.get("options")))
 
     @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/lines/{line_id}")
@@ -220,7 +221,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
             if "memo" in payload:
                 pos.set_line_memo(conn, seller_id, ticket_id, line_id, payload.get("memo"))
             if "quantity" in payload:
-                pos.set_line_quantity(conn, seller_id, ticket_id, line_id, int(payload["quantity"]))
+                pos.set_line_quantity(conn, seller_id, ticket_id, line_id, pos.whole_number(payload["quantity"]))
         return mutate(seller_id, ticket_id, request, conn, act)
 
     @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/send")
@@ -247,12 +248,12 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
                     staff=Depends(require_api)):
         def act():
             if "guests" in payload:
-                pos.set_guests(conn, seller_id, ticket_id, int(payload["guests"]))
+                pos.set_guests(conn, seller_id, ticket_id, pos.whole_number(payload["guests"]))
             if "discount" in payload or "discount_percent" in payload:
-                pos.set_discount(conn, seller_id, ticket_id, amount=int(payload.get("discount") or 0),
-                                 percent=int(payload.get("discount_percent") or 0))
+                pos.set_discount(conn, seller_id, ticket_id, amount=pos.whole_number(payload.get("discount") or 0),
+                                 percent=pos.whole_number(payload.get("discount_percent") or 0))
             if payload.get("table_no"):
-                pos.move_table(conn, seller_id, ticket_id, int(payload["table_no"]))
+                pos.move_table(conn, seller_id, ticket_id, pos.whole_number(payload["table_no"]))
         return mutate(seller_id, ticket_id, request, conn, act)
 
     @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/void")
@@ -275,8 +276,8 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
             amount = payload.get("amount")
             received = payload.get("received")
             return pos.pay(conn, seller_id, ticket_id, method=str(payload.get("method")),
-                           amount=int(amount) if amount not in (None, "") else None,
-                           received=int(received) if received not in (None, "") else None, runtime=runtime)
+                           amount=pos.whole_number(amount) if amount not in (None, "") else None,
+                           received=pos.whole_number(received) if received not in (None, "") else None, runtime=runtime)
 
         def extra(v):
             out = {"change": v.get("change")}

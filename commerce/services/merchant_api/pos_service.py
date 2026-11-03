@@ -236,6 +236,14 @@ def move_table(conn, seller_id: str, ticket_id: str, table_no: int) -> None:
                      (table_no, t["name"], seller_id, ticket_id))
 
 
+def whole_number(value: Any) -> int:
+    """A number from a screen's request; anything else is a refusal the screen can show, not a crash."""
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ContractError("INVALID_TYPE", "/number") from None
+
+
 def _refuse_if_settling(conn, seller_id: str, ticket_id: str, discount: int) -> None:
     """Paid in full but still open means a settling failed and waits to be finished: the bill it
     was paid for must not move."""
