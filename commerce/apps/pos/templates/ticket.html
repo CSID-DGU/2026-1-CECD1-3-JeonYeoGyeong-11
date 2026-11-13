@@ -66,7 +66,8 @@
   </div>
 </div>
 
-<!-- learning consent: asked once per member, by the staff, before anything of theirs reaches the model -->
+<!-- learning consent: the staff asks whenever the member has not agreed (a refusal is asked again on a later visit); until
+     they agree, their payments reach the model only as anonymous guest baskets, never under their member id -->
 <div class="pos-modal" id="m-consent" hidden role="dialog" aria-modal="true" aria-labelledby="m-consent-title">
   <div class="pos-sheet narrow">
     <h2 id="m-consent-title">맞춤 추천 동의</h2>
@@ -301,7 +302,7 @@
   });
   $('phone-ok').onclick = function () { call('/member', {phone: digits}).then(function (j) { if (j) { closeModals(); posToast(j.member_new ? '새 회원 등록' : '회원 확인'); digits = '010'; showPhone(); if (!j.consent) openModal('m-consent'); } }); };
   $('consent-yes').onclick = function () { call('/consent', {agree: true}).then(function (j) { if (j) { closeModals(); posToast('학습 동의 기록'); } }); };
-  $('consent-no').onclick = function () { call('/consent', {agree: false}).then(function (j) { if (j) { closeModals(); posToast('적립만 · 학습에 쓰지 않음'); } }); };
+  $('consent-no').onclick = function () { call('/consent', {agree: false}).then(function (j) { if (j) { closeModals(); posToast('적립만 · 회원 기록으로는 학습하지 않음'); } }); };
 
   // memo
   var memoLine = null;

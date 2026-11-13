@@ -186,7 +186,7 @@
       $('k-member-box').innerHTML = head + '<div class="k-consent"><h3>맞춤 추천을 받으시겠습니까?</h3><p>동의하면 이 가게에서 주문한 내역으로 추천 모델이 배웁니다. 기록은 가게 안에만 있고 전화번호는 저장하지 않습니다. 동의하지 않아도 적립은 됩니다.</p>' +
         '<div class="k-consent-btns"><button type="button" class="kbtn light" id="consent-no">적립만</button><button type="button" class="kbtn" id="consent-yes">동의</button></div></div>';
       $('consent-yes').onclick = function () { api('/' + order.ticket_id + '/consent', {agree: true}).then(function (r) { if (r) memberView(fresh, true); }); };
-      $('consent-no').onclick = function () { api('/' + order.ticket_id + '/consent', {agree: false}).then(function (r) { if (r) { $('k-member-box').innerHTML = head + '<p class="k-note">적립만 합니다. 주문 내역은 학습에 쓰지 않습니다.</p>'; } }); };
+      $('consent-no').onclick = function () { api('/' + order.ticket_id + '/consent', {agree: false}).then(function (r) { if (r) { $('k-member-box').innerHTML = head + '<p class="k-note">적립만 합니다. 주문 내역은 회원 기록으로 학습하지 않습니다.</p>'; } }); };
       return;
     }
     $('k-member-box').innerHTML = head +

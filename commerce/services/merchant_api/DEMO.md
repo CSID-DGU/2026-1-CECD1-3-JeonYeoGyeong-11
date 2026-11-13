@@ -3,16 +3,20 @@
 ## 0. 식당 POS 버전 시연 (지금 버전, 이 절만 보면 됨)
 
 ```powershell
-# 0) 모델(처음 한 번): Git에 있는 B의 release를 가게마다 설치 (torch 환경, N = 1..6)
+# 0) 모델(처음 한 번, torch 환경): 인코더를 받아 가게마다 먼저 넣고(release가 인코더 해시를 요구한다), 그다음 Git에 있는 B의 release 둘을 설치 (N = 1..6)
+python -m commerce.evaluation.encoder_probe --download --only minilm-l12 --cache-dir commerce\evaluation\cache\encoders
+python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_N\models --encoder-dir commerce\evaluation\cache\encoders\sentence-transformers__paraphrase-multilingual-MiniLM-L12-v2\e8f8c211226b894fcb81acc59f3b34ba3efd5f42
 python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_N\models --release-dir commerce\models\releases\ic100-R_lm-r1000 --variant text_relation
 python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_N\models --release-dir commerce\models\releases\ic100-T_lm-r1000 --variant text_only
 # 1) 데이터: 식당 6곳, 지금 시각까지 (서버를 끈 상태, 가게 폴더의 orders.sqlite*·features.sqlite*를 지운 뒤. models/는 그대로)
 .venv\Scripts\python.exe -m commerce.services.merchant_api.restaurant_dataset --stores 6 --now today
-# 2) 서버: torch가 있는 환경에서 (가게당 약 10초)
+# 2) 서버: torch가 있는 환경에서 (가게당 약 10초, 가게마다 최대 --wait초(기본 180) 기다림)
 python -m commerce.services.merchant_api.serve_demo --merchants 6
 ```
 
-| 가게 | 키오스크 (설정에서 켠 가게) |
+인코더 폴더 이름과 해시 검사는 [release README](../../models/releases/README.md) '설치'를 따른다. 인코더 없이 release만 설치하면 `install`이 "install the frozen encoder first"로 멈춘다.
+
+| 가게 | 키오스크 (설정에서 켠 가게; 게이트웨이 목록의 링크는 `gateway.py`의 `KIOSK = {3, 4, 6}`에 고정) |
 | --- | --- |
 | 한라 분식 | http://127.0.0.1:8103/kiosk/merchant-3/ |
 | 오름 카페 & 브런치 | http://127.0.0.1:8104/kiosk/merchant-4/ |
@@ -25,14 +29,16 @@ python -m commerce.services.merchant_api.serve_demo --merchants 6
 링크 하나로 공유하려면 게이트웨이와 터널을 쓴다. 게이트웨이는 경로의 가게 번호(`/pos/merchant-3/…`)를 보고 8103으로 넘기는 작은 프록시라 주소 하나로 6곳이 다 열린다.
 
 ```powershell
-python -m commerce.services.merchant_api.gateway --port 8100          # 한 주소: http://127.0.0.1:8100/ (가게 목록)
+python -m commerce.services.merchant_api.gateway --port 8100          # 한 주소: http://127.0.0.1:8100/ (로그인, /stores 가 가게 목록)
+#   --merchants N (기본 6) --host (기본 127.0.0.1) --access-code CODE 또는 env GATEWAY_ACCESS_CODE
+#   --require-access-code: 코드가 없으면 시작하지 않음 (공개 주소에 쓸 때)
 winget install Cloudflare.cloudflared                                  # 처음 한 번
 cloudflared tunnel --url http://127.0.0.1:8100                         # 찍히는 https://….trycloudflare.com 주소를 공유
 ```
 
-터널은 이 PC가 켜져 있는 동안만 살고, 다시 켜면 주소가 바뀌며, 링크를 아는 사람은 누구나 들어온다(비밀번호가 공개돼 있으니 발표·회의 때만).
+터널은 이 PC가 켜져 있는 동안만 살고, 다시 켜면 주소가 바뀌며, 링크를 아는 사람은 누구나 들어온다. 그래서 공개 주소에는 접속 코드(`GATEWAY_ACCESS_CODE`, `--require-access-code`)를 걸고, 발표가 끝나면 코드를 바꾼다. 이 문서의 시연 계정 비밀번호는 시연 전용이다. 접속 코드 없이 열거나 외부에 오래 두는 서버에서는 비밀번호를 바꾼다.
 
-학과 실습 서버에 상시로 올려 둔 판은 `server/run.sh`(가게 6곳 + 게이트웨이를 tmux 세션 `oioo`로)와 `server/update.sh`(노트북이 보낸 git bundle로 코드 갱신 → 패키지 → 재시작, `--fresh-data`면 데이터도 새로)로 돌린다. 저장소가 비공개라 서버는 GitLab에서 직접 받지 않고, 노트북에서 `git bundle create oioo.bundle commerce/a/rehearsal` → scp → `~/oioo/update.sh` 순으로 반영한다. 공개 주소는 서버 안의 cloudflared(tmux 창 `tunnel`)가 만든다.
+학과 실습 서버에 상시로 올려 둔 판은 `server/` 스크립트 세 개로 돌린다. `run.sh`는 가게 6곳(`serve_demo`)과 게이트웨이(`--require-access-code`)를 tmux 세션 `oioo`에 띄우고, `~/oioo/env`에 `GATEWAY_ACCESS_CODE`가 없으면 시작하지 않는다(공개 주소에 코드 없이 열리지 않게). `update.sh`는 노트북이 보낸 git bundle로 코드를 갱신하고(`uv pip install`이 필요하다, 서버 venv는 Python 3.12) 재시작하며 `--fresh-data`면 데이터도 새로 만든다. `watchdog.sh`는 cron이 5분마다 돌려 게이트웨이가 답하지 않으면 `run.sh`로 다시 띄우고, 터널 주소를 `~/oioo/public_url`에 적는다. 저장소가 비공개라 서버는 GitLab에서 직접 받지 않고, 노트북에서 `git bundle create oioo.bundle commerce/a/rehearsal` → scp → `~/oioo/update.sh` 순으로 반영한다. 공개 주소는 서버 안의 cloudflared(tmux 창 `tunnel`)가 만들고, 재시작해도 그 창은 그대로 둔다.
 
 화면 4분할 시연(회의 결정): 한식당 POS(8101), 분식 키오스크(8103), 카페 키오스크(8104)를 각각 한 칸에, 넷째 칸에 `http://127.0.0.1:8101/seller/merchant-1/fl/round`(라운드 개념 화면)를 띄운다.
 
@@ -179,22 +185,22 @@ FL은 판매자가 여럿이어야 한다. C의 런처(`run_local.py`)는 판매
 - `--export` 폴더의 `merchant-N.json`은 B `SellerInput` 모양이라, FL 실행기가 같은 이력을 그대로 읽을 수 있다(`summary.json`에 매장별 통계).
 - 주의(D0025): 이 데이터는 A 화면 경로로 만든 것이라 C의 `fl_demo` 증명(attestation) 규칙상 그대로는 FL 코호트 입력이 아니다. `fl_demo`는 B의 g3 시나리오를 쓴다. 이 데이터로 라운드를 돌리려면 C가 `--dataset` 같은 입력 경로를 정해야 한다(팀 결정).
 
-## 9. 학습된 모델 연결 (드라이브의 임시 모델, FL 없이)
+## 9. 학습된 모델 연결 (FL 없이)
 
-B가 공유 드라이브에 올린 `models.zip`(Instacart 판매자 100곳, FL 500라운드: `ic100-T_lm-r500` text_only, `ic100-R_lm-r500` text_relation)을 판매자마다 설치하면 홈 추천이 인기순 대신 실제 모델로 나온다. 설치 명령은 B의 #53(`commerce.packages.recommender.install`)이다. torch가 있는 환경에서 실행한다.
+(이전 절차. 지금은 release가 저장소 `commerce/models/releases/`에 있으므로 0절의 명령을 쓴다. 공유 드라이브의 `models.zip`은 더 쓰지 않는다.) B의 release(Instacart 판매자 100곳, FL 500라운드: `ic100-T_lm-r500` text_only, `ic100-R_lm-r500` text_relation)를 판매자마다 설치하면 홈 추천이 인기순 대신 실제 모델로 나온다. 설치 명령은 `commerce.packages.recommender.install`이다. torch가 있는 환경에서 실행한다.
 
 ```powershell
-# 1) 받은 파일 확인 (models/ 폴더가 있는 곳에서)
-sha256sum -c SHA256SUMS.txt
+# 1) 받은 파일 확인 (저장소 루트에서, Git Bash)
+cd commerce/models/releases && sha256sum -c SHA256SUMS.txt && cd ../../..
 # 2) 인코더(MiniLM-L12, 고정 리비전) 내려받기
 python -m commerce.evaluation.encoder_probe --download --only minilm-l12 --cache-dir commerce\evaluation\cache\encoders
 # 3) 판매자마다 설치 (i = 1..6)
 python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_1\models --encoder-dir <인코더 폴더>
-python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_1\models --release-dir models\ic100-R_lm-r500 --variant text_relation
-python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_1\models --release-dir models\ic100-T_lm-r500 --variant text_only
+python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_1\models --release-dir commerce\models\releases\ic100-R_lm-r500 --variant text_relation
+python -m commerce.packages.recommender.install --model-dir commerce\deploy\var\merchant_1\models --release-dir commerce\models\releases\ic100-T_lm-r500 --variant text_only
 ```
 
 - 확인: 판매자 개요의 "추천 모델" 칸이 "실제 모델로 추천 중"이 되고 설치된 두 버전이 보인다. 홈의 추천 칸에서 "임시" 배지가 사라진다.
-- 모델 파일은 `models/` 아래에 있다. 주문 DB를 다시 만들어도(8단계) `models/`는 지우지 않아도 된다.
-- 실제 runtime을 쓰면 판매자 하나가 뜨는 데 10초쯤 걸린다(torch·인코더 로딩). `run_local`이 판매자당 20초 안에 응답을 기다리므로 6곳을 한 번에 띄우면 "merchant health timeout"이 날 수 있다. 화면 시연만 할 때는 판매자 앱만 대기 시간을 길게 잡아 띄운다: `python -m commerce.services.merchant_api.serve_demo --merchants 6`(FL·central은 띄우지 않음, C의 대기 시간이 늘면 없앨 임시 도구).
+- 설치된 모델 파일은 가게 폴더의 `models/` 아래에 있다. 주문 DB를 다시 만들어도(8단계) `models/`는 지우지 않아도 된다.
+- 실제 runtime을 쓰면 판매자 하나가 뜨는 데 10초쯤 걸린다(torch·인코더 로딩). `run_local`이 판매자당 60초 안에 응답을 기다리므로 6곳을 한 번에 띄우면 "merchant health timeout"이 날 수 있다. 화면 시연만 할 때는 판매자 앱만 대기 시간을 길게 잡아 띄운다: `python -m commerce.services.merchant_api.serve_demo --merchants 6 [--wait 180]`(FL·central은 띄우지 않음, C의 대기 시간이 늘면 없앨 임시 도구).
 - 이 모델은 Instacart로 학습한 공통 모델이다. 데모 가게의 숫자(적중률 등)는 성능 근거로 쓰지 않는다(#49 B 의견).

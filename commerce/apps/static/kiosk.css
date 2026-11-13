@@ -133,6 +133,7 @@
 .kv-pay .k-methods button small { font-size: 13px; font-weight: 600; color: #6b7380; }
 .kv-pay .k-methods button:active { box-shadow: inset 0 0 0 3px var(--brand-700); }
 .kv-pay .k-wait { display: grid; gap: 10px; justify-items: center; }
+.kv-pay .k-wait[hidden] { display: none; } /* keep the hidden attribute effective: no card prompt before a method is chosen */
 .kv-pay .k-wait .arrow { font-size: 44px; animation: bounce 1s ease-in-out infinite; color: var(--brand-700); }
 @keyframes bounce { 50% { transform: translateY(10px); } }
 .kv-pay .k-wait p { margin: 0; font-size: 20px; font-weight: 800; }

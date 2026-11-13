@@ -190,7 +190,7 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
             rec = orders_service.get_recommendations_for_display(conn, seller_id=seller_id, customer_id_local=member_id, top_n=5,
                                                                 runtime=request.app.state.merchant.runtime)
             rec_label = orders_service.recommendation_label(rec)
-        else:  # nothing of this member goes to the model, so there is nothing to predict from
+        else:  # without consent their payments reach the model only as anonymous guest baskets: no member history to predict from
             rec, rec_label = {"items": [], "model_version": None}, "학습 미동의 · 추천 없음"
         catalog = {i["item_id_local"]: i for i in orders_service.list_catalog_for_display(conn, seller_id=seller_id)}
         ranks = pos.popularity(conn, seller_id)

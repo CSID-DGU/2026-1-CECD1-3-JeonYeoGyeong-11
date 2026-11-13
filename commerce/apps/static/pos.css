@@ -192,6 +192,7 @@
 .stepper { display: inline-flex; align-items: center; gap: 12px; }
 .stepper button { width: 40px; height: 40px; border-radius: 3px; border: 1px solid #aeb5bf; background: linear-gradient(#fff, #e6e8ec); font-size: 20px; cursor: pointer; }
 .reader-wait { display: grid; place-items: center; gap: 6px; padding: 18px; background: #fff; border: 1px dashed #aeb5bf; border-radius: 3px; text-align: center; }
+.reader-wait[hidden] { display: none; } /* `display: grid` would otherwise beat the hidden attribute and show the card prompt before a method is chosen */
 .reader-wait b { font-size: 16px; }
 .reader-wait .spin { width: 26px; height: 26px; border: 3px solid #d5dae1; border-top-color: var(--brand-700); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
