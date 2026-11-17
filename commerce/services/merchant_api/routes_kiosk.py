@@ -3,16 +3,19 @@
 A kiosk is a device of the store, not a person: a staff member opens the kiosk page once on
 that screen (logged in), which marks the browser with a kiosk cookie, and from then on the
 page works with nobody logged in. The cookie lets a browser do only what a guest at a kiosk
-can do -- start its own order, fill it, give a phone number for points if it wants to, pay
-it (simulated card / easy pay, like the POS) -- and nothing else of the POS (no refunds, no
-other checks, no owner screens). JSON calls carry the CSRF token bound to that cookie.
+can do -- start its own order, fill it, pay it (simulated card / easy pay, like the POS) --
+and nothing else of the POS (no refunds, no other checks, no owner screens). JSON calls carry
+the CSRF token bound to that cookie.
 
 A kiosk order is an ordinary counter order (pos_service, channel "kiosk"): paying it is the
 purchase, settled through the same path as the POS, so B learns from it exactly as from any
-other check. Guests who give a number are members with the same salted-hash identity as at
-the POS; guests who do not are walk-ins (a fresh customer id per order). Both get
-suggestions: members from B's model, walk-ins from what the store's checks ordered together
-with what is in the cart (counted). An order nobody finished is closed after ten minutes.
+other check. D0036: the kiosk takes no personal data of the buyer -- no phone number, no
+points, no member, no learning consent -- so every kiosk sale reaches B under a fresh
+anonymous id per order (`guest-<ticket>`; purchase_event.v2 without any customer id once B
+takes it, D0037/OQ22). Suggestions come from the cart alone: the FL model's add-to-cart picks
+when it can answer (cart_model), else what the store's checks ordered together with the cart
+(counted), and the best sellers while the cart is empty. An order nobody finished is closed
+after ten minutes.
 """
 from __future__ import annotations
 
@@ -70,7 +73,8 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
     def state(conn, request: Request, seller_id: str, ticket_id: str, extra: Optional[dict] = None) -> JSONResponse:
         v = own_order(conn, seller_id, ticket_id)
         cart = [l["item_id_local"] for l in v["lines"] if not l["voided_at"]]
-        rec = recommendations(conn, seller_id, v["member_id"], request.app.state.merchant.runtime, set(cart), cart=cart)
+        # no member on a kiosk order (D0036): the cart is the only input to the suggestions
+        rec = recommendations(conn, seller_id, None, request.app.state.merchant.runtime, set(cart), cart=cart)
         return JSONResponse({"order": v, "recommend": rec, **(extra or {})})
 
     def api(fn):
@@ -144,19 +148,9 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
         return mutate(seller_id, ticket_id, request, conn,
                       lambda: pos.set_line_quantity(conn, seller_id, ticket_id, line_id, pos.whole_number(payload.get("quantity", 0))))
 
-    @app.post("/kiosk/{seller_id}/api/orders/{ticket_id}/member")
-    def kiosk_member(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(default={}), conn=Depends(d.get_conn),
-                     who=Depends(require_api)):
-        if payload.get("phone"):
-            return mutate(seller_id, ticket_id, request, conn, lambda: pos.attach_member(conn, seller_id, ticket_id, payload["phone"]),
-                          lambda m: {"member_new": m["visits"] == 0, "consent": bool(m["learning_consent"])})
-        return mutate(seller_id, ticket_id, request, conn, lambda: pos.detach_member(conn, seller_id, ticket_id))
-
-    @app.post("/kiosk/{seller_id}/api/orders/{ticket_id}/consent")
-    def kiosk_consent(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(default={}), conn=Depends(d.get_conn),
-                      device=Depends(require_api)):
-        return mutate(seller_id, ticket_id, request, conn, lambda: pos.set_consent(conn, seller_id, ticket_id, bool(payload.get("agree"))),
-                      lambda m: {"consent": m["consent"]})
+    # D0036: no /member (phone number for points) and no /consent route on the kiosk. Points and
+    # learning consent stay on the POS, where a staff member takes them; pos_service also refuses a
+    # member on a kiosk order.
 
     @app.post("/kiosk/{seller_id}/api/orders/{ticket_id}/pay")
     def kiosk_pay(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),

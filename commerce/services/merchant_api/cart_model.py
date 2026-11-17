@@ -10,6 +10,10 @@ the model expects people who order this cart to take next, shown to any guest, m
 This is the GCI paper's "recommendation as a source": the same per-customer prediction, read
 another way, through B's public API only.
 
+D0036: the kiosk buyer is never identified -- the cart is the only input from them, and the
+people asked are the store's POS regulars who agreed to be learned from. When B scores a cart
+directly (recommendation_request.v2, D0037, OQ22) this indirection goes away.
+
 Privacy: only consented members are asked, a pick is shown only when MIN_PEOPLE of the cart's
 people have it in their top TOP, and nothing about who they are reaches the screen (only a count).
 Fewer people, no model, a model that cannot answer, or nothing above the others: None, and the

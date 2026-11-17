@@ -534,7 +534,7 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
                 memo = drng.choice(pos.MEMOS) if drng.random() < 0.04 else None
                 pos.add_line(conn, seller_id, ticket_id, item, qty, memo, at=_iso(opened + dt.timedelta(minutes=1)),
                              line_id=pos._id(ticket_id, "line", str(j)), options=_pick_options(option_groups.get(item, []), drng))
-            if member:
+            if member and channel != "kiosk":  # D0036: a kiosk order carries no member (the POS still takes numbers)
                 pos.attach_member(conn, seller_id, ticket_id, member.phone, at=_iso(opened))
                 pos.set_consent(conn, seller_id, ticket_id, member.consent, at=_iso(opened))
             sent = opened + dt.timedelta(minutes=2)

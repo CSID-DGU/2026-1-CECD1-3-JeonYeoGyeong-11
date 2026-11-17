@@ -436,7 +436,9 @@ def member_for_phone(conn, seller_id: str, phone: str, at: Optional[str] = None,
 
 
 def attach_member(conn, seller_id: str, ticket_id: str, phone: str, at: Optional[str] = None) -> dict[str, Any]:
-    _open(conn, seller_id, ticket_id)
+    if _open(conn, seller_id, ticket_id)["channel"] == "kiosk":
+        # D0036: the kiosk takes no personal data of the buyer, not even a number for points
+        raise ContractError("FORBIDDEN", "/member")
     m = member_for_phone(conn, seller_id, phone, at)
     with conn:
         conn.execute("UPDATE pos_tickets SET member_id = ? WHERE seller_id = ? AND ticket_id = ?", (m["member_id"], seller_id, ticket_id))

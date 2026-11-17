@@ -397,25 +397,30 @@ class KioskTest(unittest.TestCase):
         j = self.client.post(f"/kiosk/{S}/api/orders/{order}/lines", json={"item_id": "m-kimchi", "quantity": 2, "memo": "덜 맵게"}, headers=h).json()
         self.assertEqual(j["order"]["total"], 18000)
         self.assertEqual(j["recommend"]["cart_mode"], "together")
-        j = self.client.post(f"/kiosk/{S}/api/orders/{order}/member", json={"phone": "01055556666"}, headers=h).json()
-        self.assertTrue(j["member_new"])
-        self.assertFalse(j["consent"])  # joined for points; the model is not told about them yet
-        self.assertNotIn("ai", [t for t in ("ai",) if j["recommend"]["consent"]])
+        self.assertEqual(j["recommend"]["items"], [])  # the cart is the only input: no member picks
+        self.assertFalse(j["recommend"]["consent"])
+        # D0036: no personal data of the buyer at the kiosk -- no phone number, points or consent
+        for path, body in (("member", {"phone": "01055556666"}), ("consent", {"agree": True})):
+            self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders/{order}/{path}", json=body, headers=h).status_code, 404)
+        page = self.client.get(f"/kiosk/{S}/").text
+        for absent in ('id="k-phone"', 'id="k-pad"', "v-points", "point_rate", "휴대폰 번호를 누르면"):  # the reader's drawn phone (class k-phone) stays
+            self.assertNotIn(absent, page)
+        conn = orders_db.connect(Path(self.client.app.state.merchant.merchant_db_path), schemas=(pos_db.ensure_schema,))
+        with self.assertRaises(ContractError) as refused:  # not even through the service layer
+            pos.attach_member(conn, S, order, "01055556666")
+        self.assertEqual(refused.exception.code, "FORBIDDEN")
+        conn.close()
         j = self.client.post(f"/kiosk/{S}/api/orders/{order}/pay", json={"method": "card"}, headers=h).json()
         self.assertTrue(j["paid"])
         self.assertEqual(j["call_no"], 1)
         self.assertEqual(len(self.runtime.ingested_events), 1)  # the purchase reached B
-        self.assertTrue(next(iter(self.runtime.ingested_events.values()))["customer_id_local"].startswith("guest-"))
-        # the next visit: they agree, and from then on the sale carries their member id
         order2 = self.client.post(f"/kiosk/{S}/api/orders", json={"kind": "takeout"}, headers=h).json()["order"]["ticket_id"]
         self.client.post(f"/kiosk/{S}/api/orders/{order2}/lines", json={"item_id": "m-rice"}, headers=h)
-        j = self.client.post(f"/kiosk/{S}/api/orders/{order2}/member", json={"phone": "01055556666"}, headers=h).json()
-        self.assertFalse(j["consent"])
-        j = self.client.post(f"/kiosk/{S}/api/orders/{order2}/consent", json={"agree": True}, headers=h).json()
-        self.assertTrue(j["consent"] and j["recommend"]["consent"])
         self.client.post(f"/kiosk/{S}/api/orders/{order2}/pay", json={"method": "card"}, headers=h)
         ids = sorted(e["customer_id_local"] for e in self.runtime.ingested_events.values())
-        self.assertTrue(ids[0].startswith("guest-") and ids[1].startswith("m-"), ids)
+        # every kiosk sale is anonymous and unlinkable: a fresh guest id per order
+        self.assertEqual(len(ids), 2)
+        self.assertTrue(all(i.startswith("guest-") for i in ids) and ids[0] != ids[1], ids)
         self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders/{order}/pay", json={"method": "cash"}, headers=h).status_code, 422)
         # the kiosk cookie reaches nothing of the POS
         self.assertEqual(self.client.get(f"/pos/{S}/").status_code, 303)
@@ -642,6 +647,10 @@ class RestaurantDatasetTest(unittest.TestCase):
         self.assertEqual(pos.settings(conn, "merchant-3")["service_mode"], "prepay")
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = 'merchant-3' AND table_no IS NOT NULL").fetchone()[0], 0)
         self.assertGreater(conn.execute("SELECT MAX(call_no) FROM pos_tickets WHERE seller_id = 'merchant-3'").fetchone()[0], 1)
+        # D0036: the kiosk store's kiosk orders carry no member; its POS counter orders still may
+        kiosk = conn.execute("SELECT COUNT(*), COUNT(member_id) FROM pos_tickets WHERE seller_id = 'merchant-3' AND channel = 'kiosk'").fetchone()
+        self.assertGreater(kiosk[0], 0)
+        self.assertEqual(kiosk[1], 0)
 
 
 class AuditFixesTest(unittest.TestCase):
