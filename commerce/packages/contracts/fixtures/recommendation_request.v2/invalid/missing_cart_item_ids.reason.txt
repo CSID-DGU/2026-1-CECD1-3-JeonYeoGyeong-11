@@ -1,0 +1,2 @@
+MISSING_REQUIRED_FIELD
+cart_item_ids는 필수다. 키오스크 추천의 유일한 입력이다(D0036).

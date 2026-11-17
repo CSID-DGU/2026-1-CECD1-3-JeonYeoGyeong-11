@@ -1,0 +1,11 @@
+{
+  "schema_version": "recommendation_request.v2",
+  "seller_id": "seller-a",
+  "as_of": "2026-11-17T03:05:00Z",
+  "cart_item_ids": [
+    "item-42",
+    "item-42"
+  ],
+  "candidate_item_ids": null,
+  "top_n": 5
+}

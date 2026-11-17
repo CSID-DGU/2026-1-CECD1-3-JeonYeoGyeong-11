@@ -105,6 +105,16 @@ compare_local(request)는 로컬 Python 객체 ComparisonResult를 반환한다.
 
 B의 seller runtime이 원장·catalog snapshot과 후보를 한 번 고정한다. A가 별도 요청 4개를 호출하거나 비교 중 구매를 arm별로 따로 반영하지 않는다. 준비된 comparison 설정은 variant별 base checkpoint를 지정하고 요청 중 latest를 따라가지 않는다. 상세 시나리오와 판정은 [모델 비교](comparison.md)을 따른다.
 
+### 4.2 키오스크 추천(v2, D0036·D0037)
+
+키오스크는 구매자 식별자 없이 담은 메뉴로 추천한다. 계약은 `recommendation_request.v2`·`recommendation.v2`·`purchase_event.v2`·`commerce_order.v2`이고, v1은 실험실 데이터와 지금 코드가 옮겨 갈 때까지 그대로 둔다.
+
+- 요청의 입력은 `cart_item_ids`(담은 메뉴 1~100개, 중복 없음)뿐이다. 아무것도 담지 않았으면 모델을 부르지 않는다.
+- 담은 메뉴는 추천하지 않는다. A가 후보를 주면 담은 메뉴를 넣지 않고, null이면 B가 활성 카탈로그에서 담은 메뉴를 뺀다. 응답 items에도 담은 메뉴가 없다. 검증기가 두 쪽을 본다.
+- 응답은 seller_id·as_of·`cart_item_ids`를 반향한다. `score_semantics`는 `add_to_cart`(이 주문에 더할 메뉴)이고 확률이 아니다. 정렬·중복 금지는 v1과 같다.
+- fallback_reason은 `no_shared_model`, `no_seller_history`, `unknown_cart_items`(담은 메뉴가 모두 모델이 모르는 메뉴) 중 하나다. 장바구니에서 query를 만드는 방법과 어느 경우를 fallback으로 볼지는 B가 정한다(OQ22).
+- 키오스크 주문의 `commerce_order.v2`·`purchase_event.v2`는 v1에서 `customer_id_local`만 뺐다. `purchase_event.v2`의 source는 `live`뿐이고, `purchase_event_id`는 v1과 같은 식(seller_id, source, basket_id_local)이다.
+
 ## 5. B ↔ C 모델과 파일
 
 shared_model_manifest는 architecture_version, task_kind, preprocessing_version, text_artifact_hash, tensors와 manifest_hash를 고정한다. B가 생성하고 C가 전송·배포를 검증한다. 현재 프로젝트의 shared tensor는 모두 float32다. schema에 더 넓은 dtype이 있어도 이 구현 경로는 float32만 허용한다.

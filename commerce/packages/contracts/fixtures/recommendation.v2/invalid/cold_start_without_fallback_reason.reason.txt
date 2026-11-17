@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+is_cold_start=true인데 fallback_reason이 null이다.

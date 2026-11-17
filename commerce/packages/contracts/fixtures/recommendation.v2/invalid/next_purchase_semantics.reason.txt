@@ -1,0 +1,2 @@
+INVALID_ENUM_VALUE
+score_semantics가 enum [add_to_cart] 밖의 next_purchase다. v2는 이 주문에 더할 메뉴만 점수화한다.
