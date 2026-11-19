@@ -21,8 +21,9 @@ with probability cold_combo (0.6). Per batch the torch RNG draws, in this order,
 cold coin, the network's dropout and the cold_combo mask.
 
 v3 is not a service architecture yet: the manifest's task_kind is `next_purchase` only
-until C's contract change (OQ25), so serving.SERVICE_ARCHITECTURES does not list 3 and
-release_refused() raises.
+until C's contract change (OQ25), so serving.SERVICE_ARCHITECTURES does not list 3: install's
+architecture_for cannot resolve a v3 manifest, and release_bundle reads only the D0022
+variants' shared_weights.pt (kiosk_lab writes kiosk_weights.pt).
 """
 from dataclasses import dataclass, field, replace
 import math
@@ -33,7 +34,6 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from commerce.packages.contracts.errors import FeatureNotImplemented
 from commerce.packages.recommender.kiosk_data import (
     CO_BETA, N_POSITION, POP_A, PositionScaler, StoreCounts, TrainingSet, storeco_features,
 )
@@ -85,11 +85,6 @@ class KioskConfig:
 # Immutable registry (model-lab.md §6): a number never changes meaning once used.
 KIOSK_ARCHITECTURES = {3: KioskConfig()}
 KIOSK_VARIANT = "kiosk_g"
-
-
-def release_refused() -> None:
-    """No v3 release until the manifest can name its task (OQ25)."""
-    raise FeatureNotImplemented("v3 release waits for OQ25 task_kind")
 
 
 class _Scaler(nn.Module):
@@ -278,7 +273,11 @@ def train_store(model: KioskG, global_state: dict, block: Block, *, epochs: int 
     """One client round: load global_state, train with a fresh AdamW (weight decay 0.01, none on
     prior_w, clip norm 1) over the epoch permutations, return (CPU float32 delta of the whole
     state, log). steps caps the walk (the runtime's planned_steps); without it, every batch
-    of `epochs` epochs runs (ceil(n / batch) x epochs)."""
+    of `epochs` epochs runs (ceil(n / batch) x epochs).
+
+    Side effect: torch.manual_seed(seed) reseeds torch's global RNG (the cold coin, dropout
+    and cold_combo draw from it, in the research G's order, for parity). A caller that needs
+    its own global RNG stream must not rely on it across this call."""
     model.load_state_dict(global_state)
     torch.manual_seed(int(seed))
     gen = torch.Generator().manual_seed(int(seed))

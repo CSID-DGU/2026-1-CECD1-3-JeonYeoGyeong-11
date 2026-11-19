@@ -39,7 +39,7 @@ from commerce.packages.contracts.ids import canonical_json
 
 KST = timezone(timedelta(hours=9))  # fixed +09:00, no daylight time
 CART_ORDER_PURPOSE = "cart_order"
-CART_LENGTH_PURPOSE = "gci_s2_k"
+CART_LENGTH_PURPOSE = "gci_s2_k"  # the research G's hash key, kept so the same order gives the same cart (parity)
 DATA_SEED = 0
 MAX_CART = 3
 POP_A = 0.5  # f0 = log(pop + POP_A)

@@ -9,7 +9,6 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from commerce.packages.contracts.errors import FeatureNotImplemented
 from commerce.packages.recommender import kiosk_data as kd, kiosk_g as kg
 
 SMALL = replace(kg.KioskConfig(), d_text=16)
@@ -78,8 +77,8 @@ class Structure(unittest.TestCase):
         from commerce.packages.recommender import serving
         self.assertNotIn(3, serving.SERVICE_ARCHITECTURES)
         self.assertEqual(serving.TASK_KIND, "next_purchase")
-        with self.assertRaises(FeatureNotImplemented):
-            kg.release_refused()
+        self.assertNotIn(3, serving.VARIANT_OF_ARCHITECTURE)
+        self.assertNotIn(kg.KIOSK_VARIANT, serving.VARIANT_OF_ARCHITECTURE.values())
 
 
 class Network(unittest.TestCase):

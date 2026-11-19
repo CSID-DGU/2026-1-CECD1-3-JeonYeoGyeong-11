@@ -17,18 +17,23 @@ example-weighted mean, so the record says the numbers are not comparable.
 
 Evaluation follows the research's daily refresh (R1): for each evaluation day t
 the store recounts popularity and pair memory from every order before t, while the
-network and the position block stay as fitted. A query is an evaluation order with
->= 2 items, split into cart and answers by the training rule; candidates are the
-store's items outside the cart. Metrics are store-macro hr@4 and ndcg@10 (A's
-metrics module, ties at their expected value) for the arm, store popularity and the
-learned prior term without the network.
+network and the position block stay as fitted. The queries follow the research S2
+task: for each evaluation order and each k in EVAL_CART_K = (1, 2, 3) with >= k + 1
+distinct store items, the cart is the first k items of the order's add-to-cart order
+(kiosk_data.cart_order) and the rest are the answers (binary gains: the orders carry
+no quantity). Candidates are the store's items outside the cart. Metrics are
+store-macro hr@4 and ndcg@10 over the queries (A's metrics module, ties at their
+expected value) for the arm, store popularity and the learned prior term without the
+network.
 
-Output (Git-ignored runs/): kiosk_weights.pt (the final round's shared state) and
-record.json. release_bundle reads only shared_weights.pt of the D0022 variants, so it
-cannot turn these into a release; v3 releases wait for OQ25.
+Output (Git-ignored runs/): kiosk_weights.pt (the final round's shared state and the
+arm's config) and record.json. The arm F (G without the pair memory) is labelled
+kiosk.S2_F.lab: it is not a registry architecture. release_bundle reads only
+shared_weights.pt of the D0022 variants, so it cannot turn these into a release; v3
+releases wait for OQ25.
 """
 import argparse
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
@@ -45,7 +50,7 @@ import torch
 from commerce.evaluation.metrics.ranking import MacroAverager, expected_metrics
 from commerce.packages.contracts.ids import canonical_json
 from commerce.packages.recommender.kiosk_data import (
-    PositionScaler, StoreCounts, cart_examples, has_cart_examples, orders_from_baskets, position_raw,
+    PositionScaler, StoreCounts, cart_order, has_cart_examples, orders_from_baskets, position_raw,
     text_matrix, training_set, KioskOrder,
 )
 from commerce.packages.recommender.kiosk_g import (
@@ -55,6 +60,8 @@ from commerce.services.fl_coordinator.round_core import aggregate_uniform
 
 LABELS = ["비보호 FL 시뮬레이션 (unprotected FL simulation, D0020)", "pilot / exploratory", "single seed",
           "not comparable to research numbers (data, name vectors, uniform mean)"]
+ARM_LABELS = {"G": "kiosk.S2_G.v1", "F": "kiosk.S2_F.lab"}  # F = G with storeco off; not in KIOSK_ARCHITECTURES
+EVAL_CART_K = (1, 2, 3)  # the research S2 task's cart lengths
 SYNTH_BASE = date(2026, 1, 5)  # day 0 of the synthetic generator (a Monday)
 SYNTH_DAYS = 60
 
@@ -130,6 +137,8 @@ def dunnhumby_stores(args, record) -> dict:
     train_end = args.train_end.toordinal()
     stores = {}
     for store in sorted(baskets):
+        if not texts.get(store):
+            continue  # no item with catalog text: every line would be dropped
         every = orders_from_baskets(baskets[store], texts[store], local_time=new_york_time)
         pop = {}
         for o in every:
@@ -163,7 +172,7 @@ def hash_encoder(d_text: int) -> Callable[[list], np.ndarray]:
     return encode
 
 
-def minilm_encoder(args, record):
+def minilm_encoder(args, record, closers: list):
     from commerce.evaluation.encoder_probe import CANDIDATES
     from commerce.packages.recommender.text_encoder import FrozenTextEncoder
     from commerce.packages.recommender.z_cache import ZCache
@@ -171,6 +180,7 @@ def minilm_encoder(args, record):
     model_dir = args.encoder_cache / spec.model_id.replace("/", "__") / spec.revision
     args.z_cache.parent.mkdir(parents=True, exist_ok=True)
     cache = ZCache(args.z_cache, FrozenTextEncoder(model_dir, spec), model_dir)
+    closers.append(cache.close)
     record["encoder"] = {"text_artifact_hash": cache.text_artifact_hash,
                          "preprocessing_version": cache.preprocessing_version}
     return lambda texts: np.asarray(cache.vectors(list(texts)), dtype=np.float32)
@@ -229,8 +239,23 @@ def run_rounds(model, blocks: dict, rounds: int, *, epochs: int = 1, batch_size:
     return glob, discarded, history
 
 
+def eval_queries(orders, items, cart_k=EVAL_CART_K) -> list[tuple[str, tuple, tuple]]:
+    """(query id, cart, answers) of the research S2 task: orders by order id, then each k in
+    cart_k with >= k + 1 distinct items of `items`; cart = the first k items in the order's
+    add-to-cart order, answers = the rest. The query id '<order id>:k<k>' is unique."""
+    keep = frozenset(items)
+    out = []
+    for o in sorted(orders, key=lambda o: o.order_id):
+        seq = cart_order(o.order_id, [i for i in o.items if i in keep])
+        for k in cart_k:
+            if len(seq) >= k + 1:
+                out.append(("%s:k%d" % (o.order_id, k), seq[:k], seq[k:]))
+    return out
+
+
 def evaluate(model, stores: dict, scaler: PositionScaler, train_end: int, eval_end: int, encode, arm: str) -> dict:
-    """Store-macro hr@4 and ndcg@10 per arm over the evaluation days, recounting each day (R1)."""
+    """Store-macro hr@4 and ndcg@10 per arm over the evaluation days' S2 queries (eval_queries),
+    recounting each day (R1)."""
     cfg = model.config
     arms = {arm: MacroAverager(), "store popularity": MacroAverager(), "prior only (no network)": MacroAverager()}
     for store, info in sorted(stores.items()):
@@ -246,15 +271,15 @@ def evaluate(model, stores: dict, scaler: PositionScaler, train_end: int, eval_e
         for day in sorted(by_day):
             counts = StoreCounts(info["orders"], items, day, cfg.co_half_life)
             state = StoreState(items, z, position, counts)
-            for ex in cart_examples(by_day[day], items, cfg.max_cart):
-                answers = set(ex.answers)
-                cands, scores = score_cart(model, state, ex.cart)
-                rel = [k for k, c in enumerate(cands) if c in answers]
-                _, prior = score_cart(model, state, ex.cart, neural=False)
+            for qid, cart, answers in eval_queries(by_day[day], items):
+                cands, scores = score_cart(model, state, cart)
+                wanted = set(answers)
+                rel = [k for k, c in enumerate(cands) if c in wanted]
+                _, prior = score_cart(model, state, cart, neural=False)
                 pop = np.array([counts.pop[state.index[c]] for c in cands])
                 for name, s in ((arm, scores), ("store popularity", pop), ("prior only (no network)", prior)):
                     m = expected_metrics(s, rel, ks=(4, 10))
-                    arms[name].add(store, ex.order_id, {"hr@4": m["hr@4"], "ndcg@10": m["ndcg@10"]})
+                    arms[name].add(store, qid, {"hr@4": m["hr@4"], "ndcg@10": m["ndcg@10"]})
     return {name: {k: v for k, v in a.result().items() if k != "per_seller"} for name, a in arms.items()}
 
 
@@ -282,7 +307,17 @@ def main(argv=None):
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--out-dir", type=Path, default=Path("commerce/evaluation/runs/kiosk_lab"))
+    parser.add_argument("--quiet", action="store_true")  # no progress or summary on stdout
     args = parser.parse_args(argv)
+    closers: list = []
+    try:
+        return _run(args, closers)
+    finally:
+        for close in closers:
+            close()
+
+
+def _run(args, closers: list) -> Path:
     torch.set_num_threads(args.threads)
     device = torch.device(args.device)
     config = KIOSK_ARCHITECTURES[3] if args.arm == "G" else replace(KIOSK_ARCHITECTURES[3], storeco=False)
@@ -297,8 +332,10 @@ def main(argv=None):
         args.train_end = args.train_end or WEEK2_START + timedelta(weeks=38)  # validation weeks 40-43
         args.eval_end = args.eval_end or WEEK2_START + timedelta(weeks=42)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    record = {"run": "D0038 kiosk federated_lab_sim", "architecture": config.architecture_version,
-              "arm": args.arm, "mode": LABELS[0],
+    record = {"run": "D0038 kiosk federated_lab_sim", "architecture": ARM_LABELS[args.arm],
+              "arm": args.arm, "config": asdict(config), "mode": LABELS[0],
+              "evaluation": "research S2 queries: k in (1, 2, 3), cart = first k of the add-to-cart order, "
+                            "binary gains",
               "aggregation": "C core round_core.aggregate_uniform: all complete or discard, uniform mean in float64 "
                              "(the research G used an example-weighted mean)",
               "started_at": stamp, "settings": {k: (str(v) if isinstance(v, (Path, date)) else v)
@@ -315,7 +352,7 @@ def main(argv=None):
         encode = hash_encoder(config.d_text)
         record["labels"].append("hash stand-in name vectors")
     else:
-        encode = minilm_encoder(args, record)
+        encode = minilm_encoder(args, record, closers)
 
     train_end, eval_end = args.train_end.toordinal(), args.eval_end.toordinal()
     blocks, scaler, cohort = build_blocks(stores, train_end, encode, config, device)
@@ -325,18 +362,20 @@ def main(argv=None):
     started = time.perf_counter()
     glob, discarded, history = run_rounds(model, blocks, args.rounds, epochs=args.local_epochs,
                                           batch_size=args.batch_size, lr=args.lr, device=device,
-                                          seed_of=lambda s, r: client_seed(s, args.seed, r))
+                                          seed_of=lambda s, r: client_seed(s, args.seed, r),
+                                          log=None if args.quiet else print)
     record["training"] = {"rounds": args.rounds, "discarded_rounds": discarded, "history": history,
                           "seconds": round(time.perf_counter() - started, 1)}
     record["metrics"] = evaluate(model, stores, scaler, train_end, eval_end, encode, args.arm)
     out = args.out_dir / ("%s_%s_s%d_%d" % (stamp, args.arm, args.seed, os.getpid()))
     out.mkdir(parents=True, exist_ok=True)
-    torch.save({"architecture": config.architecture_version, "arm": args.arm,
+    torch.save({"architecture": ARM_LABELS[args.arm], "arm": args.arm, "config": asdict(config),
                 "final_round_shared": {k: v.cpu() for k, v in glob.items()}}, out / "kiosk_weights.pt")
     record["weights"] = "kiosk_weights.pt"
     (out / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(json.dumps({k: v.get("macro") for k, v in record["metrics"].items()}, indent=2))
-    print("-> %s" % out)
+    if not args.quiet:
+        print(json.dumps({k: v.get("macro") for k, v in record["metrics"].items()}, indent=2))
+        print("-> %s" % out)
     return out
 
 

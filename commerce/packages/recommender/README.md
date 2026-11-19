@@ -31,7 +31,7 @@
 - `kiosk_data.py`(numpy만): 주문(`KioskOrder`, 현지 날짜·시각, 기본 KST)과 장바구니 예제(주문 ID로 정한 고정 순서, 장바구니 길이 1~min(n−1, 3)), 매장 인기·짝 기억(`StoreCounts`, f_co·f_rec)과 학습용 시간 인과 짝 합, 위치 특징 8개와 `PositionScaler`, 떼어 둔 주문(검증), `has_cart_examples`.
 - `kiosk_g.py`(torch): `KioskG`와 고정 등록표 `KIOSK_ARCHITECTURES = {3: ...}`, 손실·cold 배치·cold_combo, 한 라운드 학습(`train_store`), 점수(`score_cart`, 학습 코드 쪽 `score_many`). 공유 상태는 신경망·prior_w와 release에 고정하는 scaler 버퍼 2개(학습되지 않아 delta 0)다.
 - 연구 G와 같은 입력에서 같은 값을 내는지는 MR의 parity 표에 있다(비공개 연구 코드는 저장소에 두지 않는다).
-- **v3는 아직 서비스 구조가 아니다.** manifest의 task_kind가 `next_purchase`뿐이라 C의 계약 변경(OQ25) 전에는 `serving.SERVICE_ARCHITECTURES`에 3을 넣지 않고 `release_refused()`가 거부한다. seller_runtime의 v3 연결(predict_local v2, train_round, `has_training_examples`)은 D0037·OQ25 뒤 MR이다.
+- **v3는 아직 서비스 구조가 아니다.** manifest의 task_kind가 `next_purchase`뿐이라 C의 계약 변경(OQ25) 전에는 `serving.SERVICE_ARCHITECTURES`에 3을 넣지 않는다. 그래서 install은 v3 manifest를 풀지 못하고, release_bundle은 D0022 variant의 `shared_weights.pt`만 읽는다(kiosk_lab은 `kiosk_weights.pt`를 쓴다). seller_runtime의 v3 연결(predict_local v2, train_round, `has_training_examples`)은 D0037·OQ25 뒤 MR이다.
 
 b2 selfcheck는 작은 무작위 BERT와 가짜 인코더로 CI에서 돈다.
 `UnimplementedRuntime`은 scaffold가 검사하는 기준 stub이므로 고치거나 지우지 않는다([개발 안내](../../../docs/development.md)의 scaffold 절).

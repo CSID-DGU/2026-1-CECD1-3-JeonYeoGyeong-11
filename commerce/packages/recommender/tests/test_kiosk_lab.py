@@ -60,10 +60,39 @@ class Lab(unittest.TestCase):
             want = start[k] + torch.stack([d[k] for d in deltas]).double().mean(0).float()
             torch.testing.assert_close(glob[k], want, rtol=0, atol=1e-7)
 
+    def test_eval_queries_follow_the_research_cart_lengths(self):
+        items = ("syn-p-990001", "syn-p-990002", "syn-p-990003", "syn-p-990004", "syn-p-990005")
+        orders = [kd.KioskOrder("syn-o-990902", items[:4], 1, 12),
+                  kd.KioskOrder("syn-o-990901", items[:2], 1, 12),
+                  kd.KioskOrder("syn-o-990903", ("syn-p-990001", "syn-p-990999"), 1, 12),  # one item off the menu
+                  kd.KioskOrder("syn-o-990904", items, 1, 12)]
+        queries = kiosk_lab.eval_queries(orders, items)
+        self.assertEqual([q[0] for q in queries],
+                         ["syn-o-990901:k1", "syn-o-990902:k1", "syn-o-990902:k2", "syn-o-990902:k3",
+                          "syn-o-990904:k1", "syn-o-990904:k2", "syn-o-990904:k3"])
+        by_order = {o.order_id: o for o in orders}
+        for qid, cart, answers in queries:
+            order_id, k = qid.split(":k")
+            seq = kd.cart_order(order_id, by_order[order_id].items)
+            self.assertEqual(cart, seq[:int(k)])
+            self.assertEqual(answers, seq[int(k):])
+
+    def test_arm_f_is_labelled_apart_from_v3(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = kiosk_lab.main(["--data", "synthetic", "--stores", "2", "--rounds", "1", "--encoder", "hash",
+                                  "--arm", "F", "--device", "cpu", "--threads", "1", "--quiet", "--out-dir", tmp])
+            record = json.loads((Path(out) / "record.json").read_text(encoding="utf-8"))
+            saved = torch.load(Path(out) / "kiosk_weights.pt", weights_only=True)
+            for meta in (record, saved):
+                self.assertEqual(meta["architecture"], "kiosk.S2_F.lab")
+                self.assertFalse(meta["config"]["storeco"])
+            self.assertNotIn("kiosk.S2_F.lab", [c.architecture_version for c in kg.KIOSK_ARCHITECTURES.values()])
+            self.assertEqual(tuple(saved["final_round_shared"]["prior_w"].shape), (1,))
+
     def test_run_writes_labelled_record_and_no_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = kiosk_lab.main(["--data", "synthetic", "--stores", "3", "--rounds", "1", "--encoder", "hash",
-                                  "--device", "cpu", "--threads", "1", "--out-dir", tmp])
+                                  "--device", "cpu", "--threads", "1", "--quiet", "--out-dir", tmp])
             self.assertEqual(sorted(p.name for p in Path(out).iterdir()), ["kiosk_weights.pt", "record.json"])
             record = json.loads((Path(out) / "record.json").read_text(encoding="utf-8"))
             self.assertIn("비보호 FL 시뮬레이션", record["mode"])
@@ -72,6 +101,8 @@ class Lab(unittest.TestCase):
             self.assertEqual(set(record["metrics"]), {"G", "store popularity", "prior only (no network)"})
             saved = torch.load(Path(out) / "kiosk_weights.pt", weights_only=True)
             self.assertEqual(saved["architecture"], "kiosk.S2_G.v1")
+            self.assertTrue(saved["config"]["storeco"])
+            self.assertEqual(tuple(saved["final_round_shared"]["prior_w"].shape), (3,))
             self.assertIn("pos_scaler.mean", saved["final_round_shared"])
             # release_bundle reads only the D0022 variants' shared_weights.pt: no v3 release from here
             with self.assertRaises((FileNotFoundError, SystemExit, KeyError)):
