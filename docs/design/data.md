@@ -1,5 +1,5 @@
 # 데이터와 전처리
-갱신: 2026-10-13 · D0017, D0028 · 소유: B
+갱신: 2026-11-20 · D0017, D0028, D0038 · 소유: B
 
 ## 1. 데이터가 대표하는 상황
 
@@ -45,7 +45,7 @@ B는 실제 사용 파일별로 `출처 URL / 배포판·revision / 취득일 / 
 | 데이터 | 출처 | 이용 조건(2026-11-20 원문 확인) | 이 저장소에서의 취급 |
 | --- | --- | --- | --- |
 | DHRD(Delivery Hero Recommendation Dataset, Stockholm·Taipei·Singapore 배달 주문) | [deliveryhero/dh-reco-dataset](https://github.com/deliveryhero/dh-reco-dataset)(데이터는 README의 Google Drive). Stockholm 주 대비는 같은 주문을 파일 하나로 바꾼 재배포본(HyperHawkes 저장소, GPL-3.0 저장소 안의 파일)으로 쟀다 | README: 데이터셋은 MIT. 논문 인용 요청(Assylbekov 외, RecSys 2023) | 집계 결과만. 약칭 DH는 이 문서에서 Dunnhumby이므로 DHRD는 줄여 쓰지 않는다 |
-| TRD(Meituan 배달, 베이징, 2021-03) | [Zenodo 8025855](https://zenodo.org/records/8025855) v1.0 | CC BY 4.0(출처 표기) | 집계 결과만, results.md §6에 출처 표기. 메뉴 이름이 익명 토큰이라 이름 벡터(MiniLM)의 의미가 없어 이 저장소의 학습·parity에는 쓰지 않는다 |
+| TRD(Meituan 배달, 베이징, 2021-03) | [Zenodo 8025855](https://zenodo.org/records/8025855) v1.0 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)(출처 표기) | 집계 결과만, results.md §6에 출처 표기. 메뉴 이름이 익명 토큰이라 이름 벡터(MiniLM)의 의미가 없어 이 저장소의 학습·parity에는 쓰지 않는다 |
 
 ## 2. 정제와 판매자 배정
 
