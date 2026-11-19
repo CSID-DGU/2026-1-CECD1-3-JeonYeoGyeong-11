@@ -27,6 +27,12 @@
 - `model.py`: 초기 설계의 두 variant(text_only 6개·text_relation 9개 공유 그룹)와 손실(정의는 모델 경계 §6). `training.py`: 판매자·snapshot별 배치 학습·고정 검증 손실·전체 후보 점수
 - `harex.py`: D0022 비교용 HAREX(GCI)식 공통 뼈대(1층 Transformer)와 네 상품 표현 T_hx·R_hx·T_lm·R_lm. 서비스는 이 중 lm 두 가지를 쓴다. hx 단어 토큰 표는 판매자 로컬이라 공유·집계하지 않는다
 
+키오스크 모델 G(D0038, architecture_version 3 `kiosk.S2_G.v1`, model.md §9). OQ24의 첫 단계로 모델 core만 있다.
+- `kiosk_data.py`(numpy만): 주문(`KioskOrder`, 현지 날짜·시각, 기본 KST)과 장바구니 예제(주문 ID로 정한 고정 순서, 장바구니 길이 1~min(n−1, 3)), 매장 인기·짝 기억(`StoreCounts`, f_co·f_rec)과 학습용 시간 인과 짝 합, 위치 특징 8개와 `PositionScaler`, 떼어 둔 주문(검증), `has_cart_examples`.
+- `kiosk_g.py`(torch): `KioskG`와 고정 등록표 `KIOSK_ARCHITECTURES = {3: ...}`, 손실·cold 배치·cold_combo, 한 라운드 학습(`train_store`), 점수(`score_cart`, 학습 코드 쪽 `score_many`). 공유 상태는 신경망·prior_w와 release에 고정하는 scaler 버퍼 2개(학습되지 않아 delta 0)다.
+- 연구 G와 같은 입력에서 같은 값을 내는지는 MR의 parity 표에 있다(비공개 연구 코드는 저장소에 두지 않는다).
+- **v3는 아직 서비스 구조가 아니다.** manifest의 task_kind가 `next_purchase`뿐이라 C의 계약 변경(OQ25) 전에는 `serving.SERVICE_ARCHITECTURES`에 3을 넣지 않고 `release_refused()`가 거부한다. seller_runtime의 v3 연결(predict_local v2, train_round, `has_training_examples`)은 D0037·OQ25 뒤 MR이다.
+
 b2 selfcheck는 작은 무작위 BERT와 가짜 인코더로 CI에서 돈다.
 `UnimplementedRuntime`은 scaffold가 검사하는 기준 stub이므로 고치거나 지우지 않는다([개발 안내](../../../docs/development.md)의 scaffold 절).
 작업 순서는 [B 카드](../../../docs/team/tasks/B.md)를 따른다.
