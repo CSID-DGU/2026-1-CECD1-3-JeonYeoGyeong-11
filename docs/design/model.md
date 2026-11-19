@@ -167,4 +167,13 @@ recommendation.model_version은 실제 서빙 가중치의 opaque ID다. C의 ro
 
 b2에서 개인화 전후 공통 base 해시 불변, 두 그룹 밖 가중치 불변, export에 개인화 값 없음, 다른 base와의 결합 거부를 확인한다.
 
+## 9. 키오스크 서비스 모델(D0038)
+
+키오스크 서비스의 추천 점수는 [결정](decisions.md) D0038의 G(architecture_version 3 `kiosk.S2_G.v1`)가 낸다. 입력은 지금 담은 메뉴(D0037의 v2 요청)이고 구매자와 지난 방문은 읽지 않는다. 구조와 설정은 D0038에 있다. 요약하면 D0022 뼈대 + 메뉴 이름(MiniLM)과 매장 안 위치 특징 8개 + store prior(매장 인기, 매장 짝 기억 f_co·f_rec) + cold 학습 0.5, FedAvg 20라운드다.
+
+- **공유와 로컬.** FL로 공유하는 것은 신경망(text_proj·position·sequence·query_proj·scorer)과 prior 가중치 3개뿐이다. 매장 인기·짝 기억·위치 특징은 §1의 "파생 상태"처럼 매장 안에서 밤마다 다시 세고 집계에 넣지 않는다. 위치 특징 scaler와 co_eps는 release에 고정한다.
+- **위의 절과의 관계.** §3의 관계 경로(time_mlp·relation_mlp·relation_pool)와 고객 query는 v3에 없다. §6의 다음 방문 예제 대신 주문 하나에서 만든 장바구니 예제를 쓴다. §8의 개인화는 v3에서 기본으로 끈다. 그 밖의 §4~§5 런타임 규칙(작업 직렬화, release 원자 교체, `has_training_examples`)은 그대로이고, `has_training_examples`는 장바구니 예제 기준으로 답한다.
+- **실험실 모델은 그대로다.** 다음 장바구니 모델(architecture_version 1·2, D0022·D0024)은 HAREX 비교(D0022 1차 대비)와 보관용으로 남는다. OQ22 pilot의 장바구니 학습 R_lm·T_lm도 1·2 구조의 비교 실험이다.
+- **아직 없는 것.** v3 코드(OQ24, B)와 v3 release는 아직 없다. release의 task_kind는 지금 계약에서 `next_purchase`뿐이라 C의 계약 변경(OQ25) 뒤에 만든다. 근거 숫자는 [B 결과 요약](results.md) §6이다.
+
 관련 미확정 사항과 완료 증거는 [열린 구현 항목](open-questions.md)를 확인한다.
