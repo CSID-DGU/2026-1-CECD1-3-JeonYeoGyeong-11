@@ -289,7 +289,7 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
 2026-11-17 C 제안(사람 결정). D0036의 계약 쪽을 정하고 OQ21을 닫는다. v1 계약은 지우지 않는다.
 
 - **추천 요청·응답.** `recommendation_request.v2`의 입력은 `cart_item_ids`(담은 메뉴 1~100개)이고 구매자 식별자가 없다. `recommendation.v2`는 그 장바구니를 반향하고, `score_semantics`는 `add_to_cart`, fallback_reason은 `no_shared_model`·`no_seller_history`·`unknown_cart_items`다. 담은 메뉴는 후보와 결과에 들어가지 않으며 검증기가 막는다.
-- **주문·이벤트.** `commerce_order.v2`·`purchase_event.v2`는 v1에서 `customer_id_local`만 뺐다. `purchase_event.v2`는 매장 서비스 출처(`live`)만 받는다. `purchase_event_id` 식은 그대로라 A와 B가 계산을 바꾸지 않는다.
+- **주문·이벤트.** 키오스크와 POS의 주문 모두 `commerce_order.v2`·`purchase_event.v2`로 기록한다. 둘은 v1에서 `customer_id_local`만 뺐다. `purchase_event.v2`는 매장 서비스 출처(`live`)만 받는다. `purchase_event_id` 식은 그대로라 A와 B가 계산을 바꾸지 않는다.
 - **v1.** 실험실 데이터(Instacart·Dunnhumby)는 고객이 있는 v1 이벤트를 그대로 쓴다. 서비스 코드가 v2로 옮긴 뒤 v1 추천 경로를 지울지는 그때 정한다.
 - **역할.** 스키마·fixture·검증기는 C가 이 MR에서 넣었다. 키오스크가 v2로 부르고 주문을 기록하는 것은 A(OQ23), v2 요청을 받아 장바구니로 점수를 내는 것과 v2 이벤트로 학습하는 것은 B(OQ22)다.
 

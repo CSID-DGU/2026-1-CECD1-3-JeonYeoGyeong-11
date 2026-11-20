@@ -12,7 +12,7 @@ JSON 필드·타입은 commerce/packages/contracts/schemas/의 같은 이름 파
 | catalog_item.v1 | A → B 상품 정보 | 판매자 로컬 |
 | catalog_snapshot.v1 | A → 중앙 공개 상품 | 공개 허용 필드만 |
 | recommendation_request.v1 / recommendation.v1 | A ↔ B 추천 | 판매자 로컬 |
-| commerce_order.v2 | A 키오스크 주문 상태, 구매자 식별자 없음(D0037, §4.2) | 판매자 로컬 |
+| commerce_order.v2 | A 매장 주문(키오스크·POS) 상태, 구매자 식별자 없음(D0037, §4.2) | 판매자 로컬 |
 | purchase_event.v2 | A → B 키오스크 완료 구매, 구매자 식별자 없음, live만(D0037, §4.2) | 판매자 로컬 |
 | recommendation_request.v2 / recommendation.v2 | A ↔ B 담은 메뉴로 하는 키오스크 추천(D0037, §4.2) | 판매자 로컬 |
 | contract_error.v1 | 공통 거부 응답 | 원문·비밀을 detail에 넣지 않음 |
@@ -110,14 +110,15 @@ B의 seller runtime이 원장·catalog snapshot과 후보를 한 번 고정한�
 
 ### 4.2 키오스크 추천(v2, D0036·D0037)
 
-키오스크는 구매자 식별자 없이 담은 메뉴로 추천한다. 계약은 `recommendation_request.v2`·`recommendation.v2`·`purchase_event.v2`·`commerce_order.v2`이고, v1은 실험실 데이터와 지금 코드가 옮겨 갈 때까지 그대로 둔다.
+키오스크와 POS는 구매자 식별자 없이 담은 메뉴로 추천한다(D0036은 POS 회원도 없앴다). 계약은 `recommendation_request.v2`·`recommendation.v2`·`purchase_event.v2`·`commerce_order.v2`이고, v1은 실험실 데이터와 지금 코드가 옮겨 갈 때까지 그대로 둔다.
 
 - 요청의 입력은 `cart_item_ids`(담은 메뉴 1~100개, 중복 없음)뿐이다. 아무것도 담지 않았으면 모델을 부르지 않는다.
 - 담은 메뉴 가운데 그 판매자의 카탈로그에 없거나 비활성인 ID는 `NOT_FOUND`로 거부하지 않고 무시한 채 나머지로 추천한다. 키오스크에서 막 추가한 메뉴의 catalog_item이 아직 B에 오지 않았을 수 있어서다. 남은 담은 메뉴가 없으면 `unknown_cart_items`다. 명시 후보(`candidate_item_ids`)의 규칙은 v1과 같다.
 - 담은 메뉴는 추천하지 않는다. A가 후보를 주면 담은 메뉴를 넣지 않고, null이면 B가 활성 카탈로그에서 담은 메뉴를 뺀다. 응답 items에도 담은 메뉴가 없다. 검증기가 두 쪽을 본다.
 - 응답은 seller_id·as_of·`cart_item_ids`를 반향한다. `score_semantics`는 `add_to_cart`(이 주문에 더할 메뉴)이고 확률이 아니다. 정렬·중복 금지는 v1과 같다.
-- fallback_reason은 `no_shared_model`, `no_seller_history`, `unknown_cart_items`(담은 메뉴가 모두 모델이 모르는 메뉴) 중 하나다. 장바구니에서 query를 만드는 방법과 어느 경우를 fallback으로 볼지는 B가 정한다(OQ22).
-- 키오스크 주문의 `commerce_order.v2`·`purchase_event.v2`는 v1에서 `customer_id_local`을 뺐다. `purchase_event.v2`는 live만이라 source는 `live`, seller_partition은 `platform_seller`, time.kind는 `absolute`, order_rank는 `null` 하나씩만 받는다. B가 수집하기 전에 검증기가 다른 값을 막는다. `purchase_event_id`는 v1과 같은 식(seller_id, source, basket_id_local)이다.
+- 모델이 담은 메뉴로 점수를 내면 판매자의 주문 수와 상관없이 is_cold_start=false, fallback_reason=null이다. 주문이 0건인 매장도 공통 base로 점수를 내므로 fallback이 아니다. fallback이면 is_cold_start=true이고 fallback_reason이 필수라, 점수를 내면서 true/null을 보내는 응답은 검증기가 막는다.
+- fallback_reason은 `no_shared_model`(설치된 base가 없어 인기순), `no_seller_history`, `unknown_cart_items`(담은 메뉴가 모두 모델이 모르는 메뉴) 중 하나다. 계약은 셋을 받지만, B의 장바구니 모델 G는 `no_seller_history`를 쓰지 않는다. `unknown_cart_items`를 언제 쓸지와 장바구니에서 query를 만드는 방법은 B가 정한다(OQ22·OQ24).
+- 매장 주문(키오스크·POS)의 `commerce_order.v2`·`purchase_event.v2`는 v1에서 `customer_id_local`을 뺐다. `purchase_event.v2`는 live만이라 source는 `live`, seller_partition은 `platform_seller`, time.kind는 `absolute`, order_rank는 `null` 하나씩만 받는다. B가 수집하기 전에 검증기가 다른 값을 막는다. `purchase_event_id`는 v1과 같은 식(seller_id, source, basket_id_local)이다.
 
 ## 5. B ↔ C 모델과 파일
 
