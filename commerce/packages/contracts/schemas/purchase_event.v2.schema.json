@@ -37,11 +37,9 @@
     "seller_partition": {
       "type": "string",
       "enum": [
-        "platform_seller",
-        "simulated_independent_store",
-        "synthetic_partition"
+        "platform_seller"
       ],
-      "description": "CONTRACTS.md"
+      "description": "v2는 매장 서비스 출처만이라 platform_seller 하나다"
     },
     "basket_id_local": {
       "type": "string",
@@ -62,63 +60,24 @@
         "kind",
         "value"
       ],
-      "description": "CONTRACTS.md",
+      "description": "v2는 live만이라 UTC 절대 시각(absolute) 하나다",
       "properties": {
         "kind": {
           "type": "string",
           "enum": [
-            "absolute",
-            "relative_day"
+            "absolute"
           ]
         },
         "value": {
-          "type": [
-            "string",
-            "number"
-          ]
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
         }
-      },
-      "oneOf": [
-        {
-          "properties": {
-            "kind": {
-              "const": "absolute"
-            },
-            "value": {
-              "type": "string",
-              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
-            }
-          },
-          "required": [
-            "kind",
-            "value"
-          ]
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "relative_day"
-            },
-            "value": {
-              "type": "number",
-              "minimum": 0
-            }
-          },
-          "required": [
-            "kind",
-            "value"
-          ]
-        }
-      ]
+      }
     },
     "order_rank": {
-      "type": [
-        "integer",
-        "null"
-      ],
-      "minimum": 1,
+      "type": "null",
       "default": null,
-      "description": "live·dunnhumby는 null, instacart는 원본 order_number"
+      "description": "v2는 live만이라 늘 null이다"
     },
     "items": {
       "type": "array",
