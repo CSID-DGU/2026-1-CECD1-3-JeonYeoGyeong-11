@@ -1,14 +1,14 @@
-"""Synthetic restaurants for the POS version: six stores, their menus, point-card members, walk-in
-guests and months of table checks, all written through pos_service (open a table, take the
+"""Synthetic restaurants for the POS version: six stores, their menus and months of table
+checks, all written through pos_service (open a table, take the
 order, send it to the kitchen, settle the bill), so every paid check is an ordinary completed A
 order whose purchase_event reaches B through the outbox, exactly as a live sale would.
 
-What makes the history learnable: members come back on a rhythm (weekly lunch regulars,
-biweekly, monthly), each has a favourite section and two or three favourite dishes; parties
-order a main per guest plus shared sides and drinks; every store has dishes ordered together
-(김치찌개 + 공기밥, 짜장면 + 탕수육, 떡볶이 + 김밥, ...); one dish is added late in the period
-(a new menu with little history: the case where the shared text model helps most). Walk-ins
-(about 40% of checks) have no member id; each walk-in check is its own customer for B.
+What makes the history learnable: a party leans to one section of the menu and orders a main
+per guest plus shared sides and drinks; every store has dishes ordered together (김치찌개 +
+공기밥, 짜장면 + 탕수육, 떡볶이 + 김밥, ...); one dish is added late in the period (a new menu
+with little history: the case where the shared text model helps most). No check carries a
+buyer: no member, phone number or points exist (D0036), and each check is its own one-off
+customer for B.
 
 Each store is set up its own way, like real ones (STYLE and PLANS): its floor plan (zones, tables
 named as the staff call them, seats, kitchen and counter), postpaid table service (한식, 흑돼지 with a
@@ -17,8 +17,7 @@ change all of it later in the floor editor and settings.
 
 Everything is invented (data.md §6). The end time is fixed (DEFAULT_NOW) so two machines make
 the same data; `--now today` ends the history at the current minute for a live demo (tables still eating if it
-is meal time). Phone numbers are generated, and stored only as salted hashes (the salt is
-fixed per store here so member ids repeat; a real store gets a random one).
+is meal time).
 
     python -m commerce.services.merchant_api.restaurant_dataset --stores 6 [--now today] [--export DIR]
 """
@@ -26,9 +25,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hmac
 import json
-import os
 import random
 import sys
 from dataclasses import dataclass, field
@@ -67,7 +64,6 @@ class Restaurant:
     mains: tuple[str, ...]                                      # sections a guest picks one of
     pairs: list[tuple[str, str]] = field(default_factory=list)  # ordered together
     new_item: Optional[str] = None
-    members: int = 70
     per_day: tuple[int, int] = (18, 26)                         # checks per weekday (min, max)
     lunch_share: float = 0.6
     takeout_share: float = 0.2
@@ -106,7 +102,7 @@ STORES: list[Restaurant] = [
                pairs=[("hs-kimchi", "staple-rice"), ("hs-doenjang", "staple-rice"), ("hs-sundubu", "staple-rice"),
                       ("hs-budae", "staple-rice"), ("hs-jeyuk", "hs-egg"), ("hs-pajeon", "hs-makgeolli"),
                       ("hs-kimchijeon", "hs-makgeolli"), ("hs-galchi", "staple-soju")],
-               new_item="hs-makguksu", members=80, per_day=(20, 30)),
+               new_item="hs-makguksu", per_day=(20, 30)),
     Restaurant("bbq", "돌담 흑돼지", "234-56-78901", "제주 흑돼지를 직접 숙성해 숯불에 구워 드려요.", "16:00~23:00", 14,
                [("bb-ogyeop", "흑돼지 오겹살 (200g)", 18000, "고기", "껍질째 두툼하게 썬 제주 흑돼지 오겹살"),
                 ("bb-moksal", "흑돼지 목살 (200g)", 17000, "고기", "육즙 가득한 흑돼지 목살"),
@@ -128,7 +124,7 @@ STORES: list[Restaurant] = [
                pairs=[("bb-ogyeop", "bb-doenjang"), ("bb-moksal", "bb-fried-rice"), ("bb-ogyeop", "staple-soju"),
                       ("bb-moksal", "staple-beer"), ("bb-hangjeong", "bb-naengmyeon"), ("bb-yangnyeom", "staple-rice"),
                       ("bb-skin", "staple-soju")],
-               new_item="bb-shoulder", members=65, per_day=(14, 22), lunch_share=0.0, takeout_share=0.05,
+               new_item="bb-shoulder", per_day=(14, 22), lunch_share=0.0, takeout_share=0.05,
                slots=((17.0, 18.5), (18.5, 21.8))),
     Restaurant("bunsik", "한라 분식", "345-67-89012", "학교 앞 그 맛, 김밥은 주문 즉시 말아요.", "10:00~20:00", 8,
                [("bs-gimbap", "기본 김밥", 4000, "김밥", "햄·계란·단무지·시금치를 넣은 기본 김밥"),
@@ -152,7 +148,7 @@ STORES: list[Restaurant] = [
                mains=("김밥", "떡볶이", "면", "식사"),
                pairs=[("bs-tteokbokki", "bs-gimbap"), ("bs-tteokbokki", "bs-twigim"), ("bs-tteokbokki", "bs-sundae"),
                       ("bs-ramyeon", "bs-gimbap"), ("bs-rose", "bs-cheese"), ("bs-tteokbokki", "bs-coolpis")],
-               new_item="bs-mala", members=70, per_day=(22, 34), lunch_share=0.55, takeout_share=0.45,
+               new_item="bs-mala", per_day=(22, 34), lunch_share=0.55, takeout_share=0.45,
                slots=((11.3, 14.0), (15.5, 19.5))),
     Restaurant("cafe", "오름 카페 & 브런치", "456-78-90123", "오름이 보이는 창가에서 브런치와 스페셜티 커피.", "09:00~19:00", 10,
                [("cf-americano", "아메리카노", 4500, "커피", "산미가 산뜻한 오늘의 원두 아메리카노"),
@@ -176,7 +172,7 @@ STORES: list[Restaurant] = [
                mains=("커피", "음료", "브런치"),
                pairs=[("cf-americano", "cf-croffle"), ("cf-latte", "cf-saltbread"), ("cf-americano", "cf-basque"),
                       ("cf-benedict", "cf-americano"), ("cf-french-toast", "cf-latte"), ("cf-vanilla", "cf-carrot-cake")],
-               new_item="cf-fig-bagel", members=85, per_day=(26, 38), lunch_share=0.5, takeout_share=0.35,
+               new_item="cf-fig-bagel", per_day=(26, 38), lunch_share=0.5, takeout_share=0.35,
                slots=((9.5, 12.5), (13.0, 17.5))),
     Restaurant("chinese", "바다향 중화요리", "567-89-01234", "새벽에 받은 해산물로 끓이는 짬뽕이 자랑이에요.", "11:00~21:30", 12,
                [("cn-jjajang", "짜장면", 7000, "면", "춘장을 볶아 만든 정통 짜장면"),
@@ -200,7 +196,7 @@ STORES: list[Restaurant] = [
                mains=("면", "밥"),
                pairs=[("cn-jjajang", "cn-tangsuyuk-s"), ("cn-jjamppong", "cn-gunmandu"), ("cn-jjajang", "cn-jjamppong"),
                       ("cn-tangsuyuk-m", "cn-kaoliang"), ("cn-kkanpung", "cn-tsingtao"), ("cn-fried-rice", "cn-jjamppong")],
-               new_item="cn-chadol", members=70, per_day=(20, 30), takeout_share=0.25),
+               new_item="cn-chadol", per_day=(20, 30), takeout_share=0.25),
     Restaurant("salad", "그린볼 샐러드", "678-90-12345", "제주 채소로 만드는 포케와 샐러드, 이번 달에 문 열었어요.", "10:30~20:00", 8,
                [("gb-caesar", "시저 샐러드", 9900, "샐러드", "로메인과 파르메산, 수제 크루통의 시저 샐러드"),
                 ("gb-salmon-poke", "연어 포케", 12900, "포케", "생연어와 아보카도, 현미밥 포케"),
@@ -217,7 +213,7 @@ STORES: list[Restaurant] = [
                 ("gb-sparkling", "탄산수", 2500, "음료", "레몬 탄산수")],
                mains=("샐러드", "포케", "랩"),
                pairs=[("gb-salmon-poke", "gb-kombucha"), ("gb-caesar", "gb-soup"), ("gb-chicken-poke", "gb-smoothie")],
-               members=40, per_day=(10, 18), lunch_share=0.7, takeout_share=0.5, history_days=30),
+               per_day=(10, 18), lunch_share=0.7, takeout_share=0.5, history_days=30),
 ]
 
 
@@ -366,18 +362,6 @@ def _iso(t: dt.datetime) -> str:
     return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-@dataclass
-class Member:
-    phone: str
-    gap: float
-    next_visit: float           # days ago
-    section: str
-    favourites: list[str]
-    party: int
-    dinner: bool
-    consent: bool = True        # agreed that their purchases may train the model (most do, not all)
-
-
 def _pick_options(groups: list, rng: random.Random) -> dict:
     """What a guest at the kiosk might pick: mostly the defaults, sometimes one upgrade or an extra."""
     picks = {}
@@ -389,39 +373,19 @@ def _pick_options(groups: list, rng: random.Random) -> dict:
     return picks
 
 
-def _members(store: Restaurant, rng: random.Random) -> list[Member]:
-    by_section: dict[str, list[str]] = {}
-    for item_id, _t, _p, section, _d in store.menu:
-        if item_id != store.new_item:
-            by_section.setdefault(section, []).append(item_id)
-    mains = [s for s in store.mains if s in by_section]
-    out = []
-    for n in range(store.members):
-        gap = rng.choice([2, 3, 4, 5, 7, 7, 10, 14])
-        section = rng.choice(mains)
-        favs = rng.sample(by_section[section], k=min(2, len(by_section[section])))
-        other = rng.choice(mains)
-        favs += rng.sample(by_section[other], k=1)
-        out.append(Member(phone="010%04d%04d" % (rng.randint(1000, 9999), rng.randint(1000, 9999)), gap=gap,
-                          next_visit=rng.uniform(1, store.history_days), section=section, favourites=favs,
-                          party=rng.choice([1, 1, 2, 2, 2, 3, 4]), dinner=rng.random() > store.lunch_share,
-                          consent=rng.random() < 0.85))
-    return out
-
-
-def _basket(store: Restaurant, rng: random.Random, guests: int, member: Optional[Member], available: set[str],
+def _basket(store: Restaurant, rng: random.Random, guests: int, available: set[str],
             popularity: dict[str, float]) -> list[tuple[str, int]]:
+    """What one party orders. The party leans to one section (a 찌개 table, a 면 table): each
+    guest takes a main from it half the time, else any main by popularity."""
     menu = {i[0]: i for i in store.menu if i[0] in available}
     mains = [i for i, row in menu.items() if row[3] in store.mains]
     sides = [i for i, row in menu.items() if row[3] not in store.mains]
+    lean_section = rng.choice(sorted({menu[i][3] for i in mains}))
+    lean = [i for i in mains if menu[i][3] == lean_section and i != store.new_item]
     lines: dict[str, int] = {}
-    for g in range(guests):
-        if member and g == 0 and rng.random() < 0.8:
-            pick = rng.choice([f for f in member.favourites if f in menu] or mains)
-        elif member and rng.random() < 0.35:
-            pick = rng.choice([f for f in member.favourites if f in menu] or mains)
-        else:
-            pick = rng.choices(mains, weights=[popularity.get(i, 1.0) for i in mains])[0]
+    for _ in range(guests):
+        pool = lean if lean and rng.random() < 0.5 else mains
+        pick = rng.choices(pool, weights=[popularity.get(i, 1.0) for i in pool])[0]
         lines[pick] = lines.get(pick, 0) + 1
     for a, b in store.pairs:
         if a in lines and b in menu and rng.random() < 0.65:
@@ -435,10 +399,8 @@ def _basket(store: Restaurant, rng: random.Random, guests: int, member: Optional
 
 
 def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetime] = None,
-               media_folder: Optional[Path] = None, salt_secret: Optional[str] = None) -> dict[str, int]:
-    """Fill one store. The member salt is random unless `salt_secret` (the operator's own value,
-    never in code) is given: then it is HMAC(secret, store key), so two runs repeat the same
-    member ids -- for a reproducible export -- without anyone being able to derive it from the repo."""
+               media_folder: Optional[Path] = None) -> dict[str, int]:
+    """Fill one store."""
     now = (now or DEFAULT_NOW).replace(microsecond=0)
     for ensure in (orders_db.ensure_schema, social_db.ensure_schema, accounts_db.ensure_schema, fulfillment.ensure_schema,
                    pos_db.ensure_schema, shop_db.ensure_schema):
@@ -451,11 +413,8 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
     pos.settings(conn, seller_id)
     mode, time_limit, takeout_ok, theme, kiosk = STYLE.get(store.key, ("postpay", 0, True, "olive", False))
     with conn:
-        if salt_secret:
-            conn.execute("UPDATE pos_settings SET member_salt = ? WHERE seller_id = ?",
-                         (hmac.new(salt_secret.encode("utf-8"), store.key.encode("utf-8"), "sha256").hexdigest()[:32], seller_id))
         social_db.save_store_settings(conn, seller_id, 10, 3, store.intro)
-    pos.save_settings(conn, seller_id, point_rate=5, open_hours=store.hours, service_mode=mode, takeout_enabled=takeout_ok,
+    pos.save_settings(conn, seller_id, open_hours=store.hours, service_mode=mode, takeout_enabled=takeout_ok,
                       time_limit=time_limit, theme=theme, kiosk_enabled=kiosk)
     if store.key in PLANS:
         pos_layout.install(conn, seller_id, PLANS[store.key]())
@@ -476,7 +435,6 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
     option_groups = {item_id: pos_options.groups_for(store.key, section, title) for item_id, title, _p, section, _d in store.menu}
 
     rng = random.Random("restaurant-" + store.key)
-    members = _members(store, rng)
     popularity = {i[0]: rng.uniform(0.4, 2.0) for i in store.menu}
     for a, _b in store.pairs:
         popularity[a] = popularity.get(a, 1.0) * 1.6
@@ -488,22 +446,16 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
         drng = random.Random("%s/%s" % (store.key, day.isoformat()))
         weekend = day.weekday() >= 5
         n = drng.randint(*store.per_day) + (drng.randint(2, 6) if weekend else 0)
-        visits: list[Optional[Member]] = [None] * n
-        for m in members:  # members whose turn has come take a slot
-            due = (now - dt.datetime.combine(day, dt.time(12), KST)).total_seconds() / 86400
-            if m.next_visit >= due > m.next_visit - 1:
-                visits[drng.randrange(n)] = m
-                m.next_visit -= max(1.0, drng.gauss(m.gap, m.gap * 0.3))
         plan = []
-        for k, member in enumerate(visits):
-            dinner = member.dinner if member else drng.random() > store.lunch_share
+        for k in range(n):
+            dinner = drng.random() > store.lunch_share
             lo, hi = store.slots[1 if dinner else 0]
-            plan.append((dt.datetime.combine(day, dt.time(0), KST) + dt.timedelta(hours=drng.uniform(lo, hi)), k, member))
-        plan.sort(key=lambda p: (p[0], p[1]))  # the counter sees them in time order
-        for opened, k, member in plan:
+            plan.append((dt.datetime.combine(day, dt.time(0), KST) + dt.timedelta(hours=drng.uniform(lo, hi)), k))
+        plan.sort()  # the counter sees them in time order
+        for opened, k in plan:
             ticket_id = pos._id(seller_id, "ticket", day.isoformat(), str(k))
             takeout = takeout_ok and drng.random() < store.takeout_share
-            guests = 1 if takeout and drng.random() < 0.6 else (member.party if member else drng.choice([1, 2, 2, 2, 3, 4, 5]))
+            guests = 1 if takeout and drng.random() < 0.6 else drng.choice([1, 2, 2, 2, 3, 4, 5])
             if prepay:  # paid at the counter a minute or two after ordering
                 stay = dt.timedelta(minutes=drng.uniform(1, 3))
             else:
@@ -516,7 +468,7 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
             if ticket_id in existing:
                 continue
             available = {i[0] for i in store.menu if not (i[0] == store.new_item and opened < new_from)}
-            lines = _basket(store, drng, guests, member, available, popularity)
+            lines = _basket(store, drng, guests, available, popularity)
             table = None
             if not takeout and not prepay:  # a free table that seats the party (the smallest such, like a host would)
                 busy = {r[0] for r in conn.execute("SELECT table_no FROM pos_tickets WHERE seller_id = ? AND status = 'open' "
@@ -534,9 +486,6 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
                 memo = drng.choice(pos.MEMOS) if drng.random() < 0.04 else None
                 pos.add_line(conn, seller_id, ticket_id, item, qty, memo, at=_iso(opened + dt.timedelta(minutes=1)),
                              line_id=pos._id(ticket_id, "line", str(j)), options=_pick_options(option_groups.get(item, []), drng))
-            if member and channel != "kiosk":  # D0036: a kiosk order carries no member (the POS still takes numbers)
-                pos.attach_member(conn, seller_id, ticket_id, member.phone, at=_iso(opened))
-                pos.set_consent(conn, seller_id, ticket_id, member.consent, at=_iso(opened))
             sent = opened + dt.timedelta(minutes=2)
             if sent < now and not prepay:  # a prepaid order goes to the kitchen with its payment
                 pos.send_to_kitchen(conn, seller_id, ticket_id, at=_iso(sent))
@@ -561,13 +510,6 @@ def seed_store(conn, seller_id: str, store: Restaurant, now: Optional[dt.datetim
                 pos.set_discount(conn, seller_id, ticket_id, percent=10)
                 v = pos.view(conn, seller_id, ticket_id)
             pay_n = 0
-            if v["member"] and v["member"]["points"] >= 3000 and drng.random() < 0.25:
-                use = min(v["member"]["points"] // 1000 * 1000, v["due"])
-                if use:
-                    pos.pay(conn, seller_id, ticket_id, method="points", amount=use, at=_iso(paid_at),
-                            payment_id=pos._id(ticket_id, "pay", str(pay_n)))
-                    pay_n += 1
-            v = pos.view(conn, seller_id, ticket_id)
             if v["due"]:
                 if guests >= 3 and drng.random() < 0.2:  # split the bill
                     part = (v["due"] // guests // 10) * 10
@@ -612,15 +554,13 @@ def _backdate_listing(conn, seller_id: str, item_id: str, listed_at: str) -> Non
 def summary(conn, seller_id: str) -> dict[str, Any]:
     q = lambda sql: conn.execute(sql, (seller_id,)).fetchone()[0]  # noqa: E731
     events = export_seller_input(conn, seller_id)["events"]
-    member_events = sum(1 for e in events if e["customer_id_local"].startswith("m-"))
     return {
         "menu": q("SELECT COUNT(*) FROM catalog_items WHERE seller_id = ?"),
-        "members": q("SELECT COUNT(*) FROM pos_members WHERE seller_id = ?"),
         "tickets_paid": q("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = ? AND status = 'paid'"),
         "tickets_open": q("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = ? AND status = 'open'"),
         "refunds": q("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = ? AND status = 'refunded'"),
         "revenue": q("SELECT COALESCE(SUM(amount), 0) FROM pos_payments WHERE seller_id = ? AND refunded_at IS NULL"),
-        "purchase_events": len(events), "member_events": member_events,
+        "purchase_events": len(events),
         "avg_lines": round(sum(len(e["items"]) for e in events) / len(events), 2) if events else 0,
     }
 
@@ -640,8 +580,6 @@ def main(argv: Optional[list[str]] = None) -> None:
     parser.add_argument("--var", default=str(VAR), help="launcher var folder (default commerce/deploy/var)")
     parser.add_argument("--export", help="write each store's SellerInput JSON and a summary here")
     parser.add_argument("--now", help="end of the history: 'today' (now) or an ISO time (default %s)" % DEFAULT_NOW.isoformat())
-    parser.add_argument("--salt-secret", default=os.environ.get("RESTAURANT_SALT_SECRET") or None,
-                        help="repeat member ids across runs with this secret (default: a random salt per store)")
     parser.add_argument("--photos-only", action="store_true",
                         help="only add menu photos that are missing in existing stores (keeps all data; servers may run)")
     args = parser.parse_args(argv)
@@ -668,7 +606,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             raise SystemExit(1)
         conn = orders_db.connect(db_path)
         try:
-            added = seed_store(conn, seller_id, store, now, media_folder=folder / "media", salt_secret=args.salt_secret)
+            added = seed_store(conn, seller_id, store, now, media_folder=folder / "media")
             stats = summary(conn, seller_id)
             if args.export:
                 out = Path(args.export)
@@ -677,8 +615,8 @@ def main(argv: Optional[list[str]] = None) -> None:
         finally:
             conn.close()
         totals.append({"seller_id": seller_id, "store": store.name, "key": store.key, **stats})
-        print("%s %s: +%d checks (open %d) · menu %d (사진 +%d) · members %d · paid %d · revenue %s원"
-              % (seller_id, store.name, added["tickets"], added["open"], stats["menu"], added.get("photos", 0), stats["members"],
+        print("%s %s: +%d checks (open %d) · menu %d (사진 +%d) · paid %d · revenue %s원"
+              % (seller_id, store.name, added["tickets"], added["open"], stats["menu"], added.get("photos", 0),
                  stats["tickets_paid"], format(stats["revenue"], ",")))
     if args.export:
         Path(args.export, "summary.json").write_text(json.dumps(totals, ensure_ascii=False, indent=2), encoding="utf-8")

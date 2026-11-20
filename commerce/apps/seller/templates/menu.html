@@ -2,9 +2,10 @@
 {% block content %}
 <div class="page-head">
   <h1 class="page-title">메뉴</h1>
-  <p>여기서 바꾼 건 POS와 키오스크에 그대로 올라갑니다. 설명을 붙여 두면 처음 내놓는 메뉴도 어울리는 손님한테 먼저 보입니다.</p>
+  <p>여기서 바꾼 건 POS와 키오스크에 그대로 올라갑니다. 설명을 붙여 두면 처음 내놓는 메뉴도 추천에 바로 쓰입니다.</p>
 </div>
 {% if saved == 'stock' %}<div class="notice mb-16">판매 상태를 바꿨습니다.</div>{% endif %}
+{% if saved == 'new' %}<div class="notice mb-16">새 메뉴를 등록했습니다. POS와 키오스크에 바로 올라갑니다.</div>{% endif %}
 
 <details class="card menu-add" {{ 'open' if not items }}>
   <summary class="list-title">＋ 새 메뉴 등록</summary>
@@ -17,7 +18,7 @@
     <datalist id="sections">{% for s in sections %}<option value="{{ s }}">{% endfor %}</datalist>
     <label class="field">설명 <span class="field-hint">재료, 맛, 양. 추천 모델은 이 글로 메뉴를 알아봅니다</span>
       <textarea name="description_text" rows="2" maxlength="300" placeholder="강원도 메밀면에 고소한 들기름과 김가루를 듬뿍"></textarea></label>
-    <div class="form-actions"><button class="btn primary" type="submit">등록하고 알릴 손님 보기</button></div>
+    <div class="form-actions"><button class="btn primary" type="submit">등록</button></div>
   </form>
 </details>
 

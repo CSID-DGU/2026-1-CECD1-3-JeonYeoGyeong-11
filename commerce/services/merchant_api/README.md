@@ -7,26 +7,26 @@
 - 화면은 실물 기기처럼 그린다(`apps/static/device.css`·`device.js`, 2026-10-15 회의 결정): POS는 15형 터치 일체형(측면 카드 리더기, 뒷면 손님 화면, 80mm 영수증 프린터, 현금 서랍), 키오스크는 스탠드형(세로 화면, 아래 카드 리더기·주문표 출구). 전원 켜기·부팅, 카드 꽂기→승인 불빛→결과, 영수증이 밀려 나오는 출력과 뜯기·재출력, 현금 서랍 열림, 손님 화면 뒤집어 보기, 소리(기본 꺼짐), "화면만 보기"가 있다. 전부 연출이고 실제 단말·결제와는 연결되지 않으며 화면에 그렇게 적는다. 기기 참고는 OKPOS 제품 소개와 BT.ONE 키오스크 소개 페이지의 외형이고, 그 제품 사양을 흉내 낸 것은 아니다.
 - `routes_kiosk.py`(`/kiosk/{seller_id}/`, `apps/kiosk/`, [README](../../apps/kiosk/README.md)): 손님이 직접 주문하는 키오스크. 설정에서 켠 가게만(게이트웨이의 가게 목록에 보이는 키오스크 링크는 `gateway.py`의 `KIOSK = {3, 4, 6}`에 고정된 시연용 값이고 설정과 따로다). 직원이 그 화면을 한 번 열면 브라우저에 키오스크 쿠키가 남아 로그인 없이 돌고, 그 쿠키로는 자기 주문(열기·담기·카드/간편결제·취소)만 할 수 있다(POS 주문·환불·사장님 화면 불가). 주문은 `pos_service`의 카운터 주문(channel `kiosk`)이라 결제가 끝나면 POS와 같은 경로로 purchase_event가 B에 간다. D0036에 따라 구매자 개인정보(전화번호·포인트 적립·회원·학습 동의)는 받지 않으므로 결제는 모두 결제마다 다른 `guest-…`이고, 추천의 입력은 담은 메뉴뿐이다(모델 예측, 답하지 못하면 같이 나간 조합 집계). v2 계약(D0037)으로 옮기는 것은 B의 v2 수신(OQ22) 뒤다. 마지막으로 담은 뒤 10분 넘게 끝내지 않은 주문은 자동으로 닫는다.
 - 메뉴 옵션(`pos_options.py`, `pos_item_options`): 실제 키오스크처럼 메뉴마다 옵션 그룹(맵기·사이즈·추가 토핑…)이 있다. 하나 고르기(기본값 선택됨)와 여러 개 고르기, 선택지마다 추가 금액. 손님이 고른 것은 `add_line(options=…)`에서 검증돼 단가를 바꾸고 기본값이 아닌 선택만 메모 글("매운맛 · 치즈 +1,000")이 되어 주방·영수증에 그대로 간다. 데모 규칙은 가게 키+섹션(메뉴 이름 예외)으로 `restaurant_dataset`가 채운다.
-- 공개 주소(`gateway.py`): 터널로 열 때는 데모 화면(가게별 POS·키오스크·사장님 화면·media, /static)만 통과시키고 JSON 주문·카탈로그 API(`/sellers/…`), 예전 구매자 화면, 가입 화면, `/docs`는 404로 막는다. `GATEWAY_ACCESS_CODE`(또는 `--access-code`)를 주면 브라우저마다 그 코드를 한 번 넣어야(폼이나 링크의 `?code=`) 들어온다. 데모 회원 salt는 가게마다 무작위이고, 같은 회원 id를 다시 만들고 싶을 때만 `restaurant_dataset --salt-secret`(env `RESTAURANT_SALT_SECRET`)을 쓴다(B 검토, 2026-10-16).
+- 공개 주소(`gateway.py`): 터널로 열 때는 데모 화면(가게별 POS·키오스크·사장님 화면·media, /static)만 통과시키고 JSON 주문·카탈로그 API(`/sellers/…`), 예전 구매자 화면, 가입 화면, `/docs`는 404로 막는다. `GATEWAY_ACCESS_CODE`(또는 `--access-code`)를 주면 브라우저마다 그 코드를 한 번 넣어야(폼이나 링크의 `?code=`) 들어온다. 데모 데이터에는 회원이 없어 예전의 회원 salt 옵션(`--salt-secret`)도 없앴다.
 - 검사용 표시: 화면 문구 대신 이 속성을 읽는다. 구매자 홈 추천 구역 `data-rec="model|fallback"`, 비교 화면 칸마다 `data-arm`(T-G·R-G·T-P·R-P)·`data-arm-state`(`model`·`fallback`·미사용 사유 코드)·`data-base-model`. 문구는 바뀔 수 있다.
-- 학습 동의(`pos_members.learning_consent`): 적립 번호는 포인트 목적으로만 받고, 손님이 POS에서 "동의"를 눌러야(키오스크에는 적립·동의가 없다, D0036) 그 사람의 주문이 회원 id로 B에 간다. 동의 전·거부 손님의 결제는 `guest-…`로 익명 전달되고 모델 추천 탭도 뜨지 않는다(2026-10-15 팀 의견).
+- 손님 정보 없음(D0036, 2026-11-17 회의): POS와 키오스크 모두 전화번호·회원·포인트 적립·학습 동의를 받지 않는다. `pos_members` 표, 회원·포인트 열, 관련 API(`/member`, `/consent`), 사장님 화면의 손님 목록이 없다. 그 전에 만든 가게 DB는 앱이 시작할 때 회원 표와 열을 지운다(`pos_db._purge_membership`). 모든 결제는 결제마다 다른 `guest-<ticket>`으로 B에 간다(v1 계약이 customer_id_local을 요구해서 주문마다 하나씩 쓰는 값이고, 두 방문을 잇지 못한다). 이미 회원 ID로 B에 간 지난 주문은 B의 원장에 남으므로, 시연 가게는 데이터를 새로 만든다(`restaurant_dataset`).
+- 알려진 영향: 지금 설치된 모델(architecture_version 1·2)은 같은 손님의 다음 방문으로 학습한다. 손님을 구분하지 않으면 그런 예제가 0건이라, 마감 뒤 맞춤 학습은 `skipped: insufficient_data`로 끝나고 FL 라운드에서도 이 가게가 학습할 예제가 없다. 추천 예측은 그대로 나온다. 장바구니로 학습하는 키오스크 모델 G(D0038, B의 OQ24)가 runtime에 연결되면 풀린다.
 - `pos_db.py`/`pos_service.py`/`routes_pos.py`(`/pos/{seller_id}/...`, 템플릿은 `apps/pos/`, [README](../../apps/pos/README.md)): 실제 POS와 같은 흐름이다.
   - 테이블 현황판 → 테이블 주문서(같은 메뉴는 주방 전송 전까지 합침, 전송 후 빼면 "취소"로 남김, 요청사항) → 주방 전송 → 주방 화면(나감 처리).
-  - 결제: 카드·현금(거스름돈)·간편결제·계좌이체·포인트, 나눠 내기, 할인, 테이블 이동, 주문 취소, 영수증(일련번호), 결제 취소(환불), 일일 마감.
-  - 회원 적립: 전화번호는 저장하지 않는다. 가게별 salt를 섞은 해시와 뒤 4자리만 남는다. 회원 ID(= B가 보는 customer_id_local)는 해시에서 만든다. 적립하지 않은 손님은 결제마다 다른 `guest-…` 고객이다.
-  - 결제가 끝나는 순간 그 주문서가 A 주문 1건이 되고, 바로 수락·완료되어 기존 outbox로 B에 간다(interfaces.md §2). purchase_event에는 상품·수량·시각만 있어 결제 수단·전화번호·영수증은 B에 가지 않는다(`tests/test_pos.py`). 환불해도 purchase_event는 철회 계약이 없어 남는다(화면에 그렇게 적음). 동의 전·거부 손님과 비회원의 결제도 `guest-…` 익명 고객으로 B에 간다(회원 ID로 묶이지 않을 뿐 바스켓은 학습에 쓰인다).
+  - 결제: 카드·현금(거스름돈)·간편결제·계좌이체, 나눠 내기, 할인, 테이블 이동, 주문 취소, 영수증(일련번호), 결제 취소(환불), 일일 마감.
+  - 결제가 끝나는 순간 그 주문서가 A 주문 1건이 되고, 바로 수락·완료되어 기존 outbox로 B에 간다(interfaces.md §2). purchase_event에는 상품·수량·시각만 있어 결제 수단·영수증은 B에 가지 않는다(`tests/test_pos.py`). 환불해도 purchase_event는 철회 계약이 없어 남는다(화면에 그렇게 적음). 결제는 모두 `guest-<ticket>`으로 간다(위 '손님 정보 없음').
   - 가게마다 자기 매장에 맞게 정한다. 배치도(`pos_layout.py`, 사장님 화면 "테이블 배치")는 구역(홀·방·룸·테라스·2층), 테이블(직원이 부르는 이름 "3"·"A2"·"룸1"·"바4", 좌석 수, 모양), 시설(주방·카운터·입구·창 ...)을 24×14칸에 끌어 놓고, 번호를 다시 매길 수 있다. POS 첫 화면이 같은 배치로 그려진다.
     - 주문서의 `table_no`는 테이블의 바뀌지 않는 번호다. 이름·위치·구역을 바꿔도 진행 중 주문은 따라가고, 결제된 영수증은 그때 이름을 유지한다. 결제 전 주문이 있는 테이블은 지울 수 없고, 지운 테이블은 비활성으로만 남는다. 겹침·이름 중복·도면 밖은 저장 전에 거절한다.
-    - 설정은 결제 방식(후불: 테이블 주문→주방 전송→식사 후 계산 / 선불: 카운터에서 결제하면 주방으로, 호출 번호), 포장 받기, 테이블 이용 시간(넘으면 빨갛게), 적립률, 영업시간이다. 테이블 없는 카운터 주문은 그날의 호출 번호("포장 12", "매장 7")를 받는다.
-  - 주문 화면 위 추천 띠는 탭 세 개다. "AI 추천"은 B `predict_local`(품절·이미 담은 메뉴 제외)이고 메뉴마다 최근 30일 판매 순위(`pos_service.popularity`)를 붙여 인기순과 다른 선택이 드러나게 한다. "단골 메뉴"는 그 손님 주문 횟수, "같이 주문/인기"는 담은 메뉴와 같이 나간 조합(`cart_suggestions`, 집계)이라 비회원에게도 보인다. 손님 상세 화면도 같은 표시(인기 N위, 처음 권하는 메뉴)를 쓴다.
+    - 설정은 결제 방식(후불: 테이블 주문→주방 전송→식사 후 계산 / 선불: 카운터에서 결제하면 주방으로, 호출 번호), 포장 받기, 테이블 이용 시간(넘으면 빨갛게), 영업시간이다. 테이블 없는 카운터 주문은 그날의 호출 번호("포장 12", "매장 7")를 받는다.
+  - 주문 화면 위 추천 띠는 담은 메뉴에 무엇을 더할지 하나만 보여 준다. 추천 모델이 답할 수 있으면 "AI 같이 주문"이다(`cart_model.py`): 담은 메뉴가 든 지난 주문 가운데 지금 장바구니와 가장 가까운 12건을 고르고, 그 주문 각각(B에게는 `guest-<ticket>` 고객 하나)에 대해 B `predict_local`이 낸 순위를 모아, 다른 최근 주문보다 높게 나온 메뉴를 권한다. 3건 이상이 뒷받침할 때만 내고, 메뉴마다 최근 30일 판매 순위(`pos_service.popularity`)를 붙인다. 모델이 답하지 못하면 "같이 주문"(담은 메뉴와 같이 나간 조합, `cart_suggestions`, 집계), 빈 장바구니면 "인기"다. 입력은 주문 바스켓뿐이고 손님이 누구인지는 쓰지 않는다. B가 장바구니를 직접 받는 v2 요청(D0037)과 모델 G(D0038)가 연결되면 이 우회는 없앤다.
   - 마감(`POST /pos/{s}/close`)은 학습 하루의 끝이다: 하루 합계를 남기고 바로 이 PC에서 맞춤 학습(`personalization.start`)을 돌려 결과를 `pos_closings.learning_json`에 둔다. 라운드는 하루치씩 가중치만 가져간다는 팀 결정(2026-10-15)의 A 쪽이다. 라운드 전송 자체는 C의 FL client다.
   - 메뉴 사진: `apps/static/menu/<item_id>.jpg`(Wikimedia Commons의 CC0·CC BY·CC BY-SA 사진, 출처·작가·라이선스는 같은 폴더 `credits.md`). `restaurant_dataset`가 가게 `media/`에 복사해 `product_photos`에 등록하므로 화면은 업로드 사진과 같은 `/media/...` 경로로 낸다. 사진 없는 메뉴는 첫 글자 자리표시.
   - 가게마다 화면 색(`pos_settings.theme`, `tokens.css`의 `[data-theme]`)과 키오스크 켜짐을 설정에서 고른다. 공통 토큰은 `tokens.css`, 배치도 그림은 `floorplan.css`, 사장님 웹은 `style.css`, POS 안쪽 화면은 `pos.css`, 키오스크 화면은 `kiosk.css`.
 - `routes_owner.py`(사장님 화면 `/seller/{seller_id}/...`, 템플릿은 `apps/seller/`, [README](../../apps/seller/README.md)):
-  - 오늘(매출·결제·회원 비율·시간대별/14일 차트·인기 메뉴·AI 상태), 매출(날짜별 결제 내역·수단별·영수증 링크)
-  - 메뉴(분류별, 등록·품절·수정, 설명이 AI 입력임을 안내), 손님(적립 회원, 단골 상세와 B 예측, 같이 주문되는 메뉴는 주문 기록에서 센 값, 새 메뉴를 알릴 손님)
-  - 연합학습(이 PC에만 있는 것과 밖으로 나가는 공유 층·크기, 받은 모델 버전, 학습 날 목록=마감별 학습 결과와 다음 날에 들어갈 결제 수, 맞춤 학습 버튼, `/fl/round` 라운드 개념 화면), 테이블 배치(편집기), 설정(결제 방식·키오스크·화면 색·포장·이용 시간·적립률·영업시간·소개, 계정 보안 설명)
-- `restaurant_dataset.py`: 식당 6곳(한식·흑돼지·분식·카페브런치·중식, 그리고 학습 불참·메뉴 비중복의 샐러드 신규 가게)의 메뉴(설명 포함), 회원 리듬·단골 메뉴·같이 시키는 메뉴·늦게 추가된 신메뉴, 90일(신규 30일) POS 결제를 `pos_service` 경로로 만든다. 가게마다 배치도와 방식이 다르다(`PLANS`, `STYLE`: 한식 홀+방 후불, 흑돼지 홀+테라스 후불 120분, 분식·카페(1층·2층)·샐러드 선불, 중식 홀+룸 후불). 손님 수에 맞는 빈 테이블에 앉힌다.
+  - 오늘(매출·결제·결제 1건 평균·시간대별/14일 차트·인기 메뉴·AI 상태), 매출(날짜별 결제 내역·수단별·영수증 링크)
+  - 메뉴(분류별, 등록·품절·수정, 설명이 AI 입력임을 안내), 메뉴 조합(주문 기록에서 센 같이 나가는 메뉴와, 모델이 권하는 조합. 손님 목록은 없다)
+  - 연합학습(이 PC에만 있는 것과 밖으로 나가는 공유 층·크기, 받은 모델 버전, 학습 날 목록=마감별 학습 결과와 다음 날에 들어갈 결제 수, 맞춤 학습 버튼, `/fl/round` 라운드 개념 화면), 테이블 배치(편집기), 설정(결제 방식·키오스크·화면 색·포장·이용 시간·영업시간·소개, 계정 보안 설명)
+- `restaurant_dataset.py`: 식당 6곳(한식·흑돼지·분식·카페브런치·중식, 그리고 학습 불참·메뉴 비중복의 샐러드 신규 가게)의 메뉴(설명 포함), 한 분류로 기우는 일행의 주문·같이 시키는 메뉴·늦게 추가된 신메뉴, 90일(신규 30일) POS 결제를 `pos_service` 경로로 만든다. 가게마다 배치도와 방식이 다르다(`PLANS`, `STYLE`: 한식 홀+방 후불, 흑돼지 홀+테라스 후불 120분, 분식·카페(1층·2층)·샐러드 선불, 중식 홀+룸 후불). 손님 수에 맞는 빈 테이블에 앉힌다. 회원·전화번호·포인트는 만들지 않는다: 모든 결제가 서로 다른 `guest-<ticket>`이다.
   - 끝 시각을 고정해 PC마다 같은 데이터가 나오고(`--now today`는 지금 시각까지), 다시 돌려도 늘지 않는다. `--export`는 매장별 SellerInput JSON이다.
   - 실행: `python -m commerce.services.merchant_api.restaurant_dataset --stores 6 [--now today] [--export DIR] [--var DIR]`. `--photos-only`는 데이터를 건드리지 않고 메뉴 사진·로고만 가게 `media/`에 다시 복사한다.
 - 이전 버전 화면: 구매자 화면(`/buyer/...`, [README](../../apps/buyer/README.md))은 C의 리허설(`fl_demo --rehearse` R2~R5)이 아직 쓰므로 코드를 남겼다. `LEGACY_BUYER_SCREENS=0`이면 404가 된다(`serve_demo` 기본). 이전 판매자 화면(개요·상품·주문·소식·공동구매·시세·쪽지)도 라우트는 살아 있고 사장님 메뉴에서만 빠졌다. 4칸 모델 비교(`/compare`)는 사장님 메뉴에 없고, `LAB_SCREENS=1`일 때만 메뉴에 보인다.
@@ -82,7 +82,7 @@ A는 주문 DB, B는 특징 DB·모델만 수정한다. 웹 worker는 판매자�
 
 `gate docs`가 첫 줄을 이 서비스 디렉터리의 코드 전체와 대조한다. 코드에서 새 값을 읽으면 같은 PR에서 이 줄을 고친다.
 
-- 현재 코드가 읽는 값: `MERCHANT_ID`, `FEATURE_DB_PATH`, `MODEL_DIR`, `MERCHANT_DB_PATH`, `FL_ENABLED`, `FL_MODE`, `FL_MODEL_VARIANT`, `NTS_SERVICE_KEY`, `MERCHANT_SECRET`, `CHATBOT_MODE`, `CHATBOT_MODEL`, `CHATBOT_ALLOW_CUSTOMER_DATA`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `DEMO_MASTER`, `LEGACY_BUYER_SCREENS`, `LAB_SCREENS`, `GATEWAY_ACCESS_CODE`, `RESTAURANT_SALT_SECRET`
+- 현재 코드가 읽는 값: `MERCHANT_ID`, `FEATURE_DB_PATH`, `MODEL_DIR`, `MERCHANT_DB_PATH`, `FL_ENABLED`, `FL_MODE`, `FL_MODEL_VARIANT`, `NTS_SERVICE_KEY`, `MERCHANT_SECRET`, `CHATBOT_MODE`, `CHATBOT_MODEL`, `CHATBOT_ALLOW_CUSTOMER_DATA`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `DEMO_MASTER`, `LEGACY_BUYER_SCREENS`, `LAB_SCREENS`, `GATEWAY_ACCESS_CODE`
 - 구현 시 추가: `COORDINATOR_URL`, `FL_CLIENT_TOKEN`
 
 `MERCHANT_SECRET`은 선택값이다. 지금은 세션 쿠키·CSRF 서명 키를 만드는 데만 쓰며, 판매자마다 다른 충분히 긴 임의 문자열을 넣는다. 비워두면 재시작할 때마다 모든 사용자가 로그아웃된다. 저장소나 로그에 남기지 않는다.

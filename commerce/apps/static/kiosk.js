@@ -129,7 +129,7 @@
     box.hidden = false;
     box.innerHTML = '<div class="k-rec-h"><b>' + title + '</b><span>' + sub + '</span></div><div class="k-rec-row">' + list.slice(0, 4).map(function (m) {
       return '<button type="button" class="k-rec-item" data-id="' + m.item_id + '">' + img(m.photo) + '<span><span class="n">' + esc(m.title) + '</span><span class="p">' + won(m.price) + '</span>' +
-        (m.people ? '<span class="m">AI 예측</span>' : m.with_title ? '<span class="m">' + esc(m.with_title) + '와 ' + m.times + '번</span>' : rec.cart_mode === 'model' ? '<span class="m">인기 메뉴</span>' : '') + '</span></button>';
+        (m.orders ? '<span class="m">AI 예측</span>' : m.with_title ? '<span class="m">' + esc(m.with_title) + '와 ' + m.times + '번</span>' : rec.cart_mode === 'model' ? '<span class="m">인기 메뉴</span>' : '') + '</span></button>';
     }).join('') + '</div>';
     box.querySelectorAll('[data-id]').forEach(function (b) { b.onclick = function () { openItem(b.dataset.id); }; });
   }

@@ -1,7 +1,7 @@
 /* The kiosk program drawn inside the 540×960 portrait screen (device.css draws the stand).
    Modelled on the self-order kiosks in Korean cafés and snack bars: a start screen you tap,
    매장/포장, a category rail on the left with big photo cards, a cart bar pinned to the bottom,
-   then points (optional), payment at the reader below the screen, and an order number. */
+   then payment at the reader below the screen, and an order number. No points or phone step. */
 
 .kiosk-body { margin: 0; background: #0b0c0e; font-family: var(--font); color: #1b1f24; overflow: hidden; }
 .kiosk-screen-content { font-size: 16px; line-height: 1.4; }
@@ -103,8 +103,6 @@
 .k-lines .t { font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; grid-column: 3; }
 .k-total { display: flex; justify-content: space-between; align-items: baseline; padding-top: 10px; border-top: 2px solid #1b1f24; font-size: 16px; }
 .k-total b { font-size: 28px; font-variant-numeric: tabular-nums; }
-
-/* points */
 
 /* pay */
 .kv-pay { background: #f6f7f9; align-items: center; justify-content: center; gap: 16px; padding: 30px; text-align: center; }

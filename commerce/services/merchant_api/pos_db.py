@@ -6,9 +6,11 @@ rooms, terrace, 2nd floor), tables with the number the staff call them by, seats
 on a grid, plus fixtures (kitchen, counter, door) drawn for orientation. A ticket's table_no is the
 table's stable id, so renaming or moving a table never touches past checks; the ticket also keeps
 the name the table had when the check was opened, for receipts. Payments settle a ticket, possibly in several
-parts (split bill). Members are the store's point-card customers, known only by a salted
-hash of their phone number plus its last four digits. A day closing keeps the totals the
-owner saw when closing.
+parts (split bill). A day closing keeps the totals the owner saw when closing.
+
+No table holds anything about who the buyer is: no member, phone number, points or consent
+(D0036 and the 2026-11-17 meeting: the membership feature is removed). A store database made
+before that is cleaned when it is opened (_purge_membership).
 """
 from __future__ import annotations
 
@@ -22,9 +24,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS pos_settings (
             seller_id TEXT PRIMARY KEY,
             tables INTEGER NOT NULL DEFAULT 12,
-            point_rate INTEGER NOT NULL DEFAULT 5,
-            open_hours TEXT,
-            member_salt TEXT
+            open_hours TEXT
         );
         CREATE TABLE IF NOT EXISTS pos_tickets (
             seller_id TEXT NOT NULL,
@@ -33,13 +33,10 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             kind TEXT NOT NULL CHECK (kind IN ('dine_in', 'takeout')),
             guests INTEGER NOT NULL DEFAULT 1,
             status TEXT NOT NULL CHECK (status IN ('open', 'paid', 'void', 'refunded')),
-            member_id TEXT,
             opened_at TEXT NOT NULL,
             paid_at TEXT,
             receipt_no TEXT,
             discount_minor INTEGER NOT NULL DEFAULT 0,
-            points_used INTEGER NOT NULL DEFAULT 0,
-            points_earned INTEGER NOT NULL DEFAULT 0,
             order_id TEXT,
             note TEXT,
             PRIMARY KEY (seller_id, ticket_id)
@@ -65,7 +62,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             seller_id TEXT NOT NULL,
             payment_id TEXT NOT NULL,
             ticket_id TEXT NOT NULL,
-            method TEXT NOT NULL CHECK (method IN ('card', 'cash', 'easy', 'transfer', 'points')),
+            method TEXT NOT NULL CHECK (method IN ('card', 'cash', 'easy', 'transfer')),
             amount INTEGER NOT NULL CHECK (amount > 0),
             received INTEGER,
             change_due INTEGER,
@@ -75,18 +72,6 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             PRIMARY KEY (seller_id, payment_id)
         );
         CREATE INDEX IF NOT EXISTS idx_pos_payments_ticket ON pos_payments(seller_id, ticket_id);
-        CREATE TABLE IF NOT EXISTS pos_members (
-            seller_id TEXT NOT NULL,
-            member_id TEXT NOT NULL,
-            phone_hash TEXT NOT NULL,
-            last4 TEXT NOT NULL,
-            joined_at TEXT NOT NULL,
-            last_visit_at TEXT,
-            visits INTEGER NOT NULL DEFAULT 0,
-            points INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (seller_id, member_id),
-            UNIQUE (seller_id, phone_hash)
-        );
         CREATE TABLE IF NOT EXISTS pos_item_options (
             seller_id TEXT NOT NULL,
             item_id_local TEXT NOT NULL,
@@ -132,16 +117,36 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     # What the store's PC learned from that day's records once the day was closed (the
     # closing is the store's end of a learning day).
     _add_column(conn, "pos_closings", "learning_json", "TEXT")
-    # a member joins for points; their purchases feed the recommendation model only after they said yes
-    _add_column(conn, "pos_members", "learning_consent", "INTEGER NOT NULL DEFAULT 0")
-    _add_column(conn, "pos_members", "consent_at", "TEXT")
     _add_column(conn, "pos_lines", "options_json", "TEXT")  # the guest's option picks, as the kiosk sent them
+    _purge_membership(conn)
 
 
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
     if column not in {r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)}:
         with conn:
             conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, decl))
+
+
+def _purge_membership(conn: sqlite3.Connection) -> None:
+    """Remove what the membership feature kept (a store database made before 2026-11-20): the
+    member table (salted phone hashes, last four digits, points, consent), the link from each
+    check to a member, the points columns and the per-store phone salt. Runs on every start and
+    does nothing once they are gone. Orders already sent to the recommender under a member id
+    are B's ledger; a demo store is rebuilt from scratch instead (restaurant_dataset)."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pos_members'").fetchone():
+        with conn:
+            conn.execute("DROP TABLE pos_members")
+    for table, column, blank in (("pos_tickets", "member_id", "NULL"), ("pos_tickets", "points_used", "0"),
+                                 ("pos_tickets", "points_earned", "0"), ("pos_settings", "member_salt", "NULL"),
+                                 ("pos_settings", "point_rate", "0")):
+        if column not in {r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)}:
+            continue
+        try:
+            with conn:
+                conn.execute("ALTER TABLE %s DROP COLUMN %s" % (table, column))
+        except sqlite3.OperationalError:  # an SQLite older than 3.35 cannot drop a column: empty it
+            with conn:
+                conn.execute("UPDATE %s SET %s = %s" % (table, column, blank))
 
 
 def row(conn, sql: str, args: tuple) -> Optional[dict[str, Any]]:

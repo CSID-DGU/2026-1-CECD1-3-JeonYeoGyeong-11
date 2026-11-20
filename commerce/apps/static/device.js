@@ -210,16 +210,15 @@
       var lines = (t.lines || []).filter(function (l) { return !l.voided_at; });
       var rows = lines.map(function (l) { return '<li><span>' + esc(l.title) + '</span><em>' + l.quantity + '</em><b>' + won(l.total) + '</b></li>'; }).join('');
       this._render('order', '<ul class="cd-lines">' + (rows || '<li class="cd-empty">주문을 담고 있습니다</li>') + '</ul>' +
-        '<div class="cd-total"><span>' + (t.discount_minor ? '할인 −' + won(t.discount_minor) + ' · ' : '') + '합계</span><b>' + won(t.total) + '</b></div>' +
-        (t.member ? '<p class="cd-member">적립 ' + esc(t.member.label) + ' · 포인트 ' + (t.member.points || 0).toLocaleString('ko-KR') + 'P</p>' : ''));
+        '<div class="cd-total"><span>' + (t.discount_minor ? '할인 −' + won(t.discount_minor) + ' · ' : '') + '합계</span><b>' + won(t.total) + '</b></div>');
     },
     paying: function (amount, method) {
-      var how = {card: '카드를 리더기에 꽂아 주세요', easy: '휴대폰을 리더기에 대 주세요', cash: '현금으로 계산합니다', transfer: '계좌이체로 계산합니다', points: '포인트로 계산합니다'}[method] || '결제 중';
+      var how = {card: '카드를 리더기에 꽂아 주세요', easy: '휴대폰을 리더기에 대 주세요', cash: '현금으로 계산합니다', transfer: '계좌이체로 계산합니다'}[method] || '결제 중';
       this._render('paying', '<p class="cd-amount-label">결제 금액</p><p class="cd-amount">' + won(amount) + '</p><p class="cd-how"><i class="cd-pulse"></i>' + how + '</p>');
     },
     done: function (info) {
       info = info || {};
-      this._render('done', '<p class="cd-check">✓</p><p class="cd-hello">결제가 끝났습니다</p><p class="cd-sub">' + won(info.amount) + (info.points ? ' · 적립 ' + info.points.toLocaleString('ko-KR') + 'P' : '') + '</p><p class="cd-thanks">맛있게 드세요</p>');
+      this._render('done', '<p class="cd-check">✓</p><p class="cd-hello">결제가 끝났습니다</p><p class="cd-sub">' + won(info.amount) + '</p><p class="cd-thanks">맛있게 드세요</p>');
     },
     declined: function () { this._render('declined', '<p class="cd-check bad">!</p><p class="cd-hello">승인이 안 됐습니다</p><p class="cd-sub">다른 카드로 다시 시도해 주세요</p>'); }
   };

@@ -2,7 +2,7 @@
 {% block content %}
 <div class="page-head">
   <h1 class="page-title">연합학습</h1>
-  <p>손님 기록은 이 PC 밖으로 안 나갑니다. 식당마다 자기 PC에서 학습한 결과(숫자 묶음)만 모아 공통 모델을 다시 만들고, 그 모델을 다시 받아 씁니다.</p>
+  <p>주문 기록은 이 PC 밖으로 안 나갑니다. 식당마다 자기 PC에서 학습한 결과(숫자 묶음)만 모아 공통 모델을 다시 만들고, 그 모델을 다시 받아 씁니다.</p>
 </div>
 
 <div class="fl-flow" aria-label="연합학습 흐름">
@@ -18,7 +18,7 @@
     <h2 class="section-title flush">이 PC에만 있는 것</h2>
     <ul class="plain-list">
       <li>결제 <b>{{ "{:,}".format(kept.tickets) }}</b>건, 결제 수단 기록 <b>{{ "{:,}".format(kept.payments) }}</b>건</li>
-      <li>적립 회원 <b>{{ "{:,}".format(kept.members) }}</b>명. 전화번호는 없고 가린 뒤 4자리와 해시만</li>
+      <li>손님 정보는 없습니다. 전화번호·회원·적립을 받지 않아 주문이 누구 것인지 남지 않습니다</li>
       <li>학습용 구매 기록 <b>{{ "{:,}".format(delivery.purchase_event.delivered) }}</b>건. 메뉴와 시각만, 이 PC의 추천 모델 원장에</li>
     </ul>
     <p class="muted-note">다른 가게로도, 서버로도 보내지 않습니다.</p>

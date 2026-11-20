@@ -73,8 +73,8 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
     def state(conn, request: Request, seller_id: str, ticket_id: str, extra: Optional[dict] = None) -> JSONResponse:
         v = own_order(conn, seller_id, ticket_id)
         cart = [l["item_id_local"] for l in v["lines"] if not l["voided_at"]]
-        # no member on a kiosk order (D0036): the cart is the only input to the suggestions
-        rec = recommendations(conn, seller_id, None, request.app.state.merchant.runtime, set(cart), cart=cart)
+        # the cart is the only input to the suggestions (D0036)
+        rec = recommendations(conn, seller_id, request.app.state.merchant.runtime, set(cart), cart=cart)
         return JSONResponse({"order": v, "recommend": rec, **(extra or {})})
 
     def api(fn):
@@ -148,9 +148,8 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
         return mutate(seller_id, ticket_id, request, conn,
                       lambda: pos.set_line_quantity(conn, seller_id, ticket_id, line_id, pos.whole_number(payload.get("quantity", 0))))
 
-    # D0036: no /member (phone number for points) and no /consent route on the kiosk. Points and
-    # learning consent stay on the POS, where a staff member takes them; pos_service also refuses a
-    # member on a kiosk order.
+    # D0036: no /member (phone number for points) and no /consent route. Neither the kiosk nor
+    # the POS has them any more; pos_service keeps nothing about a buyer.
 
     @app.post("/kiosk/{seller_id}/api/orders/{ticket_id}/pay")
     def kiosk_pay(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),

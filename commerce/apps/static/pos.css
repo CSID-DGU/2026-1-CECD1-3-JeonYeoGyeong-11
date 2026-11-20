@@ -92,8 +92,6 @@
 .ord-head h1 { font-size: 18px; margin: 0; font-weight: 800; }
 .ord-head .meta { font-size: 12.5px; color: #6b7380; }
 .check-back { width: 38px; height: 36px; border-radius: 3px; display: grid; place-items: center; background: linear-gradient(#fff, #e6e8ec); border: 1px solid #aeb5bf; font-size: 17px; font-weight: 800; }
-.member-bar { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--brand-50); border-bottom: 1px solid #d5dae1; font-size: 13.5px; }
-.member-bar .mb-star { color: var(--brand-700); font-weight: 800; }
 .btn-link { background: none; border: 0; padding: 0; font: 700 13px var(--font); color: var(--brand-700); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .btn-link.danger { color: #b23b2a; }
 .lines-h { display: grid; grid-template-columns: minmax(0, 1fr) 70px 96px; padding: 5px 10px; font-size: 12px; font-weight: 700; color: #6b7380; background: #f8f9fb; border-bottom: 1px solid #e2e6ec; }
@@ -115,7 +113,6 @@
 .check-sum > div { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
 .check-sum .disc { color: #b23b2a; }
 .check-sum .total { font-size: 22px; font-weight: 800; margin-top: 2px; color: #1b1f24; }
-.check-sum .pts { font-size: 12.5px; color: var(--brand-700); }
 .ord-keys { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 4px; padding: 6px; border-top: 1px solid #d5dae1; background: #e9ecf1; }
 .ord-keys .key { height: 42px; font-size: 14px; padding: 0 6px; }
 .ord-keys .key.span2 { grid-column: span 2; }
@@ -266,7 +263,6 @@
 .cd .cd-empty { color: #8a93a0; border: 0 !important; display: block !important; }
 .cd .cd-total { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 22px; background: #f3f4f6; border-top: 2px solid #1b1f24; font-size: 16px; }
 .cd .cd-total b { font-size: 32px; font-variant-numeric: tabular-nums; font-weight: 800; }
-.cd .cd-member { margin: 0; padding: 8px 22px; font-size: 13.5px; color: var(--brand-700); background: var(--brand-50); }
 .cd.paying, .cd.done, .cd.declined { justify-content: center; align-items: center; gap: 8px; padding-bottom: 30px; }
 .cd .cd-amount-label { margin: 0; color: #6b7380; font-size: 15px; }
 .cd .cd-amount { margin: 0; font-size: 56px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
@@ -282,4 +278,3 @@
 
 .pos-top .pos-brand .logo-mark { font-size: 22px; color: #fff; }
 .receipt header .rc-logo { font-size: 30px; color: #111; margin: 0 auto 4px; }
-.member-bar .mb-consent { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: var(--brand-700); color: #fff; }
