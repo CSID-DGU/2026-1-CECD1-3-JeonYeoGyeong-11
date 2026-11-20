@@ -388,7 +388,8 @@ def position_raw(orders: Sequence[KioskOrder], items: Sequence[str]) -> tuple[np
 @dataclass
 class PositionScaler:
     """Column mean and standard deviation (ddof 0) of the position features, fixed per release.
-    Summable: count, sum and sum of squares per column, so a federation could form it."""
+    The service release carries values fitted in the lab on public data (D0038); stores never
+    refit or send them. sums() is lab bookkeeping only (count, sum, sum of squares per column)."""
     mean: np.ndarray = field(default_factory=lambda: np.zeros(N_POSITION))
     std: np.ndarray = field(default_factory=lambda: np.ones(N_POSITION))
 
