@@ -171,7 +171,7 @@ b2에서 개인화 전후 공통 base 해시 불변, 두 그룹 밖 가중치 �
 
 키오스크 서비스의 추천 점수는 [결정](decisions.md) D0038의 G(architecture_version 3 `kiosk.S2_G.v1`)가 낸다. 입력은 지금 담은 메뉴(D0037의 v2 요청)이고 구매자와 지난 방문은 읽지 않는다. 구조와 설정은 D0038에 있다. 요약하면 D0022 뼈대 + 메뉴 이름(MiniLM)과 매장 안 위치 특징 8개 + store prior(매장 인기, 매장 짝 기억 f_co·f_rec) + cold 학습 0.5, FedAvg 20라운드다.
 
-- **공유와 로컬.** FL로 공유하는 것은 신경망(text_proj·position(장바구니 순서 임베딩)·sequence·query_proj·scorer)과 prior 가중치 3개뿐이다. 매장 인기·짝 기억은 §1의 "파생 상태"처럼 매장 안에서 밤마다 다시 세고, 위치 특징은 매장 안에서 학습할 때와 release를 받을 때 다시 센다. 셋 다 집계에 넣지 않는다. 위치 특징 scaler는 실험실에서 공개 데이터의 학습 매장 행으로 맞춘 값이고, co_eps와 함께 release에 고정한다. 서비스 매장의 데이터로 다시 맞추지 않는다. 연구판과 다른 점(이름 벡터, scaler, 균등 delta 평균)은 D0038에 있다.
+- **공유와 로컬.** FL로 학습해서 공유하는 것은 신경망(text_proj·position(장바구니 순서 임베딩)·sequence·query_proj·scorer)과 prior 가중치 3개뿐이다. 매장 인기·짝 기억은 §1의 "파생 상태"처럼 매장 안에서 밤마다 다시 세고, 위치 특징은 매장 안에서 학습할 때와 release를 받을 때 다시 센다. 셋 다 집계에 넣지 않는다. 위치 특징 scaler는 실험실에서 공개 데이터의 학습 매장 행으로 맞춘 값이고, co_eps와 함께 release에 고정한다. scaler 버퍼는 release로 내려가기만 하고 FL delta는 0이다. 서비스 매장의 데이터로 다시 맞추지 않는다. 연구판과 다른 점(이름 벡터, scaler, 균등 delta 평균)은 D0038에 있다.
 - **위의 절과의 관계.** §3의 관계 경로(time_mlp·relation_mlp·relation_pool)와 고객 query는 v3에 없다. §6의 다음 방문 예제 대신 주문 하나에서 만든 장바구니 예제를 쓴다. §8의 개인화는 v3에서 기본으로 끈다. 그 밖의 §4~§5 런타임 규칙(작업 직렬화, release 원자 교체, `has_training_examples`)은 그대로이고, `has_training_examples`는 장바구니 예제 기준으로 답한다.
 - **실험실 모델은 그대로다.** 다음 장바구니 모델(architecture_version 1·2, D0022·D0024)은 HAREX 비교(D0022 1차 대비)와 보관용으로 남는다. OQ22 pilot의 장바구니 학습 R_lm·T_lm도 1·2 구조의 비교 실험이다.
 - **구현(OQ24 첫 단계, `recommender/kiosk_data.py`·`kiosk_g.py`, 실험실 `evaluation/kiosk_lab.py`).** 연구 G의 식을 그대로 옮겼다. 정할 것으로 남아 있던 값은 이렇게 했다.
