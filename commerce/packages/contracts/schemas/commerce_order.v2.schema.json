@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fedcommerce.local/schemas/commerce_order.v2.schema.json",
   "title": "commerce_order.v2",
-  "description": "판매자 로컬 키오스크 주문 상태 기록(D0036, OQ21). v1에서 구매자 식별자를 뺐다.",
+  "description": "판매자 로컬 매장(키오스크·POS) 주문 상태 기록(D0036, OQ21). v1에서 구매자 식별자를 뺐다.",
   "type": "object",
   "additionalProperties": false,
   "required": [

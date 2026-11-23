@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fedcommerce.local/schemas/purchase_event.v2.schema.json",
   "title": "purchase_event.v2",
-  "description": "A → B 키오스크 완료 구매 이벤트(D0036, OQ21). v1에서 구매자 식별자를 뺐고 서비스(live) 출처만 받는다. 과거 데이터 출처(instacart·dunnhumby)는 v1 그대로다.",
+  "description": "A → B 매장(키오스크·POS) 완료 구매 이벤트(D0036, OQ21). v1에서 구매자 식별자를 뺐고 서비스(live) 출처만 받는다. 과거 데이터 출처(instacart·dunnhumby)는 v1 그대로다.",
   "type": "object",
   "additionalProperties": false,
   "required": [

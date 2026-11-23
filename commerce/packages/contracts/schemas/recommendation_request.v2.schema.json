@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fedcommerce.local/schemas/recommendation_request.v2.schema.json",
   "title": "recommendation_request.v2",
-  "description": "A → B 키오스크 추천 요청(D0036, OQ21). 입력은 담은 메뉴뿐이고 구매자 식별자는 없다.",
+  "description": "A → B 매장(키오스크·POS) 추천 요청(D0036, OQ21). 입력은 담은 메뉴뿐이고 구매자 식별자는 없다.",
   "type": "object",
   "additionalProperties": false,
   "required": [

@@ -13,8 +13,8 @@ JSON 필드·타입은 commerce/packages/contracts/schemas/의 같은 이름 파
 | catalog_snapshot.v1 | A → 중앙 공개 상품 | 공개 허용 필드만 |
 | recommendation_request.v1 / recommendation.v1 | A ↔ B 추천 | 판매자 로컬 |
 | commerce_order.v2 | A 매장 주문(키오스크·POS) 상태, 구매자 식별자 없음(D0037, §4.2) | 판매자 로컬 |
-| purchase_event.v2 | A → B 키오스크 완료 구매, 구매자 식별자 없음, live만(D0037, §4.2) | 판매자 로컬 |
-| recommendation_request.v2 / recommendation.v2 | A ↔ B 담은 메뉴로 하는 키오스크 추천(D0037, §4.2) | 판매자 로컬 |
+| purchase_event.v2 | A → B 매장(키오스크·POS) 완료 구매, 구매자 식별자 없음, live만(D0037, §4.2) | 판매자 로컬 |
+| recommendation_request.v2 / recommendation.v2 | A ↔ B 담은 메뉴로 하는 매장(키오스크·POS) 추천(D0037, §4.2) | 판매자 로컬 |
 | contract_error.v1 | 공통 거부 응답 | 원문·비밀을 detail에 넣지 않음 |
 | shared_model_manifest.v1 | B → C 모델 구조 | 상품·고객축 없는 공통 구조 |
 | round_config.v1 | C → 판매자 학습 설정 | 기준 모델과 라운드 |
