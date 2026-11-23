@@ -41,7 +41,7 @@
         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
         "description": "CONTRACTS.md R6"
       },
-      "description": "키오스크에서 지금 담은 메뉴(D0036). 구매자를 나타내는 값은 없다. 비어 있으면 모델을 부르지 않는다"
+      "description": "매장(키오스크·POS)에서 지금 담은 메뉴(D0036). 구매자를 나타내는 값은 없다. 비어 있으면 모델을 부르지 않는다"
     },
     "candidate_item_ids": {
       "type": [
