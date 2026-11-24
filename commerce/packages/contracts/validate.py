@@ -58,7 +58,7 @@ CODE_RANK = {code: i for i, code in enumerate(ERROR_CODE_ORDER)}
 # CONTRACTS.md §8 X3이 정본이다. enum·const-enum 필드가 없는 계약은 INVALID_ENUM_VALUE
 # 사례를 만들 수 없으므로 VERSION_MISMATCH 사례로 대체한다. 목록을 바꾸려면 X3을 먼저 고친다.
 X3_REQUIRED = ("UNKNOWN_FIELD", "MISSING_REQUIRED_FIELD", "INVALID_ENUM_VALUE")
-X3_NO_ENUM_CONTRACTS = {"recommendation_request.v1", "round_config.v1", "model_release.v1"}
+X3_NO_ENUM_CONTRACTS = {"recommendation_request.v1", "recommendation_request.v2", "round_config.v1", "model_release.v1"}
 X3_SUBSTITUTE = "VERSION_MISMATCH"
 
 CONDITIONAL_KEYWORDS = {"allOf", "anyOf", "if", "then", "else", "not"}
@@ -135,7 +135,7 @@ def _semantic_errors(contract: str, payload: Any) -> List[Tuple[str, str, str]]:
                 "delta_manifest.v1", payload.get("delta_manifest")):
             out.append((code, "/delta_manifest" + path, detail))
 
-    if contract == "purchase_event.v1":
+    if contract in ("purchase_event.v1", "purchase_event.v2"):
         # interfaces.md §2. A(live)와 B(과거 출처)가 따로 계산하는 중복 제거 키라서
         # 형태만 맞는 예시 값으로는 두 구현이 어긋나도 아무도 모른다.
         parts = [payload.get(k) for k in ("seller_id", "source", "basket_id_local")]
@@ -143,7 +143,7 @@ def _semantic_errors(contract: str, payload: Any) -> List[Tuple[str, str, str]]:
             out.append(("SCHEMA_INVALID", "/purchase_event_id",
                         "purchase_event_id가 SHA-256(정규 JSON [seller_id, source, basket_id_local])의 앞 32자리가 아니다"))
 
-    if contract in ("commerce_order.v1", "purchase_event.v1"):
+    if contract in ("commerce_order.v1", "purchase_event.v1", "commerce_order.v2", "purchase_event.v2"):
         items = payload.get("items") or []
         ids = [i.get("item_id_local") for i in items if isinstance(i, dict)]
         d = _dup(ids)
@@ -159,7 +159,7 @@ def _semantic_errors(contract: str, payload: Any) -> List[Tuple[str, str, str]]:
             out.append(("SCHEMA_INVALID", "/items",
                         "items 안에서 item_id_local이 중복됐다"))
 
-    if contract == "recommendation.v1":
+    if contract in ("recommendation.v1", "recommendation.v2"):
         items = payload.get("items") or []
         ids = [i.get("item_id_local") for i in items if isinstance(i, dict)]
         if _dup(ids) is not None:
@@ -181,6 +181,17 @@ def _semantic_errors(contract: str, payload: Any) -> List[Tuple[str, str, str]]:
             # CONTRACTS.md §8. 스키마의 uniqueItems가 먼저 잡지만 의미 검사로도 못 박는다.
             out.append(("SCHEMA_INVALID", "/candidate_item_ids",
                         "candidate_item_ids 안에서 item_id_local이 중복됐다"))
+
+    if contract in ("recommendation_request.v2", "recommendation.v2"):
+        # D0036: 담은 메뉴는 추천하지 않는다. 요청은 후보에서, 응답은 items에서 본다.
+        cart = {c for c in (payload.get("cart_item_ids") or []) if isinstance(c, str)}
+        if contract == "recommendation_request.v2":
+            picked, path = payload.get("candidate_item_ids") or [], "/candidate_item_ids"
+        else:
+            picked = [i.get("item_id_local") for i in payload.get("items") or [] if isinstance(i, dict)]
+            path = "/items"
+        if any(isinstance(c, str) and c in cart for c in picked):
+            out.append(("SCHEMA_INVALID", path, "담은 메뉴(cart_item_ids)가 %s에 있다(D0036)" % path[1:]))
 
     if contract == "round_submit_ack.v1":
         # CONTRACTS.md §6. 과거 확장 enum도 형태 검증은 유지한다. 집계 처분이면 들어간 라운드를 반드시 밝히고,

@@ -1,0 +1,22 @@
+{
+  "schema_version": "recommendation.v2",
+  "seller_id": "seller-a",
+  "as_of": "2026-11-17T03:05:00Z",
+  "cart_item_ids": [
+    "item-42"
+  ],
+  "model_version": "model-0002",
+  "score_semantics": "add_to_cart",
+  "is_cold_start": true,
+  "fallback_reason": null,
+  "items": [
+    {
+      "item_id_local": "item-11",
+      "score": 1.5
+    },
+    {
+      "item_id_local": "item-12",
+      "score": 0.25
+    }
+  ]
+}

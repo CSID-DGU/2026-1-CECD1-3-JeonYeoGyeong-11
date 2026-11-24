@@ -7,10 +7,13 @@
 | 계약 | 용도 | 범위 |
 | --- | --- | --- |
 | commerce_order.v1 | 주문 상태 기록 | 판매자 로컬 |
+| commerce_order.v2 | 구매자 식별자 없는 매장(키오스크·POS) 주문 상태 기록 (D0037) | 판매자 로컬 |
 | purchase_event.v1 | 완료 구매 이벤트 | 판매자 서비스 → 로컬 특징 모듈 |
+| purchase_event.v2 | 구매자 식별자 없는 매장(키오스크·POS) 완료 구매 이벤트, live만 (D0037) | 판매자 서비스 → 로컬 특징 모듈 |
 | catalog_item.v1 | 상품 정보 | 판매자 로컬 |
 | catalog_snapshot.v1 | 공개 상품 목록 | 판매자 → 중앙 공개 카탈로그 |
 | recommendation_request.v1 / recommendation.v1 | 추천 요청·결과 | 판매자 로컬 |
+| recommendation_request.v2 / recommendation.v2 | 담은 메뉴로 하는 매장(키오스크·POS) 추천 요청·결과 (D0037) | 판매자 로컬 |
 | contract_error.v1 | 오류 응답 | 경계별 안전한 오류 표현 |
 | shared_model_manifest.v1 | 공유 tensor 구조 | 공통 모델 검증 |
 | round_config.v1 | 학습 기준 모델·라운드 설정 | 학습 조정 |

@@ -1,0 +1,2 @@
+MISSING_REQUIRED_FIELD
+cart_item_ids는 요청값 반향으로 필수다.

@@ -1,0 +1,2 @@
+INVALID_ENUM_VALUE
+seller_partition가 enum [platform_seller] 밖의 synthetic_partition이다. v2는 매장 서비스(live)만 받는다.

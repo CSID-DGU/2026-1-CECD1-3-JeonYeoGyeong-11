@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+cart_item_ids가 비었다. 아무것도 담지 않았으면 모델을 부르지 않는다.

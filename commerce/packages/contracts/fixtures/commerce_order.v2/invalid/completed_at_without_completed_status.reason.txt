@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+status=requested인데 completed_at이 non-null이다.

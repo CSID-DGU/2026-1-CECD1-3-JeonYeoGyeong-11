@@ -277,16 +277,27 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
 - **추천 대상.** 구매자가 키오스크에서 메뉴를 담으면 담은 메뉴(그 주문의 장바구니)에 어울리는 연관 메뉴를 추천한다. 추천 입력은 그 장바구니뿐이고 구매자가 누구인지는 쓰지 않는다. 그래서 서비스 타깃은 같은 주문에서 담은 메뉴 → 나머지 메뉴다. D0017의 "상품 단위 next_purchase"와 D0022의 "같은 장바구니의 일부로 나머지를 맞히는 문제로 바꾸지 않는다"(evaluation.md §1·§2)는 실험실 HAREX 비교에만 적용한다.
 - **구매자 개인정보.** 매장은 키오스크에서도 POS에서도 구매자의 개인정보(이름·전화번호·회원 번호·로그인 계정)를 받지 않는다. 멤버십(적립 회원·포인트)도 두지 않는다. 그래서 서비스 경로에는 고객별 이력·고객별 추천·고객 단위 학습 동의가 없고, 매장에 남는 거래는 주문(장바구니) 단위다. D0019의 개인화는 고객이 아니라 매장 단위 복사본이라 그대로 둔다.
 - **바뀌어야 하는 것.** 각각 열린 항목으로 두고 담당이 정한다.
-  - 계약(OQ21): `recommendation_request.v1`·`recommendation.v1`·`purchase_event.v1`·`commerce_order.v1`은 `customer_id_local`이 필수다. 장바구니를 입력으로 받는 요청과 고객 없는 거래를 어떻게 나타낼지 정한다. 정하기 전까지 v1은 그대로다.
+  - 계약(OQ21, D0037로 닫음): `recommendation_request.v1`·`recommendation.v1`·`purchase_event.v1`·`commerce_order.v1`은 `customer_id_local`이 필수다. 장바구니를 입력으로 받는 요청과 고객 없는 거래를 어떻게 나타낼지 정한다. v1은 실험 데이터와 지금 코드가 옮겨 갈 때까지 남긴다(D0037).
   - 모델(OQ22): 지금 query는 고객의 지난 방문에서 만든다([모델 경계](model.md) §3의 `shared.query_proj`). 장바구니에서 query를 만드는 방법, 학습 예제, 고객 이력 없이 나오는 성능을 정하고 잰다.
   - 화면·데이터(OQ23): 키오스크와 POS·사장님 화면의 포인트 적립·회원·회원 예측·고객별 학습 동의·손님 목록, 구매자 화면, 시연 seed의 고객 계정과 기존 매장 DB의 회원 기록을 어떻게 정리할지 정한다.
 - **그대로인 것.** FL은 매장 단위이고 중앙은 지금처럼 고객·주문 ID를 받지 않는다. 고객 식별자가 없어도 매장의 주문 조합은 그 매장의 영업 정보이므로 보호 집계(D0020·D0026)는 그대로 필요하다. 실데이터 보호 라운드의 남은 순서(`gate g4`)도 같다.
 
 근거: 팀이 플랫폼을 키오스크로 좁히고 구매자 개인정보를 받지 않기로 했다. 고객 정보 없이 무엇을 추천 대상으로 삼고 성능이 얼마나 나오는지가 남은 질문이라, 이 결정은 범위만 정하고 방법과 성능은 OQ21~OQ23에서 정한다. A·B·C 사람 각자가 이 결정의 MR에서 Approve를 누른다(D0028).
 
+## D0037 · 키오스크 계약은 v2 넷: 담은 메뉴로 추천하고, 주문·이벤트에서 구매자 식별자를 뺀다 (OQ21)
+
+2026-11-17 C 제안(사람 결정). D0036의 계약 쪽을 정하고 OQ21을 닫는다. v1 계약은 지우지 않는다.
+
+- **추천 요청·응답.** `recommendation_request.v2`의 입력은 `cart_item_ids`(담은 메뉴 1~100개)이고 구매자 식별자가 없다. `recommendation.v2`는 그 장바구니를 반향하고, `score_semantics`는 `add_to_cart`, fallback_reason은 `no_shared_model`·`no_seller_history`·`unknown_cart_items`다. 모델이 점수를 내면 주문 수와 상관없이(주문 0건 매장 포함) is_cold_start=false·fallback_reason=null이고, 세부는 [인터페이스](interfaces.md) §4.2다. 담은 메뉴는 후보와 결과에 들어가지 않으며 검증기가 막는다.
+- **주문·이벤트.** 키오스크와 POS의 주문 모두 `commerce_order.v2`·`purchase_event.v2`로 기록한다. 둘은 v1에서 `customer_id_local`만 뺐다. `purchase_event.v2`는 매장 서비스 출처(`live`)만 받는다. `purchase_event_id` 식은 그대로라 A와 B가 계산을 바꾸지 않는다.
+- **v1.** 실험실 데이터(Instacart·Dunnhumby)는 고객이 있는 v1 이벤트를 그대로 쓴다. 서비스 코드가 v2로 옮긴 뒤 v1 추천 경로를 지울지는 그때 정한다.
+- **역할.** 스키마·fixture·검증기는 C가 이 MR에서 넣었다. A가 키오스크·POS에서 v2로 부르고 주문을 기록한다(OQ23). v2 요청을 받아 장바구니로 점수를 내는 것과 v2 이벤트로 학습하는 것은 B다(OQ22).
+
+근거: 고객이 없는 요청을 v1에 억지로 넣으면(예: 주문 ID를 고객 ID 자리에) 이력 기반 모델이 매 주문을 첫 방문 고객으로 보고, 필드의 뜻도 바뀐다. 새 버전으로 나누면 검증기가 구매자 식별자를 거부해 D0036의 "개인정보를 받지 않는다"를 계약에서 지킨다. 필드를 v1에서 하나만 빼고 나머지는 그대로 두어 A·B가 고칠 곳을 줄였다. 담은 메뉴를 추천하지 않는다는 규칙은 화면마다 따로 거르지 않게 계약에 넣었다. A·B·C 사람 각자가 이 결정의 MR에서 Approve를 누른다(D0028).
+
 ## D0038 · 키오스크 서비스 모델은 매장 단위 FL 장바구니 모델 G로 정한다
 
-2026-11-20 B 제안(사람 결정). D0036의 모델 쪽, 곧 키오스크 추천 점수를 무엇으로 낼지를 정한다. 계약은 이 MR에서 바꾸지 않는다. 요청·응답·이벤트는 D0037(OQ21, !102, 병합 전)의 v2 그대로다. 실험실의 다음 장바구니 모델(D0022·D0024, architecture_version 1·2)은 HAREX 비교와 보관용으로 그대로 둔다.
+2026-11-20 B 제안(사람 결정). D0036의 모델 쪽, 곧 키오스크 추천 점수를 무엇으로 낼지를 정한다. 계약은 이 MR에서 바꾸지 않는다. 요청·응답·이벤트는 D0037(OQ21, !102)의 v2 그대로다. 실험실의 다음 장바구니 모델(D0022·D0024, architecture_version 1·2)은 HAREX 비교와 보관용으로 그대로 둔다.
 
 - **무엇(G).** 키오스크의 추천 점수는 G 하나가 낸다. G는 비공개 연구 저장소에서 "담은 메뉴에 더할 메뉴"(S2) 과제로 잰 모델이고, 설정은 그곳의 사전 등록 초안(PREREG S2)에 고정한 값이다.
   - query: 지금 담은 메뉴(D0037의 `cart_item_ids`)로 만든다. 지난 방문과 구매자는 읽지 않는다.
@@ -294,13 +305,13 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
   - 메뉴 표현(namepos): 메뉴 이름 벡터에 그 매장에서의 거래 위치 특징 8개를 이어 붙여 text_proj에 넣는다. 이름 벡터는 D0024와 같은 다국어 MiniLM(`paraphrase-multilingual-MiniLM-L12-v2`, [모델 경계](model.md) §2의 고정 revision, 384차원)이다.
   - store prior: 신경망 점수에 w0·log(매장 인기 + 0.5) + w1·f_co + w2·f_rec를 더한다. 매장 인기는 그 매장 자기 판매 수다.
   - 매장 짝 기억(storeco): 후보 c에 대해 f_co = log(Σ_{담은 메뉴 i} CO(i, c) / (N(i) + 5) + co_eps)다. CO(i, c)는 그 매장의 지난 주문 가운데 i와 c가 함께 든 주문 수, N(i)는 i가 든 주문 수, 5는 평활 상수, co_eps는 0.03이고 co_eps는 증거가 있어도 늘 더한다(증거가 없으면 log 0.03). f_rec는 같은 식을 반감기 14일로 최근 주문에 무게를 둔 수로 계산한 것이다. 학습할 때는 예제의 60%(cold_combo 0.6)에서 짝 기억을 가린다. OQ24 이식은 연구 코드의 이 식과 같은 값을 내야 한다.
-  - cold 학습 0.5: 학습 배치의 절반을 판매 기록이 없는 매장처럼(위치 특징 0, prior 없음) 학습한다. 그래서 주문이 0건인 매장도 이름과 장바구니로 점수를 낸다. 그런 매장도 이 경로로 점수를 내고 인기순 같은 다른 방법으로 바꾸지 않는다. G가 점수를 내면 주문 수와 상관없이 응답은 `is_cold_start=false`, `fallback_reason=null`이다. fallback이 없었고, D0037 스키마는 `is_cold_start=true`이면 `fallback_reason`을 요구하기 때문이다. 그래서 G는 `no_seller_history`를 쓰지 않는다. 인기순 fallback은 설치된 v3 base가 없을 때(`no_shared_model`)이고, `unknown_cart_items`를 언제 쓸지는 OQ24에서 정한다. C가 D0037(!102)의 fallback 문장을 이에 맞춘다.
+  - cold 학습 0.5: 학습 배치의 절반을 판매 기록이 없는 매장처럼(위치 특징 0, prior 없음) 학습한다. 그래서 주문이 0건인 매장도 이름과 장바구니로 점수를 낸다. 그런 매장도 이 경로로 점수를 내고 인기순 같은 다른 방법으로 바꾸지 않는다. G가 점수를 내면 주문 수와 상관없이 응답은 `is_cold_start=false`, `fallback_reason=null`이다. fallback이 없었고, D0037 스키마는 `is_cold_start=true`이면 `fallback_reason`을 요구하기 때문이다. 그래서 G는 `no_seller_history`를 쓰지 않는다. 인기순 fallback은 설치된 v3 base가 없을 때(`no_shared_model`)이고, `unknown_cart_items`를 언제 쓸지는 OQ24에서 정한다. D0037(!102)과 [인터페이스](interfaces.md) §4.2의 fallback 문장도 이와 같다.
   - FL: FedAvg 20라운드다. 학습해서 공유하는 것은 신경망(text_proj·position(장바구니 순서 임베딩)·sequence·query_proj·scorer)과 prior 가중치 3개뿐이다. 매장 인기·짝 기억은 매장 안에서 밤마다 다시 세고, 위치 특징은 매장 안에서 학습할 때와 release를 받을 때 다시 센다. 셋 다 매장 밖으로 보내지 않는다. 위치 특징의 scaler(열마다 평균·표준편차)는 실험실에서 공개 데이터의 학습 매장 행으로 맞춘 값이고, co_eps와 함께 release에 고정한다. scaler 버퍼는 release로 내려가기만 하고 학습하지 않아 FL delta는 0이다. 서비스 매장의 데이터로 다시 맞추지 않고, 중앙은 매장의 위치 통계를 받지 않는다. scaler를 맞춘 데이터는 release의 provenance.json에 적는다.
   - 연구와 다른 점(결과 요약 §6의 숫자는 모두 연구판 값이다): 이름 벡터(아래 '이름 벡터'), scaler(연구는 시뮬레이션 안에서 모든 매장의 행으로 한 번에 만들었다. 서비스는 위의 공개 데이터 고정값이다), 평균 방식(연구 FedAvg는 예제 수로 가중한 delta 평균이고, 서비스는 D0017의 균등 delta 평균이다).
 - **architecture_version 3 `kiosk.S2_G.v1`, model_variant `kiosk_cart`.** 구조가 D0024의 1·2와 다르다. 위치 특징·prior·짝 기억이 있고, time_mlp·relation_mlp·relation_pool·fusion이 없다. 고객 관계와 방향별 시간쌍은 구매자 식별자 없이 만들 수 없고, 장바구니 관계는 짝 기억이 맡기 때문이다. D0024의 규칙대로 새 번호를 쓰고 1·2는 다시 쓰지 않는다. OQ22 pilot의 장바구니 학습 R_lm·T_lm은 구조가 1·2와 같아 번호를 그대로 쓰는 비교 실험이며 서비스 모델이 아니다. 계약과 코드에서 v3를 부르는 이름(`model_variant`)은 `kiosk_cart`다. 지금 `ModelVariant`와 coordinator의 `ARCHITECTURE_OF_VARIANT`에는 `text_only`(1)·`text_relation`(2)만 있으므로, `kiosk_cart`(3)를 넣는 일은 OQ25의 계약 변경에서 한다.
 - **계약 쪽 후속(이 MR에서 바꾸지 않음).** `shared_model_manifest.v1`의 task_kind는 `next_purchase` 하나로 고정돼 있다. v3 release에는 `add_to_cart` 같은 값이 필요하다. task_kind를 어떻게 넓힐지(enum이나 새 manifest 버전)와 v3의 preprocessing_version·text_artifact_hash, model_variant `kiosk_cart`와 architecture_version 3의 대응은 C가 제안하고 계약 변경으로 따로 정한다(OQ25). 그 전에는 v3 release를 만들지 않는다. G를 `commerce/packages/recommender`로 옮기는 것은 B가 한다(OQ24).
 - **학습 예제.** `purchase_event.v2` 주문 하나에서 장바구니 예제를 만든다. 고유 메뉴가 2개 이상인 주문만 쓴다. 계약에 담은 순서가 없으므로 주문 ID로 정한 고정 의사난수 순서에서 앞부분을 장바구니, 나머지를 정답으로 한다(OQ22 pilot의 `examples.cart_order`와 같은 방식). 장바구니 길이의 범위는 연구 G에 맞춰 OQ24에서 정한다. 담은 메뉴는 후보와 음성에서 뺀다. 검증은 고객 9:1 분할 대신 매장 안에서 떼어 둔 주문으로 한다.
-- **POS 주문(B 제안, C의 D0037(!102)과 맞춘다).** POS 주문도 주문 장바구니다. 주문 단위 구매 이벤트(`purchase_event.v2`)로 들어오면 키오스크 주문처럼 G의 학습 예제가 되고, POS의 'AI 같이 주문'은 지금 주문서의 장바구니로 G를 부른다(`recommendation_request.v2`). 그 전까지 POS와 키오스크는 A의 임시 규칙(!108의 `cart_model.py`, 답하지 못하면 같이 나간 조합 집계)을 쓴다.
+- **POS 주문(B 제안, D0037(!102)과 같다).** POS 주문도 주문 장바구니다. 주문 단위 구매 이벤트(`purchase_event.v2`)로 들어오면 키오스크 주문처럼 G의 학습 예제가 되고, POS의 'AI 같이 주문'은 지금 주문서의 장바구니로 G를 부른다(`recommendation_request.v2`). 그 전까지 POS와 키오스크는 A의 임시 규칙(!108의 `cart_model.py`, 답하지 못하면 같이 나간 조합 집계)을 쓴다.
 - **학습할 예제(D0030).** 매장 주문(키오스크·POS)에는 구매자가 없어 고객 이력 예제가 0개다. v3 런타임은 `has_training_examples`를 장바구니 기준으로 답한다. 고유 메뉴 2개 이상인 주문이 한 건도 없으면 False다. 그래서 학습할 장바구니 예제가 없는 매장이 completed=false로 보호 라운드를 폐기시키지 않는다(OQ20과 같은 문제). 지금의 v1·v2 런타임에서는 모든 매장의 다음 방문 예제가 0개다(!108 뒤 주문마다 다른 `guest-<ticket>`). 그 런타임에는 `has_training_examples`가 없어 매장이 출석하고 completed=false로 라운드를 폐기시킨다. 넣어도 출석할 매장이 없다. 그래서 실데이터 보호 라운드는 G가 runtime에 연결된 뒤에 연다.
 - **그대로인 것.**
   - 보호 FL(D0017·D0020·D0026·D0029~D0035): 서비스의 실데이터 FL은 보호 경로로만 하고 공유하는 것은 가중치뿐이다. 매장 통계(인기·짝 기억)는 공유하지 않는다.
