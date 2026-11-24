@@ -1,0 +1,2 @@
+MISSING_REQUIRED_FIELD
+basket_id_local은 필수다. purchase_event_id를 계산하는 값이다.

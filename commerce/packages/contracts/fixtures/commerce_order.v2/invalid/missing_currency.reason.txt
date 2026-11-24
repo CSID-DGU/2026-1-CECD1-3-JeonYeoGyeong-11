@@ -1,0 +1,2 @@
+MISSING_REQUIRED_FIELD
+currency는 필수다.

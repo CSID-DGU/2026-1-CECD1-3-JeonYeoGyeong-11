@@ -1,0 +1,2 @@
+INVALID_ENUM_VALUE
+time.kind가 enum [absolute] 밖의 relative_day다. v2는 live만이라 UTC 절대 시각만 받는다.

@@ -12,6 +12,9 @@ JSON 필드·타입은 commerce/packages/contracts/schemas/의 같은 이름 파
 | catalog_item.v1 | A → B 상품 정보 | 판매자 로컬 |
 | catalog_snapshot.v1 | A → 중앙 공개 상품 | 공개 허용 필드만 |
 | recommendation_request.v1 / recommendation.v1 | A ↔ B 추천 | 판매자 로컬 |
+| commerce_order.v2 | A 매장 주문(키오스크·POS) 상태, 구매자 식별자 없음(D0037, §4.2) | 판매자 로컬 |
+| purchase_event.v2 | A → B 매장(키오스크·POS) 완료 구매, 구매자 식별자 없음, live만(D0037, §4.2) | 판매자 로컬 |
+| recommendation_request.v2 / recommendation.v2 | A ↔ B 담은 메뉴로 하는 매장(키오스크·POS) 추천(D0037, §4.2) | 판매자 로컬 |
 | contract_error.v1 | 공통 거부 응답 | 원문·비밀을 detail에 넣지 않음 |
 | shared_model_manifest.v1 | B → C 모델 구조 | 상품·고객축 없는 공통 구조 |
 | round_config.v1 | C → 판매자 학습 설정 | 기준 모델과 라운드 |
@@ -42,7 +45,7 @@ requested → accepted → completed. requested/accepted → cancelled. complete
 
 A는 구매자의 입력을 서버에서 검증하고 가격·상태·완료시각을 결정한다. commerce_order는 서버가 만든 기록이며 클라이언트가 completed를 직접 지정하는 요청 형식이 아니다. 구매·판매 화면의 폼/API DTO는 A가 소유한다.
 
-같은 seller/customer/idempotency_key로 같은 정규 주문 입력을 재시도하면 원 주문을 반환한다. 다른 입력이면 DUPLICATE_IDEMPOTENCY_KEY. 낡은 expected_status_version은 STALE_STATUS_VERSION. 동시 완료는 조건부 갱신으로 1회만 성공한다.
+같은 seller/customer/idempotency_key로 같은 정규 주문 입력을 재시도하면 원 주문을 반환한다. 구매자 식별자가 없는 `commerce_order.v2`(키오스크·POS)는 seller/idempotency_key가 범위다. 다른 입력이면 DUPLICATE_IDEMPOTENCY_KEY. 낡은 expected_status_version은 STALE_STATUS_VERSION. 동시 완료는 조건부 갱신으로 1회만 성공한다.
 
 ### 내구성 있는 전달
 
@@ -104,6 +107,20 @@ recommendation.model_version은 실제 서빙 가중치 ID다. 공통 모델은 
 compare_local(request)는 로컬 Python 객체 ComparisonResult를 반환한다. A는 속성으로 읽고 JSON 계약으로 외부 직렬화하지 않는다. 필드와 사유 값은 `commerce/packages/contracts/types.py`의 `ComparisonResult`·`ComparisonArm`·`UnavailableReason`이 기준이다. 코드에 없는 의미만 적는다. arms는 T-G/R-G/T-P/R-P 순서다. candidate_set_hash는 중복을 없애고 상품 ID 오름차순으로 정렬한 후보 목록의 정규 JSON SHA-256이다(`ids.canonical_json`). 준비된 P의 base는 같은 variant G의 base와 같다. available이 아니면 recommendation과 personalization_revision은 null이다. P칸에 G 결과를 대신 넣지 않는다. 권한·요청 오류는 비교 자체를 거부하며 unavailable로 숨기지 않는다. 추천 자체의 이력 부족 fallback은 recommendation의 기존 필드로 표시한다.
 
 B의 seller runtime이 원장·catalog snapshot과 후보를 한 번 고정한다. A가 별도 요청 4개를 호출하거나 비교 중 구매를 arm별로 따로 반영하지 않는다. 준비된 comparison 설정은 variant별 base checkpoint를 지정하고 요청 중 latest를 따라가지 않는다. 상세 시나리오와 판정은 [모델 비교](comparison.md)을 따른다.
+
+### 4.2 매장 추천(키오스크·POS, v2, D0036·D0037)
+
+키오스크와 POS는 구매자 식별자 없이 담은 메뉴로 추천한다(D0036은 POS 회원도 없앴다). 계약은 `recommendation_request.v2`·`recommendation.v2`·`purchase_event.v2`·`commerce_order.v2`이고, v1은 실험실 데이터와 지금 코드가 옮겨 갈 때까지 그대로 둔다.
+
+- 요청의 입력은 `cart_item_ids`(담은 메뉴 1~100개, 중복 없음)뿐이다. 아무것도 담지 않았으면 모델을 부르지 않는다.
+- 담은 메뉴 가운데 그 판매자의 카탈로그에 없거나 비활성인 ID는 `NOT_FOUND`로 거부하지 않고 무시한 채 나머지로 추천한다. 키오스크에서 막 추가한 메뉴의 catalog_item이 아직 B에 오지 않았을 수 있어서다. 남은 담은 메뉴가 없으면 `unknown_cart_items`다. 명시 후보(`candidate_item_ids`)의 규칙은 v1과 같다.
+- 담은 메뉴는 추천하지 않는다. A가 후보를 주면 담은 메뉴를 넣지 않고, null이면 B가 활성 카탈로그에서 담은 메뉴를 뺀다. 응답 items에도 담은 메뉴가 없다. 검증기가 두 쪽을 본다.
+- 응답은 seller_id·as_of·`cart_item_ids`를 반향한다. `score_semantics`는 `add_to_cart`(이 주문에 더할 메뉴)이고 확률이 아니다. 정렬·중복 금지는 v1과 같다.
+- 모델이 담은 메뉴로 점수를 내면 판매자의 주문 수와 상관없이 is_cold_start=false, fallback_reason=null이다. 주문이 0건인 매장도 공통 base로 점수를 내므로 fallback이 아니다. fallback이면 is_cold_start=true이고 fallback_reason이 필수라, 점수를 내면서 true/null을 보내는 응답은 검증기가 막는다.
+- fallback_reason은 `no_shared_model`(설치된 base가 없음), `no_seller_history`, `unknown_cart_items` 중 하나다. `unknown_cart_items`의 최소 규칙은 위와 같다. 카탈로그에 없거나 비활성인 ID를 빼고 남은 담은 메뉴가 없으면 이 값이다. B는 모델이 담은 메뉴를 하나도 다루지 못할 때도 이 값을 쓸 수 있다(세부는 B 몫, OQ22). 사유가 겹치면 `no_shared_model`을 `unknown_cart_items`보다 먼저 쓴다. 계약은 셋을 받지만 B의 장바구니 모델은 `no_seller_history`를 쓰지 않는다(D0038, !107 병합 전). 장바구니에서 query를 만드는 방법은 B가 정한다(OQ22).
+- fallback 순위는 담은 메뉴를 뺀 활성 카탈로그의 로컬 인기순, 동점 ID순이다. `unknown_cart_items`일 때도 같다.
+- 매장 주문(키오스크·POS)의 `commerce_order.v2`·`purchase_event.v2`는 v1에서 `customer_id_local`을 뺐다. `purchase_event.v2`는 live만이라 source는 `live`, seller_partition은 `platform_seller`, time.kind는 `absolute`, order_rank는 `null` 하나씩만 받는다. B가 수집하기 전에 검증기가 다른 값을 막는다. `purchase_event_id`는 v1과 같은 식(seller_id, source, basket_id_local)이다.
+- `commerce_order.v2`의 `idempotency_key`는 키오스크·POS가 요청이나 주문마다 임의로 만든다. 전화번호·카드·회원번호 같은 구매자 정보를 넣거나 그것으로 만들지 않는다.
 
 ## 5. B ↔ C 모델과 파일
 

@@ -1,0 +1,2 @@
+INVALID_TYPE
+order_rank가 null이 아닌 4다. order_rank는 Instacart 원본 순서용이고 v2(live)에서는 늘 null이다.
