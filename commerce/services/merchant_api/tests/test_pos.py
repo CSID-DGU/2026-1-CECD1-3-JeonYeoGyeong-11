@@ -177,19 +177,29 @@ class PosServiceTest(unittest.TestCase):
             CREATE TABLE pos_members (seller_id TEXT NOT NULL, member_id TEXT NOT NULL, phone_hash TEXT NOT NULL, last4 TEXT NOT NULL,
                 joined_at TEXT NOT NULL, last_visit_at TEXT, visits INTEGER NOT NULL DEFAULT 0, points INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (seller_id, member_id));
+            CREATE TABLE orders (seller_id TEXT NOT NULL, order_id TEXT NOT NULL, customer_id_local TEXT NOT NULL,
+                PRIMARY KEY (seller_id, order_id));
             INSERT INTO pos_settings (seller_id, member_salt) VALUES ('rest-1', 'salt');
             INSERT INTO pos_members VALUES ('rest-1', 'm-abc', 'hash', '5678', '2026-10-01T00:00:00Z', NULL, 3, 1200);
-            INSERT INTO pos_tickets (seller_id, ticket_id, kind, status, member_id, opened_at, points_used, points_earned)
-                VALUES ('rest-1', 't1', 'dine_in', 'paid', 'm-abc', '2026-10-01T00:00:00Z', 500, 450);
+            INSERT INTO pos_tickets (seller_id, ticket_id, kind, status, member_id, opened_at, points_used, points_earned, order_id)
+                VALUES ('rest-1', 't1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', 'm-abc', '2026-10-01T00:00:00Z', 500, 450, 'o1'),
+                       ('rest-1', 't2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', 'm-abc', '2026-10-02T00:00:00Z', 0, 450, 'o2'),
+                       ('rest-1', 't3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', NULL, '2026-10-03T00:00:00Z', 0, 0, 'o3');
+            INSERT INTO orders VALUES ('rest-1', 'o1', 'm-abc'), ('rest-1', 'o2', 'm-abc'), ('rest-1', 'o3', 'guest-t3aaaaaaaaaaaaaa');
         """)
         for _ in range(2):  # the second start finds nothing left to do
             pos_db.ensure_schema(old)
         self.assertIsNone(old.execute("SELECT 1 FROM sqlite_master WHERE name = 'pos_members'").fetchone())
-        kept = dict(old.execute("SELECT * FROM pos_tickets").fetchone())
-        self.assertEqual((kept["ticket_id"], kept["status"]), ("t1", "paid"))  # the check itself stays
+        kept = dict(old.execute("SELECT * FROM pos_tickets ORDER BY ticket_id").fetchone())
+        self.assertEqual((kept["ticket_id"][:2], kept["status"]), ("t1", "paid"))  # the check itself stays
         self.assertFalse({"member_id", "points_used", "points_earned"} & set(kept))
+        # the two orders one member made are two unrelated one-off customers now, the guest order is untouched
+        self.assertEqual([r[0] for r in old.execute("SELECT customer_id_local FROM orders ORDER BY order_id")],
+                         ["guest-t1aaaaaaaaaaaaaa", "guest-t2aaaaaaaaaaaaaa", "guest-t3aaaaaaaaaaaaaa"])
         self.assertFalse({"member_salt", "point_rate"} & set(dict(old.execute("SELECT * FROM pos_settings").fetchone())))
-        self.assertNotIn("5678", "\n".join(str(tuple(r)) for t in ("pos_tickets", "pos_settings") for r in old.execute("SELECT * FROM %s" % t)))
+        dump = "\n".join(str(tuple(r)) for t in ("pos_tickets", "pos_settings", "orders") for r in old.execute("SELECT * FROM %s" % t))
+        self.assertNotIn("5678", dump)
+        self.assertNotIn("m-abc", dump)
 
     def test_split_and_cash_settle_one_order_that_b_sees_without_payment_or_buyer(self):
         t = self._ticket()
@@ -928,6 +938,21 @@ class CartModelTest(unittest.TestCase):
         self.assertEqual(mine[0], "guest-" + t[:16])  # holds both of the cart's menus
         self.assertEqual(set(mine[1:]), set(self.kimchi_orders))
         self.assertEqual(others, [cola])  # holds none of them: the comparison
+
+    def test_an_order_under_a_person_id_is_never_asked_about(self):
+        """An order that still carries a buyer id (legacy web account, or a member id the purge
+        has not rewritten) is skipped, and one id is asked about once even with several orders."""
+        from commerce.services.merchant_api import cart_model
+        for n, customer in enumerate(("buyer-7", "m-0123456789abcdef", "m-0123456789abcdef")):
+            order = orders_service.place_order(self.conn, seller_id=S, customer_id_local=customer, idempotency_key="person-%d" % n,
+                                               items=[{"item_id_local": "m-kimchi", "quantity": 1, "unit_price_minor": 9000}], currency="KRW")
+            for action in ("accept", "complete"):
+                order = orders_service.transition_order(self.conn, seller_id=S, order_id=order["order_id"], action=action,
+                                                        expected_status_version=order["status_version"])
+        pos.forget_sales(S)
+        mine, others = cart_model.orders_for(self.conn, S, ["m-kimchi"])
+        self.assertEqual(sorted(mine), sorted(self.kimchi_orders))  # only the one-off guest ids
+        self.assertTrue(all(c.startswith("guest-") for c in mine + others))
 
     def test_a_menu_given_after_every_order_is_not_this_carts_pick(self):
         """Three more checks that never had 김치찌개; the model puts 콜라 first after every order,

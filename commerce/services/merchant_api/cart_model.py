@@ -43,20 +43,22 @@ def orders_for(conn, seller_id: str, cart: list[str]) -> tuple[list[str], list[s
 
     The cart's orders are past paid checks holding a menu of the cart: most of the cart's menus
     first, then the fewest other menus (the basket closest to this cart), then the newest. The
-    comparison orders are the newest checks holding none of them."""
+    comparison orders are the newest checks holding none of them. Only one-off ids
+    (`guest-<ticket>`, pos_service) are used, each once: an order under any other id (a buyer
+    account of the legacy web, or a member id in a store database older than 2026-11-20 that the
+    purge has not rewritten) would make B predict for a person, which D0036 rules out."""
     from commerce.services.merchant_api import pos_service as pos  # pos_service never imports this module
     wanted = set(cart)
-    mine, others = [], []
-    for basket in pos._completed_baskets(conn, seller_id):
+    mine, others, seen = [], [], set()
+    for basket in sorted(pos._completed_baskets(conn, seller_id), key=lambda b: b["at"] or "", reverse=True):
+        customer = basket["customer"]
+        if not customer.startswith("guest-") or customer in seen:
+            continue
+        seen.add(customer)
         hit = len(wanted & set(basket["items"]))
-        (mine if hit else others).append((-hit, len(basket["items"]) - hit, basket["at"], basket["customer"]))
-    mine.sort(key=lambda b: (b[0], b[1], _newest_first(b[2]), b[3]))
-    others.sort(key=lambda b: (_newest_first(b[2]), b[3]))
-    return [b[3] for b in mine[:MAX_ORDERS]], [b[3] for b in others[:MAX_ORDERS]]
-
-
-def _newest_first(at: str) -> tuple[int, ...]:
-    return tuple(-ord(c) for c in at)
+        (mine if hit else others).append((-hit, len(basket["items"]) - hit, customer))
+    mine.sort(key=lambda b: (b[0], b[1]))  # stable: newest first within equal closeness
+    return [b[2] for b in mine[:MAX_ORDERS]], [b[2] for b in others[:MAX_ORDERS]]
 
 
 def suggest(conn, seller_id: str, cart: Iterable[str], on_sale: dict[str, dict], runtime,

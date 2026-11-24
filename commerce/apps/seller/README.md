@@ -6,7 +6,7 @@
 
 ## 지금 제품의 화면 (`routes_owner.py`)
 
-- `layout.html`: 가게 이름·메뉴(오늘·매출·메뉴·손님·연합학습·테이블 배치·설정)·POS/키오스크 링크. `_chart.html`은 막대 차트 조각.
+- `layout.html`: 가게 이름·메뉴(오늘·매출·메뉴·메뉴 조합·연합학습·테이블 배치·설정)·POS/키오스크 링크. `_chart.html`은 막대 차트 조각.
 - `today.html` (`/today`): 오늘 매출·결제 수·결제 1건 평균·시간대별/14일 차트·인기 메뉴, 추천 모델 상태(B에 실제로 물어본 결과와 설치된 모델, `model_status.py`), B로 보낸 결제 기록 전달 현황.
 - `sales.html` (`/sales`): 날짜별 결제 내역·수단별 합계·영수증 링크(`sales.py`).
 - `menu.html` (`/menu`, POST 등록, `/menu/{item}/soldout`): 분류별 메뉴, 등록·품절·수정. 설명이 AI(상품 텍스트 벡터)의 입력임을 안내한다.
@@ -18,7 +18,7 @@
 
 ## 이전 플랫폼 버전의 화면 (코드만 남김)
 
-온라인 통합 플랫폼 버전(태그 `legacy-platform-20261013`)의 판매자 화면이다. 사장님 메뉴에서 링크하지 않지만 라우트는 살아 있다(`main.py`, `routes_sns.py`, `routes_group.py`, `routes_shop.py`, `routes_store.py`). `compare.html`(4칸 모델 비교, `/compare`)과 개인화 실행(`/personalize`)은 `LAB_SCREENS=1`일 때만 열린다.
+온라인 통합 플랫폼 버전(태그 `legacy-platform-20261013`)의 판매자 화면이다. 사장님 메뉴에서 링크하지 않지만 라우트는 살아 있다(`main.py`, `routes_sns.py`, `routes_group.py`, `routes_shop.py`, `routes_store.py`). `compare.html`(4칸 모델 비교, `/compare`)은 사장님 메뉴에 없고 `LAB_SCREENS=1`일 때만 메뉴에 보인다. `LEGACY_BUYER_SCREENS=0`(시연)이면 `LAB_SCREENS` 없이는 404이고, 기본값(`1`)에서는 주소를 알면 열린다(`main.py`의 게이트). 개인화 실행(`POST /personalize`)은 실험 화면이 아니라 연합학습 화면(`fl.html`)의 "지금 학습하기" 버튼과 POS 마감이 부르는 경로다.
 
 - `overview.html` (`/overview`): 개요 — 등록 상품·주문 수, 매출 요약·차트, B 추천 연결 상태(실제 모델/fallback/미연결)와 설치된 모델, 전달 현황, 재고 부족.
 - `products.html`, `product_edit.html`: 상품 등록·수정(제목·가격·카테고리·설명·판매 상태·사진 최대 6장·재고 → 다음 `source_seq`로 B에 다시 전달). `display_price_minor`는 화면 전용 필드다(`catalog_item.v1`에는 가격이 없다).

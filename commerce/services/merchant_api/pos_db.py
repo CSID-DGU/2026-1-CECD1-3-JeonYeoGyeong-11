@@ -130,22 +130,32 @@ def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) ->
 def _purge_membership(conn: sqlite3.Connection) -> None:
     """Remove what the membership feature kept (a store database made before 2026-11-20): the
     member table (salted phone hashes, last four digits, points, consent), the link from each
-    check to a member, the points columns and the per-store phone salt. Runs on every start and
-    does nothing once they are gone. Orders already sent to the recommender under a member id
-    are B's ledger; a demo store is rebuilt from scratch instead (restaurant_dataset)."""
+    check to a member, the points columns and the per-store phone salt. The orders that checks
+    made under a member id (`orders.customer_id_local = 'm-...'`) get the one-off id every check
+    uses now (`guest-<ticket>`), so no screen or model call can group a person's orders again.
+    Runs on every start and does nothing once they are gone.
+
+    Not rewritten: `purchase_events` and `outbox` rows, which keep the payload B already took
+    under the member id (B rejects a redelivery whose body changed, DUPLICATE_EVENT), and B's
+    own ledger. A demo store is rebuilt from scratch instead (restaurant_dataset)."""
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pos_members'").fetchone():
         with conn:
             conn.execute("DROP TABLE pos_members")
+    if "order_id" in {r[1] for r in conn.execute("PRAGMA table_info(pos_tickets)")} and \
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orders'").fetchone():
+        with conn:
+            conn.execute("UPDATE orders SET customer_id_local = 'guest-' || substr(t.ticket_id, 1, 16) "
+                         "FROM pos_tickets t WHERE orders.seller_id = t.seller_id AND orders.order_id = t.order_id "
+                         "AND orders.customer_id_local LIKE 'm-%'")
     for table, column, blank in (("pos_tickets", "member_id", "NULL"), ("pos_tickets", "points_used", "0"),
                                  ("pos_tickets", "points_earned", "0"), ("pos_settings", "member_salt", "NULL"),
                                  ("pos_settings", "point_rate", "0")):
         if column not in {r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)}:
             continue
-        try:
-            with conn:
+        with conn:
+            if sqlite3.sqlite_version_info >= (3, 35, 0):
                 conn.execute("ALTER TABLE %s DROP COLUMN %s" % (table, column))
-        except sqlite3.OperationalError:  # an SQLite older than 3.35 cannot drop a column: empty it
-            with conn:
+            else:  # an older SQLite cannot drop a column: empty it (the column stays, holding nothing)
                 conn.execute("UPDATE %s SET %s = %s" % (table, column, blank))
 
 
