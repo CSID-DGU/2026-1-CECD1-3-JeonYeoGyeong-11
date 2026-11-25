@@ -16,9 +16,22 @@ Each call opens its own connection: A's request threads and the seller's job
 thread share the store, and sqlite3 connections are per thread. Nothing at an
 epoch ever changes, so the latest snapshot read is kept and reused until the
 epoch moves.
+
+Old member IDs (D0036). Before 2026-11-20 a POS order of a consenting member reached
+B with customer_id_local `m-<hash>`. D0036 removed membership and !108 rewrites A's
+own orders, but A's outbox and this ledger keep `m-…`, which still groups one
+person's orders. So a live event whose customer is `m-…` is stored with
+`guest-<hash of its purchase_event_id>`, one customer per order:
+- at ingest, before the duplicate check, so A's redelivery of the old body is an
+  identical replay rather than DUPLICATE_EVENT;
+- once when an existing store is opened, rewriting the stored bodies in place. This
+  is the one exception to "nothing at an epoch changes": a past epoch reads the
+  rewritten customers. It runs before the runtime starts any round, bumps the epoch
+  once if a row changed, and is recorded in meta so it does not run again.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -39,6 +52,18 @@ SCHEMA = (
     "body TEXT NOT NULL, epoch INTEGER NOT NULL, PRIMARY KEY (item_id_local, source_seq))",
     "CREATE INDEX IF NOT EXISTS catalog_by_epoch ON catalog_versions (item_id_local, epoch)",
 )
+
+LEGACY_MEMBER_PREFIX = "m-"  # A's pre-D0036 member IDs (pos_db, 'm-<hash16>')
+ANONYMIZED_KEY = "legacy_member_ids"  # meta row: 'anonymized' once the opening rewrite has run
+
+
+def anonymize_member(event: Payload) -> Payload:
+    """The event with an old member customer replaced by a per-order guest ID; others unchanged."""
+    customer = event.get("customer_id_local")
+    if event.get("source") != "live" or not isinstance(customer, str) or not customer.startswith(LEGACY_MEMBER_PREFIX):
+        return event
+    digest = hashlib.sha256(str(event.get("purchase_event_id")).encode("utf-8")).hexdigest()[:16]
+    return {**event, "customer_id_local": "guest-" + digest}
 
 
 @dataclass(frozen=True)
@@ -67,7 +92,28 @@ class FeatureStore:
             elif owner[0] != seller_id:
                 db.execute("ROLLBACK")
                 raise ValueError("this feature store belongs to another seller")
+            self._anonymize_stored(db)
             db.execute("COMMIT")
+
+    @classmethod
+    def _anonymize_stored(cls, db: sqlite3.Connection) -> None:
+        """Rewrite stored old member customers once (module docstring); inside the opening transaction."""
+        done = db.execute("SELECT value FROM meta WHERE key = ?", (ANONYMIZED_KEY,)).fetchone()
+        if done is not None:
+            return
+        rows = db.execute("SELECT purchase_event_id, body FROM events WHERE body LIKE ?",
+                          ('%"customer_id_local":"' + LEGACY_MEMBER_PREFIX + '%',)).fetchall()
+        changed = 0
+        for event_id, body in rows:
+            event = json.loads(body)
+            new = anonymize_member(event)
+            if new is not event:
+                db.execute("UPDATE events SET body = ? WHERE purchase_event_id = ?",
+                           (canonical_json(new).decode("utf-8"), event_id))
+                changed += 1
+        if changed:
+            cls._bump(db)
+        db.execute("INSERT INTO meta VALUES (?, 'anonymized')", (ANONYMIZED_KEY,))
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -97,7 +143,7 @@ class FeatureStore:
         basket = basket_from_event(event)  # schema, ID rule and per-source rules
         if basket.seller_id != self.seller_id:
             raise ContractError("FORBIDDEN", "/seller_id")
-        body = canonical_json(event).decode("utf-8")
+        body = canonical_json(anonymize_member(event)).decode("utf-8")  # old member IDs (module docstring)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             try:

@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 import random
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -15,7 +16,7 @@ from unittest import mock
 import numpy as np
 
 from commerce.packages.contracts.errors import ContractError, JobBusyError
-from commerce.packages.contracts.ids import manifest_hash, purchase_event_id, snapshot_digest
+from commerce.packages.contracts.ids import canonical_json, manifest_hash, purchase_event_id, snapshot_digest
 from commerce.packages.contracts.ports import RecommenderRuntime, SnapshotDigest
 from commerce.packages.recommender import seller_runtime
 from commerce.packages.recommender.feature_store import FeatureStore
@@ -179,6 +180,42 @@ class FeatureStoreTest(unittest.TestCase):
     def test_a_store_belongs_to_one_seller(self):
         with self.assertRaises(ValueError):
             FeatureStore(self.store.path, "seller-other")
+
+    def customers(self, store=None, epoch=None):
+        return [b.customer_id_local for b in (store or self.store).snapshot(epoch).baskets]
+
+    def test_an_old_member_id_is_stored_as_one_guest_per_order_and_its_replay_is_identical(self):
+        old = [event("m-0123456789abcdef", "b%d" % i, START + timedelta(days=i), [1, 2]) for i in range(2)]
+        for e in old:
+            self.assertTrue(self.store.ingest_event(e))
+        self.assertTrue(self.store.ingest_event(event("guest-t1", "b9", START, [3])))
+        stored = self.customers()
+        self.assertTrue(all(c.startswith("guest-") for c in stored))
+        self.assertEqual(len(set(stored)), 3)  # the two member orders no longer share a customer
+        self.assertFalse(self.store.ingest_event(dict(old[0])))  # A's outbox redelivers the m- body
+        self.assertEqual(self.store.feature_epoch, 3)
+
+    def test_opening_an_old_store_rewrites_member_ids_once(self):
+        old = event("m-0123456789abcdef", "b1", START, [1, 2])
+        db = sqlite3.connect(str(self.store.path))  # a ledger written before this change
+        try:
+            with db:
+                db.execute("INSERT INTO events VALUES (?, ?, 1)",
+                           (old["purchase_event_id"], canonical_json(old).decode()))
+                db.execute("UPDATE meta SET value = '1' WHERE key = 'feature_epoch'")
+                db.execute("DELETE FROM meta WHERE key = 'legacy_member_ids'")
+        finally:
+            db.close()
+        kept = event("cust-1", "b2", START, [3])
+        reopened = FeatureStore(self.store.path, SELLER)
+        self.assertEqual(reopened.feature_epoch, 2)  # bumped once for the rewrite
+        self.assertTrue(reopened.ingest_event(kept))
+        self.assertTrue(self.customers(reopened)[0].startswith("guest-"))
+        self.assertTrue(self.customers(reopened, 1)[0].startswith("guest-"))  # past epochs too
+        self.assertEqual(self.customers(reopened)[1], "cust-1")  # other customers are untouched
+        self.assertFalse(reopened.ingest_event(old))
+        again = FeatureStore(self.store.path, SELLER)  # recorded in meta: no second bump
+        self.assertEqual(again.feature_epoch, 3)
 
 
 class ServingTest(Base):
