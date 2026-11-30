@@ -26,13 +26,24 @@ person's orders. So a live event whose customer is `m-…` is stored with
   identical replay rather than DUPLICATE_EVENT;
 - once when an existing store is opened, rewriting the stored bodies in place. This
   is the one exception to "nothing at an epoch changes": a past epoch reads the
-  rewritten customers. It runs before the runtime starts any round, bumps the epoch
-  once if a row changed, and is recorded in meta so it does not run again.
+  rewritten customers. A local_data_ref fixed earlier (D0029 close_snapshot carries
+  one across a restart) stays valid and its snapshot_digest stays the same, because
+  the ref depends only on seller and epoch and the digest only on event IDs and
+  catalog; only the customers inside are anonymized. The rewrite bumps the epoch once
+  if a row changed and is recorded in meta so it does not run again.
+  SQLite keeps an updated row's old bytes in free page space and in the WAL, so the
+  replaced IDs would still be in the files. After the rewrite commits, VACUUM
+  rebuilds the file and a TRUNCATE checkpoint empties the WAL. meta reads
+  'compacted' only once that is done; any other value is compacted at the next
+  opening, so a cleanup that stopped, failed (locked, disk full) or met a reader
+  still holding old WAL frames is done then. The bytes are in the file either way,
+  so such a failure is logged and the store still opens.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import threading
@@ -54,7 +65,10 @@ SCHEMA = (
 )
 
 LEGACY_MEMBER_PREFIX = "m-"  # A's pre-D0036 member IDs (pos_db, 'm-<hash16>')
-ANONYMIZED_KEY = "legacy_member_ids"  # meta row: 'anonymized' once the opening rewrite has run
+ANONYMIZED_KEY = "legacy_member_ids"  # meta row written by the opening rewrite (module docstring)
+COMPACTED = "compacted"  # its value once the files hold no replaced ID
+
+_log = logging.getLogger(__name__)
 
 
 def anonymize_member(event: Payload) -> Payload:
@@ -94,6 +108,7 @@ class FeatureStore:
                 raise ValueError("this feature store belongs to another seller")
             self._anonymize_stored(db)
             db.execute("COMMIT")
+            self._compact_after_rewrite(db)
 
     @classmethod
     def _anonymize_stored(cls, db: sqlite3.Connection) -> None:
@@ -113,7 +128,28 @@ class FeatureStore:
                 changed += 1
         if changed:
             cls._bump(db)
-        db.execute("INSERT INTO meta VALUES (?, 'anonymized')", (ANONYMIZED_KEY,))
+        db.execute("INSERT INTO meta VALUES (?, ?)", (ANONYMIZED_KEY, "rewritten" if changed else COMPACTED))
+
+    @staticmethod
+    def _compact_after_rewrite(db: sqlite3.Connection) -> None:
+        """Remove the replaced IDs' old bytes from the files (module docstring); outside a transaction.
+
+        Runs on the opening connection, which closes right after."""
+        state = db.execute("SELECT value FROM meta WHERE key = ?", (ANONYMIZED_KEY,)).fetchone()
+        if state is None or state[0] == COMPACTED:
+            return
+        try:
+            db.execute("VACUUM")
+            db.execute("PRAGMA busy_timeout = 1000")  # another reader: retry at the next opening, not stall
+            busy = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+            if not busy:
+                db.execute("UPDATE meta SET value = ? WHERE key = ?", (COMPACTED, ANONYMIZED_KEY))
+                return
+            reason = "a reader holds old WAL frames"
+        except sqlite3.OperationalError as exc:
+            reason = type(exc).__name__  # the type only: the message may name the file
+        _log.warning("old member IDs are rewritten but their bytes are not cleaned yet (%s); "
+                     "retrying at the next opening", reason)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
