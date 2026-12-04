@@ -185,7 +185,8 @@ class PosServiceTest(unittest.TestCase):
                 VALUES ('rest-1', 't1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', 'm-abc', '2026-10-01T00:00:00Z', 500, 450, 'o1'),
                        ('rest-1', 't2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', 'm-abc', '2026-10-02T00:00:00Z', 0, 450, 'o2'),
                        ('rest-1', 't3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', NULL, '2026-10-03T00:00:00Z', 0, 0, 'o3');
-            INSERT INTO orders VALUES ('rest-1', 'o1', 'm-abc'), ('rest-1', 'o2', 'm-abc'), ('rest-1', 'o3', 'guest-t3aaaaaaaaaaaaaa');
+            INSERT INTO orders VALUES ('rest-1', 'o1', 'm-abc'), ('rest-1', 'o2', 'm-abc'), ('rest-1', 'o3', 'guest-t3aaaaaaaaaaaaaa'),
+                                      ('rest-1', 'o9stranded', 'm-abc');  -- a settling that died before the check got its order_id
         """)
         for _ in range(2):  # the second start finds nothing left to do
             pos_db.ensure_schema(old)
@@ -195,7 +196,7 @@ class PosServiceTest(unittest.TestCase):
         self.assertFalse({"member_id", "points_used", "points_earned"} & set(kept))
         # the two orders one member made are two unrelated one-off customers now, the guest order is untouched
         self.assertEqual([r[0] for r in old.execute("SELECT customer_id_local FROM orders ORDER BY order_id")],
-                         ["guest-t1aaaaaaaaaaaaaa", "guest-t2aaaaaaaaaaaaaa", "guest-t3aaaaaaaaaaaaaa"])
+                         ["guest-t1aaaaaaaaaaaaaa", "guest-t2aaaaaaaaaaaaaa", "guest-t3aaaaaaaaaaaaaa", "guest-o9stranded"])
         self.assertFalse({"member_salt", "point_rate"} & set(dict(old.execute("SELECT * FROM pos_settings").fetchone())))
         dump = "\n".join(str(tuple(r)) for t in ("pos_tickets", "pos_settings", "orders") for r in old.execute("SELECT * FROM %s" % t))
         self.assertNotIn("5678", dump)
@@ -943,7 +944,7 @@ class CartModelTest(unittest.TestCase):
         """An order that still carries a buyer id (legacy web account, or a member id the purge
         has not rewritten) is skipped, and one id is asked about once even with several orders."""
         from commerce.services.merchant_api import cart_model
-        for n, customer in enumerate(("buyer-7", "m-0123456789abcdef", "m-0123456789abcdef")):
+        for n, customer in enumerate(("buyer-7", "m-0123456789abcdef", "m-0123456789abcdef", "guest-dup0000000000", "guest-dup0000000000")):
             order = orders_service.place_order(self.conn, seller_id=S, customer_id_local=customer, idempotency_key="person-%d" % n,
                                                items=[{"item_id_local": "m-kimchi", "quantity": 1, "unit_price_minor": 9000}], currency="KRW")
             for action in ("accept", "complete"):
@@ -951,7 +952,7 @@ class CartModelTest(unittest.TestCase):
                                                         expected_status_version=order["status_version"])
         pos.forget_sales(S)
         mine, others = cart_model.orders_for(self.conn, S, ["m-kimchi"])
-        self.assertEqual(sorted(mine), sorted(self.kimchi_orders))  # only the one-off guest ids
+        self.assertEqual(sorted(mine), sorted(self.kimchi_orders + ["guest-dup0000000000"]))  # only guest ids, the repeated one once
         self.assertTrue(all(c.startswith("guest-") for c in mine + others))
 
     def test_a_menu_given_after_every_order_is_not_this_carts_pick(self):

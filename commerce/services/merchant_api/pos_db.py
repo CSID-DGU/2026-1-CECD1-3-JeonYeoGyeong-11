@@ -144,9 +144,14 @@ def _purge_membership(conn: sqlite3.Connection) -> None:
     if "order_id" in {r[1] for r in conn.execute("PRAGMA table_info(pos_tickets)")} and \
             conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orders'").fetchone():
         with conn:
-            conn.execute("UPDATE orders SET customer_id_local = 'guest-' || substr(t.ticket_id, 1, 16) "
-                         "FROM pos_tickets t WHERE orders.seller_id = t.seller_id AND orders.order_id = t.order_id "
-                         "AND orders.customer_id_local LIKE 'm-%'")
+            # the check's own one-off id where the check is known (correlated subquery: any SQLite);
+            # an order whose check never got its order_id (a settling that died half-way) takes
+            # one made from the order id, so no 'm-' id is left at all
+            conn.execute("UPDATE orders SET customer_id_local = 'guest-' || substr((SELECT t.ticket_id FROM pos_tickets t "
+                         "WHERE t.seller_id = orders.seller_id AND t.order_id = orders.order_id), 1, 16) "
+                         "WHERE customer_id_local LIKE 'm-%' AND EXISTS (SELECT 1 FROM pos_tickets t "
+                         "WHERE t.seller_id = orders.seller_id AND t.order_id = orders.order_id)")
+            conn.execute("UPDATE orders SET customer_id_local = 'guest-' || substr(order_id, 1, 16) WHERE customer_id_local LIKE 'm-%'")
     for table, column, blank in (("pos_tickets", "member_id", "NULL"), ("pos_tickets", "points_used", "0"),
                                  ("pos_tickets", "points_earned", "0"), ("pos_settings", "member_salt", "NULL"),
                                  ("pos_settings", "point_rate", "0")):

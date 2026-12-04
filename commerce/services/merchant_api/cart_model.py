@@ -50,7 +50,7 @@ def orders_for(conn, seller_id: str, cart: list[str]) -> tuple[list[str], list[s
     from commerce.services.merchant_api import pos_service as pos  # pos_service never imports this module
     wanted = set(cart)
     mine, others, seen = [], [], set()
-    for basket in sorted(pos._completed_baskets(conn, seller_id), key=lambda b: b["at"] or "", reverse=True):
+    for basket in sorted(pos._completed_baskets(conn, seller_id), key=lambda b: b["at"], reverse=True):
         customer = basket["customer"]
         if not customer.startswith("guest-") or customer in seen:
             continue
