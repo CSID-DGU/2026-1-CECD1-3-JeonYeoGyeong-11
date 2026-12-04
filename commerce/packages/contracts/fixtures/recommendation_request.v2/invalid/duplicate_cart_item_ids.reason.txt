@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+cart_item_ids에 같은 메뉴가 두 번 있다. 수량은 추천 입력이 아니다.

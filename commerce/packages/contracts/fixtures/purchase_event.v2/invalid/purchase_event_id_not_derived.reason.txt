@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+purchase_event_id가 SHA-256(정규 JSON [seller_id, source, basket_id_local])의 앞 32자리가 아니다.

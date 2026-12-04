@@ -1,0 +1,2 @@
+INVALID_ENUM_VALUE
+source가 enum [live] 밖의 instacart다. 과거 데이터 출처는 v1을 쓴다.

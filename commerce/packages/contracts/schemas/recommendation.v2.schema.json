@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fedcommerce.local/schemas/recommendation.v2.schema.json",
+  "title": "recommendation.v2",
+  "description": "B → A 매장(키오스크·POS) 추천 응답(D0036, OQ21). 요청의 담은 메뉴를 반향하고 구매자 식별자는 없다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "seller_id",
+    "as_of",
+    "cart_item_ids",
+    "model_version",
+    "score_semantics",
+    "is_cold_start",
+    "fallback_reason",
+    "items"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "recommendation.v2"
+    },
+    "seller_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "description": "요청값과 같아야 한다"
+    },
+    "as_of": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
+      "description": "요청값 반향. CONTRACTS.md A4"
+    },
+    "cart_item_ids": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+        "description": "CONTRACTS.md R6"
+      },
+      "description": "요청값 반향. A가 응답을 지금 장바구니와 맞춰 본다"
+    },
+    "model_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "score_semantics": {
+      "type": "string",
+      "enum": [
+        "add_to_cart"
+      ],
+      "description": "이 주문에 더할 메뉴(D0036). 확률이 아니다"
+    },
+    "is_cold_start": {
+      "type": "boolean",
+      "default": false
+    },
+    "fallback_reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "no_seller_history",
+        "no_shared_model",
+        "unknown_cart_items",
+        null
+      ],
+      "default": null,
+      "description": "unknown_cart_items: 카탈로그에 없거나 비활성인 ID를 빼고 남은 담은 메뉴가 없다(최소 규칙). B는 모델이 담은 메뉴를 하나도 다루지 못할 때도 쓸 수 있다. 겹치면 no_shared_model이 먼저다"
+    },
+    "items": {
+      "type": "array",
+      "minItems": 0,
+      "description": "score 내림차순, 동률은 item_id_local 사전순(SC3). 담은 메뉴는 넣지 않는다. 후보 0건이면 빈 배열(SC6)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item_id_local",
+          "score"
+        ],
+        "properties": {
+          "item_id_local": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+            "description": "CONTRACTS.md R6"
+          },
+          "score": {
+            "type": "number",
+            "description": "유한 실수이며 확률이 아니다(SC1). JSON은 NaN·Infinity 리터럴을 허용하지 않는다"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "is_cold_start": {
+            "const": true
+          }
+        },
+        "required": [
+          "is_cold_start"
+        ]
+      },
+      "then": {
+        "properties": {
+          "fallback_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "fallback_reason": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}
