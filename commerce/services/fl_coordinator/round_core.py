@@ -28,15 +28,15 @@ import numpy as np
 
 from commerce.packages.contracts import ids
 from commerce.packages.contracts.errors import ContractError
-from commerce.packages.contracts.types import Payload, TensorMap
-from commerce.packages.contracts.validate import load_schemas, validate_payload
+from commerce.packages.contracts.types import VARIANT_ARCHITECTURE, VARIANT_TASK_KIND, Payload, TensorMap
+from commerce.packages.contracts.validate import load_schemas, manifest_contract, validate_payload
 from commerce.services.fl_coordinator.npz_payload import (
     MAX_PAYLOAD_BYTES, PayloadTooLarge, decode_npz, encode_npz,
 )
 
 MIN_SYNTHETIC_CLIENTS = 3
-# D0024: the architecture_version of each service variant (B's VARIANT_OF_ARCHITECTURE is the same table).
-ARCHITECTURE_OF_VARIANT = {"text_only": 1, "text_relation": 2}
+# D0024, D0039: the architecture_version of each service variant (the contract's table)
+ARCHITECTURE_OF_VARIANT = VARIANT_ARCHITECTURE
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -51,16 +51,24 @@ def check_contract(contract: str, payload) -> None:
         raise ContractError(verdict.code, verdict.field_path)
 
 
+def check_manifest(manifest) -> None:
+    """A shared_model_manifest of any version this coordinator knows (D0039: v1, v2)."""
+    check_contract(manifest_contract(manifest), manifest)
+
+
 def _specs_by_name(specs: Sequence[Mapping]) -> dict:
     return {spec["name"]: (tuple(spec["shape"]), spec["dtype"]) for spec in specs}
 
 
 def check_variant(manifest: Mapping, model_variant: str) -> None:
-    """A registry serves one variant: its manifest must carry that variant's architecture_version."""
+    """A registry serves one variant: its manifest must carry that variant's architecture_version
+    and task_kind (D0024, D0039), so a kiosk model never lands in a next-visit registry or back."""
     if model_variant not in ARCHITECTURE_OF_VARIANT:
         raise ValueError("Unknown model variant")
     if manifest["architecture_version"] != ARCHITECTURE_OF_VARIANT[model_variant]:
         raise ContractError("MANIFEST_MISMATCH", "/architecture_version")
+    if manifest["task_kind"] != VARIANT_TASK_KIND[model_variant]:
+        raise ContractError("MANIFEST_MISMATCH", "/task_kind")
 
 
 def aggregate_uniform(deltas: Sequence[Mapping[str, object] | None]) -> TensorMap | None:
@@ -139,7 +147,7 @@ class ModelRegistry:
 
     def register(self, model_version: str, manifest: Payload, tensors: TensorMap, *,
                  provenance: Mapping | None = None) -> Payload:
-        check_contract("shared_model_manifest.v1", manifest)
+        check_manifest(manifest)
         if not SAFE_ID.fullmatch(model_version):
             raise ContractError("SCHEMA_INVALID", "/model_version")
         if any(spec["dtype"] != "float32" for spec in manifest["tensors"]):
@@ -204,7 +212,7 @@ class ModelRegistry:
                 manifest = json.loads((entry / "manifest.json").read_bytes())
                 weights = (entry / "weights.npz").read_bytes()
                 check_contract("model_release.v1", descriptor)
-                check_contract("shared_model_manifest.v1", manifest)
+                check_manifest(manifest)
                 decode_npz(weights, manifest["tensors"])
             except (OSError, ValueError, ContractError) as exc:
                 raise RegistryCorrupt("release %s does not verify" % entry.name) from exc

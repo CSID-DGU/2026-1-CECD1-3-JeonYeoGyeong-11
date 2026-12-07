@@ -24,7 +24,7 @@ from pathlib import Path
 from commerce.packages.contracts.errors import ContractError
 from commerce.packages.contracts.types import Payload
 from commerce.services.fl_coordinator.npz_payload import PayloadTooLarge, decode_npz
-from commerce.services.fl_coordinator.round_core import ModelRegistry, check_contract, check_variant
+from commerce.services.fl_coordinator.round_core import ARCHITECTURE_OF_VARIANT, ModelRegistry, check_manifest, check_variant
 
 KINDS = ("trained", "random_init")
 
@@ -34,7 +34,7 @@ def import_release(registry_dir: Path | str, manifest_path: Path | str, weights_
     if kind not in KINDS:
         raise ValueError("kind must be one of %s" % ", ".join(KINDS))
     manifest = json.loads(Path(manifest_path).read_bytes())
-    check_contract("shared_model_manifest.v1", manifest)
+    check_manifest(manifest)
     if variant is not None:
         check_variant(manifest, variant)  # D0024: the release must be that variant's architecture
     weights = Path(weights_path).read_bytes()
@@ -48,12 +48,12 @@ def import_release(registry_dir: Path | str, manifest_path: Path | str, weights_
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--registry", required=True, help="REGISTRY_DIR of one variant")
-    parser.add_argument("--manifest", required=True, help="shared_model_manifest.v1 JSON from B")
+    parser.add_argument("--manifest", required=True, help="shared_model_manifest (v1 or v2) JSON from B")
     parser.add_argument("--weights", required=True, help="npz of the float32 shared tensors")
     parser.add_argument("--model-version", required=True)
     parser.add_argument("--kind", required=True, choices=KINDS)
     parser.add_argument("--note", help="local provenance note, e.g. single-seller pretraining")
-    parser.add_argument("--variant", choices=("text_only", "text_relation"),
+    parser.add_argument("--variant", choices=tuple(ARCHITECTURE_OF_VARIANT),
                         help="refuse a release whose architecture_version is not this variant's (D0024)")
     args = parser.parse_args(argv)
     try:
