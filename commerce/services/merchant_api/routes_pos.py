@@ -1,7 +1,7 @@
 """POS screens (/pos/{seller_id}/...) for the store's staff, and the JSON calls the order screen makes.
 
 The POS is a seller staff session like the owner web (same login), so each store's POS only
-ever sees its own tables, menu and members. JSON calls carry the session's CSRF token in the
+ever sees its own tables and menu. JSON calls carry the session's CSRF token in the
 X-CSRF-Token header.
 """
 from __future__ import annotations
@@ -15,14 +15,14 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from commerce.packages.contracts.errors import ContractError
-from commerce.services.merchant_api import cart_model, orders_service, personalization, pos_db, pos_service as pos, session, shop_db
+from commerce.services.merchant_api import cart_model, personalization, pos_db, pos_service as pos, session, shop_db
 from commerce.services.merchant_api.routes_sns import ScreenDeps
 
 ERRORS = {
-    "/stock": "품절이거나 재고가 부족한 메뉴입니다.", "/phone": "휴대폰 번호 11자리를 확인해 주세요.", "/amount": "받을 금액을 확인해 주세요.",
-    "/received": "받은 현금이 결제 금액보다 적습니다.", "/points": "쓸 수 있는 포인트보다 많습니다.", "/status": "이미 결제가 끝난 주문입니다.",
+    "/stock": "품절이거나 재고가 부족한 메뉴입니다.", "/amount": "받을 금액을 확인해 주세요.",
+    "/received": "받은 현금이 결제 금액보다 적습니다.", "/status": "이미 결제가 끝난 주문입니다.",
     "/table_no": "그 테이블은 지금 다른 주문이 있습니다.", "/lines": "담긴 메뉴가 없습니다.", "/discount": "할인 금액을 확인해 주세요.",
-    "/member": "포인트를 쓴 주문은 회원을 바꿀 수 없습니다.", "/open_tickets": "아직 결제하지 않은 테이블이 있습니다.",
+    "/open_tickets": "아직 결제하지 않은 테이블이 있습니다.",
     "/table": "지금 배치도에 없는 테이블입니다. 사장님 화면의 테이블 배치를 확인해 주세요.",
     "/number": "숫자를 확인해 주세요.",
     "/paid": "받은 금액과 맞지 않습니다. 다 받은 주문은 '결제 마무리'를 먼저 눌러 주세요. 그 뒤 취소는 결제 취소(환불)로 합니다.",
@@ -33,52 +33,34 @@ def _today() -> str:
     return dt.datetime.now(pos.KST).date().isoformat()
 
 
-def recommendations(conn, seller_id: str, member_id: Optional[str], runtime, exclude: set[str] = frozenset(),
+def recommendations(conn, seller_id: str, runtime, exclude: set[str] = frozenset(),
                     cart: Optional[list[str]] = None) -> dict[str, Any]:
-    """What the screens suggest next to an order.
+    """What the screens suggest next to an order: what to add to the cart. The buyer is never
+    identified, so the cart is the only input (D0036).
 
-    - `items`: B's ranking for this member (up to four, sold-out and already-ordered menus
-      skipped; A knows stock, B does not). Each carries the menu's rank by sales (`pop_rank`)
-      so a pick that is not simply a best seller is visible as the model's own.
-    - `usual`: what this member ordered most (counted).
-    - `cart`: for anyone, member or not, what to add to the cart. The FL model's pick when it can
-      answer (cart_model: the regulars who ordered these menus, their predictions summed;
-      `cart_mode` "model", `cart_people` how many stand behind it), else what the store's past
-      checks ordered together with the cart (counted, "together"); with an empty cart, the best
-      sellers ("popular").
+    - `cart`: the FL model's pick when it can answer (cart_model: the past orders that held
+      these menus, the model's predictions after them summed; `cart_mode` "model", `cart_orders`
+      how many orders stand behind it), else what the store's past checks ordered together with
+      the cart (counted, "together"); with an empty cart, the best sellers ("popular"). A model
+      pick carries the menu's rank by sales (`pop_rank`), so one that is not simply a best seller
+      is visible as the model's own.
     """
     menu = {m["item_id"]: m for m in pos.menu(conn, seller_id)}
     ranks = pos.popularity(conn, seller_id)
-    picks, label, model = [], None, None
-    consent = bool(member_id) and bool((pos.member(conn, seller_id, member_id) or {}).get("consent"))
-    if member_id and consent:  # the model is asked only about customers who agreed to be learned from
-        rec = orders_service.get_recommendations_for_display(conn, seller_id=seller_id, customer_id_local=member_id,
-                                                            top_n=10, runtime=runtime)
-        label = orders_service.recommendation_label(rec)
-        model = rec.get("model_version")
-        for e in rec["items"]:
-            m = menu.get(e["item_id_local"])
-            if m is None or m["sold_out"] or e["item_id_local"] in exclude:
-                continue
-            picks.append(dict(m, pop_rank=ranks.get(e["item_id_local"], {}).get("rank")))
-            if len(picks) >= 4:
-                break
-    usual = pos.usual_menu(conn, seller_id, member_id) if member_id else []
     cart_based = pos.cart_suggestions(conn, seller_id, cart or [], exclude=exclude)
-    cart_mode, cart_people = ("together" if cart else "popular"), None
+    cart_mode, cart_orders = ("together" if cart else "popular"), None
     picked = cart_model.suggest(conn, seller_id, cart or [], {i: m for i, m in menu.items() if not m["sold_out"]},
                                 runtime, exclude=exclude) if cart else None
     if picked:  # the model's picks first; counted pairs fill the rest, each keeping its own mark
         chosen = {m["item_id"] for m in picked["items"]}
-        cart_based = [dict(m, pop_rank=ranks.get(m["item_id"], {}).get("rank")) for m in picked["items"]] +                      [m for m in cart_based if m["item_id"] not in chosen][:max(0, 4 - len(chosen))]
-        cart_mode, cart_people = "model", picked["people"]
+        cart_based = [dict(m, pop_rank=ranks.get(m["item_id"], {}).get("rank")) for m in picked["items"]] + \
+                     [m for m in cart_based if m["item_id"] not in chosen][:max(0, 4 - len(chosen))]
+        cart_mode, cart_orders = "model", picked["orders"]
     photos = shop_db.photos(conn, seller_id)
-    for group in (picks, usual, cart_based):
-        for m in group:
-            m["photo"] = photos.get(m["item_id"], [None])[0]
-    return {"items": picks, "label": label, "model": model, "personal": consent and label is None, "consent": consent,
-            "usual": usual, "cart": cart_based, "cart_mode": cart_mode, "cart_people": cart_people,
-            "menu_count": len(menu), "differs": sum(1 for p in picks if (p.get("pop_rank") or 99) > 5)}
+    for m in cart_based:
+        m["photo"] = photos.get(m["item_id"], [None])[0]
+    return {"cart": cart_based, "cart_mode": cart_mode, "cart_orders": cart_orders,
+            "model": picked["model"] if picked else None, "menu_count": len(menu)}
 
 
 def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
@@ -91,7 +73,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
     def state(conn, request: Request, seller_id: str, ticket_id: str, extra: Optional[dict] = None) -> JSONResponse:
         v = pos.view(conn, seller_id, ticket_id)
         cart = [l["item_id_local"] for l in v["lines"] if not l["voided_at"]]
-        rec = recommendations(conn, seller_id, v["member_id"], request.app.state.merchant.runtime, set(cart), cart=cart)
+        rec = recommendations(conn, seller_id, request.app.state.merchant.runtime, set(cart), cart=cart)
         return JSONResponse({"ticket": v, "recommend": rec, **(extra or {})})
 
     def api(fn):
@@ -131,7 +113,7 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
             return RedirectResponse(f"/pos/{seller_id}/receipts/{ticket_id}", status_code=303)
         items = pos.menu(conn, seller_id)
         cart = [l["item_id_local"] for l in v["lines"] if not l["voided_at"]]
-        rec = recommendations(conn, seller_id, v["member_id"], request.app.state.merchant.runtime, set(cart), cart=cart)
+        rec = recommendations(conn, seller_id, request.app.state.merchant.runtime, set(cart), cart=cart)
         return templates.TemplateResponse(request, "ticket.html", {
             "seller_id": seller_id, "staff": staff, "screen": "ticket", "ticket": v, "menu": items,
             "sections": pos.sections(items), "recommend": rec, "memos": pos.MEMOS, "photos": shop_db.photos(conn, seller_id),
@@ -229,19 +211,8 @@ def register(app: FastAPI, d: ScreenDeps, templates: Jinja2Templates) -> None:
         return mutate(seller_id, ticket_id, request, conn, lambda: pos.send_to_kitchen(conn, seller_id, ticket_id),
                       lambda n: {"sent": n})
 
-    @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/member")
-    def api_member(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),
-                   staff=Depends(require_api)):
-        if payload.get("phone"):
-            return mutate(seller_id, ticket_id, request, conn, lambda: pos.attach_member(conn, seller_id, ticket_id, payload["phone"]),
-                          lambda m: {"member_new": m["visits"] == 0, "consent": bool(m["learning_consent"])})
-        return mutate(seller_id, ticket_id, request, conn, lambda: pos.detach_member(conn, seller_id, ticket_id))
-
-    @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/consent")
-    def api_consent(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),
-                    staff=Depends(require_api)):
-        return mutate(seller_id, ticket_id, request, conn, lambda: pos.set_consent(conn, seller_id, ticket_id, bool(payload.get("agree"))),
-                      lambda m: {"consent": m["consent"]})
+    # No /member and no /consent route: the POS takes no phone number, points or learning consent
+    # (D0036, 2026-11-17 meeting). A sale is an order, never a person.
 
     @app.post("/pos/{seller_id}/api/tickets/{ticket_id}/details")
     def api_details(seller_id: str, ticket_id: str, request: Request, payload: dict = Body(...), conn=Depends(d.get_conn),

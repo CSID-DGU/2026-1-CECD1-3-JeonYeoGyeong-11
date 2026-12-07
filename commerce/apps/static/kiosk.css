@@ -1,7 +1,7 @@
 /* The kiosk program drawn inside the 540×960 portrait screen (device.css draws the stand).
    Modelled on the self-order kiosks in Korean cafés and snack bars: a start screen you tap,
    매장/포장, a category rail on the left with big photo cards, a cart bar pinned to the bottom,
-   then points (optional), payment at the reader below the screen, and an order number. */
+   then payment at the reader below the screen, and an order number. No points or phone step. */
 
 .kiosk-body { margin: 0; background: #0b0c0e; font-family: var(--font); color: #1b1f24; overflow: hidden; }
 .kiosk-screen-content { font-size: 16px; line-height: 1.4; }
@@ -104,26 +104,6 @@
 .k-total { display: flex; justify-content: space-between; align-items: baseline; padding-top: 10px; border-top: 2px solid #1b1f24; font-size: 16px; }
 .k-total b { font-size: 28px; font-variant-numeric: tabular-nums; }
 
-/* points */
-.kv-points { background: #f6f7f9; overflow-y: auto; }
-.kv-points.found .k-phone, .kv-points.found .k-pad, .kv-points.found .k-q p { display: none; }
-.kv-points .k-q { padding: 30px 26px 10px; display: grid; gap: 6px; }
-.kv-points h2 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
-.kv-points p { margin: 0; color: #6b7380; font-size: 15px; }
-.kv-points .k-phone { margin: 10px 26px; padding: 16px; border-radius: 12px; background: #fff; text-align: center; font-size: 32px; font-weight: 800; letter-spacing: .04em; font-variant-numeric: tabular-nums; border: 2px solid #e2e6ec; }
-.kv-points .k-pad { margin: 0 26px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.kv-points .k-pad button { height: 64px; border-radius: 12px; border: 0; background: #fff; box-shadow: inset 0 0 0 1.5px #e2e6ec; font: 800 24px var(--font); }
-.kv-points .k-pad button:active { background: #e9ecf1; }
-.kv-points .k-actions { margin: auto 26px 26px; display: grid; gap: 8px; }
-.kv-points .k-found { margin: 10px 26px 0; padding: 12px 14px; border-radius: 12px; background: var(--brand-50); color: var(--brand-800); font-weight: 700; display: flex; justify-content: space-between; }
-.kv-points .k-ai { margin: 10px 26px 0; display: grid; gap: 8px; }
-.kv-points .k-ai h3 { margin: 0; font-size: 16px; } .kv-points .k-ai p { font-size: 13px; }
-.kv-points .k-ai .k-rec-row { display: flex; gap: 8px; overflow-x: auto; }
-.kv-points .k-ai .k-rec-item { flex: none; width: 118px; border: 0; background: #fff; border-radius: 10px; padding: 0; overflow: hidden; text-align: left; display: grid; grid-template-rows: 70px auto; box-shadow: inset 0 0 0 1px #e2e6ec; }
-.kv-points .k-ai .k-rec-item img, .kv-points .k-ai .k-rec-item .ph { width: 100%; height: 70px; object-fit: cover; display: block; background: #eceef2; }
-.kv-points .k-ai .k-rec-item span { padding: 6px 8px 8px; display: grid; gap: 1px; }
-.kv-points .k-ai .n { font-size: 13px; font-weight: 700; line-height: 1.2; } .kv-points .k-ai .p { font-size: 12px; font-weight: 700; } .kv-points .k-ai .m { font-size: 10.5px; color: var(--brand-700); font-weight: 700; }
-
 /* pay */
 .kv-pay { background: #f6f7f9; align-items: center; justify-content: center; gap: 16px; padding: 30px; text-align: center; }
 .kv-pay h2 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
@@ -133,6 +113,7 @@
 .kv-pay .k-methods button small { font-size: 13px; font-weight: 600; color: #6b7380; }
 .kv-pay .k-methods button:active { box-shadow: inset 0 0 0 3px var(--brand-700); }
 .kv-pay .k-wait { display: grid; gap: 10px; justify-items: center; }
+.kv-pay .k-wait[hidden] { display: none; } /* keep the hidden attribute effective: no card prompt before a method is chosen */
 .kv-pay .k-wait .arrow { font-size: 44px; animation: bounce 1s ease-in-out infinite; color: var(--brand-700); }
 @keyframes bounce { 50% { transform: translateY(10px); } }
 .kv-pay .k-wait p { margin: 0; font-size: 20px; font-weight: 800; }
@@ -166,10 +147,6 @@
 .kv-start .hero .hero-logo { font-size: 92px; color: rgba(255, 255, 255, .92); margin-bottom: 6px; }
 .k-card[hidden] { display: none; }  /* the category rail hides cards; the grid display must not win */
 
-.kv-points .k-consent { margin: 10px 26px 0; padding: 14px; border-radius: 12px; background: #fff; border: 1.5px solid #e2e6ec; display: grid; gap: 8px; }
-.kv-points .k-consent h3 { margin: 0; font-size: 17px; } .kv-points .k-consent p { margin: 0; font-size: 13.5px; color: #4b5563; }
-.kv-points .k-consent-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
-.kv-points .k-note { margin: 10px 26px 0; font-size: 13.5px; color: #6b7380; }
 
 .k-sheet .k-opt { display: grid; gap: 6px; }
 .k-sheet .k-opt-h { display: flex; align-items: baseline; gap: 8px; } .k-sheet .k-opt-h b { font-size: 14.5px; } .k-sheet .k-opt-h span { font-size: 12px; color: #6b7380; }

@@ -25,7 +25,7 @@
           <section class="kv kv-start" id="v-start">
             <div class="hero">{% if store_logo %}<span class="logo-mark hero-logo">{{ store_logo | safe }}</span>{% endif %}<span class="eyebrow">{{ store_name }}</span><h1>주문은 여기서<br>바로 할 수 있습니다</h1><p>화면을 눌러 시작하세요</p></div>
             <div class="board" id="start-board"></div>
-            <div><div class="tap">화면을 눌러 주문 시작</div><p class="tiny">카드·간편결제 전용 · 적립은 주문 끝에</p></div>
+            <div><div class="tap">화면을 눌러 주문 시작</div><p class="tiny">카드·간편결제 전용</p></div>
           </section>
           <!-- dine in or takeout -->
           <section class="kv kv-kind" id="v-kind" hidden>
@@ -59,19 +59,6 @@
             <div class="k-cart-bar">
               <div class="k-sum" id="k-sum"><span>담은 메뉴 0개</span><b>0원</b></div>
               <button type="button" class="kbtn" id="k-checkout" disabled>주문하기</button>
-            </div>
-          </section>
-          <!-- points -->
-          <section class="kv kv-points" id="v-points" hidden>
-            <div class="k-q"><h2 id="k-points-q">포인트 적립하시겠습니까?</h2><p>휴대폰 번호를 누르면 {{ settings.point_rate }}% 적립됩니다. 번호는 저장하지 않고 뒤 4자리만 남습니다.</p></div>
-            <div class="k-phone" id="k-phone">010-</div>
-            <div class="k-pad" id="k-pad">
-              {% for k in ['1','2','3','4','5','6','7','8','9','지움','0','⌫'] %}<button type="button" data-k="{{ k }}">{{ k }}</button>{% endfor %}
-            </div>
-            <div id="k-member-box"></div>
-            <div class="k-actions">
-              <button type="button" class="kbtn" id="k-points-ok">적립하고 결제</button>
-              <button type="button" class="kbtn light" id="k-points-skip">적립 안 하고 결제</button>
             </div>
           </section>
           <!-- pay -->
@@ -139,7 +126,7 @@
   </div>
 </div>
 <script>
-window.KIOSK = {{ {"seller": seller_id, "csrf": csrf_token or '', "store": store_name, "enabled": enabled, "point_rate": settings.point_rate,
+window.KIOSK = {{ {"seller": seller_id, "csrf": csrf_token or '', "store": store_name, "enabled": enabled,
                   "menu": menu | map(attribute='item_id') | list} | tojson }};
 window.KIOSK_MENU = {{ dict(menu | map(attribute='item_id') | zip(menu) ) | tojson if false else '{}' }};
 </script>

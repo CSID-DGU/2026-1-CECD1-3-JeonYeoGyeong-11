@@ -1,17 +1,16 @@
 """A restaurant POS on top of A's order path.
 
 The counter works like a real POS: pick a table (or takeout), take the order, send it to the
-kitchen, add more later, look the guest up by phone number for points, settle the bill in one
-or several payments (card, cash with change, easy pay, transfer, points), print a receipt.
+kitchen, add more later, settle the bill in one or several payments (card, cash with change,
+easy pay, transfer), print a receipt.
 Settling a ticket is the moment the purchase happens: the ticket's lines become one ordinary
 A order that is accepted and completed at once, so the purchase_event reaches B through the
 same outbox as every other order (interfaces.md §2). Nothing else about the ticket goes to B.
 
-Members: a phone number is never stored. It is hashed with a per-store salt; the member id
-(also the customer_id_local B sees) is derived from that hash, and only the last four digits
-are kept to show "****-1234" on screen. A guest who does not give a number is a walk-in:
-each walk-in ticket gets its own customer id, so B learns from the basket but never links
-two walk-in visits.
+No buyer is ever identified (D0036; the membership feature was removed after the 2026-11-17
+meeting): the POS and the kiosk take no phone number, keep no member, points or consent. The
+v1 contracts still need a customer_id_local, so every check gets its own one-off id
+(guest-<ticket>): B learns from the basket and can never link two visits.
 
 Refunds: a refunded ticket keeps its completed order, because purchase_event.v1 has no
 retraction (a team decision if one is wanted); the screen says so.
@@ -19,10 +18,7 @@ retraction (a team decision if one is wanted); the screen says so.
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
-import re
-import secrets
 import uuid
 from collections import Counter, defaultdict
 from typing import Any, Iterable, Optional
@@ -32,14 +28,14 @@ from commerce.services.merchant_api import fulfillment, orders_db, orders_servic
 from commerce.services.merchant_api.pos_db import row, rows
 
 KST = dt.timezone(dt.timedelta(hours=9))
-METHODS = {"card": "카드", "cash": "현금", "easy": "간편결제", "transfer": "계좌이체", "points": "포인트"}
+METHODS = {"card": "카드", "cash": "현금", "easy": "간편결제", "transfer": "계좌이체"}
+OLD_METHOD_LABEL = "기타(이전 기록)"  # a payment method no longer offered, kept in an older store database
 KINDS = {"dine_in": "매장", "takeout": "포장"}
 SERVICE_MODES = {"postpay": "후불 (식사 후 결제)", "prepay": "선불 (주문할 때 결제)"}
 CHANNELS = {"pos": "POS", "kiosk": "키오스크"}
 # Colour themes an owner can pick for their screens (CSS [data-theme] in style.css).
 THEMES = {"olive": "올리브", "charcoal": "차콜", "navy": "네이비", "terracotta": "테라코타", "teal": "틸", "plum": "플럼"}
 _NS = uuid.UUID("2b1f7c61-8a1e-5d4b-9c3e-6f7a8b9c0d1e")
-_PHONE = re.compile(r"^01[016789]\d{7,8}$")
 MEMOS = ("덜 맵게", "맵게", "곱빼기", "양 적게", "얼음 적게", "따로 포장", "빨리 부탁")
 
 
@@ -63,11 +59,9 @@ def _id(*parts: str) -> str:
 
 def settings(conn, seller_id: str) -> dict[str, Any]:
     s = row(conn, "SELECT * FROM pos_settings WHERE seller_id = ?", (seller_id,))
-    if s is None or not s["member_salt"]:
+    if s is None:
         with conn:
             conn.execute("INSERT OR IGNORE INTO pos_settings (seller_id) VALUES (?)", (seller_id,))
-            conn.execute("UPDATE pos_settings SET member_salt = ? WHERE seller_id = ? AND member_salt IS NULL",
-                         (secrets.token_hex(16), seller_id))
         s = row(conn, "SELECT * FROM pos_settings WHERE seller_id = ?", (seller_id,))
     s["service_mode_label"] = SERVICE_MODES.get(s["service_mode"], s["service_mode"])
     if s.get("theme") not in THEMES:
@@ -77,12 +71,10 @@ def settings(conn, seller_id: str) -> dict[str, Any]:
     return s
 
 
-def save_settings(conn, seller_id: str, *, point_rate: int, open_hours: str, service_mode: str = "postpay",
+def save_settings(conn, seller_id: str, *, open_hours: str, service_mode: str = "postpay",
                   takeout_enabled: bool = True, time_limit: int = 0, theme: str = "olive",
                   kiosk_enabled: bool = False) -> None:
     """How this store runs its counter (the floor plan itself is pos_layout)."""
-    if not 0 <= point_rate <= 20:
-        raise ContractError("INVALID_TYPE", "/point_rate")
     if service_mode not in SERVICE_MODES:
         raise ContractError("INVALID_ENUM_VALUE", "/service_mode")
     if not 0 <= time_limit <= 600:
@@ -91,9 +83,9 @@ def save_settings(conn, seller_id: str, *, point_rate: int, open_hours: str, ser
         raise ContractError("INVALID_ENUM_VALUE", "/theme")
     settings(conn, seller_id)
     with conn:
-        conn.execute("UPDATE pos_settings SET point_rate = ?, open_hours = ?, service_mode = ?, takeout_enabled = ?, time_limit = ?, "
+        conn.execute("UPDATE pos_settings SET open_hours = ?, service_mode = ?, takeout_enabled = ?, time_limit = ?, "
                      "theme = ?, kiosk_enabled = ? WHERE seller_id = ?",
-                     (point_rate, (open_hours or "").strip()[:60] or None, service_mode, 1 if takeout_enabled else 0,
+                     ((open_hours or "").strip()[:60] or None, service_mode, 1 if takeout_enabled else 0,
                       int(time_limit), theme, 1 if kiosk_enabled else 0, seller_id))
 
 
@@ -165,7 +157,7 @@ def open_ticket(conn, seller_id: str, *, table_no: Optional[int], guests: int = 
     at = at or _now()
     if table_no is None and reuse_empty:
         empty = row(conn, "SELECT * FROM pos_tickets t WHERE seller_id = ? AND status = 'open' AND table_no IS NULL AND kind = ? "
-                          "AND channel = ? AND member_id IS NULL AND NOT EXISTS (SELECT 1 FROM pos_lines l WHERE l.seller_id = t.seller_id "
+                          "AND channel = ? AND NOT EXISTS (SELECT 1 FROM pos_lines l WHERE l.seller_id = t.seller_id "
                           "AND l.ticket_id = t.ticket_id) ORDER BY opened_at DESC LIMIT 1",
                     (seller_id, kind if kind in KINDS else "takeout", channel if channel in CHANNELS else "pos"))
         if empty:
@@ -332,10 +324,10 @@ def set_line_quantity(conn, seller_id: str, ticket_id: str, line_id: str, quanti
 
 def cancel_payments(conn, seller_id: str, ticket_id: str, at: Optional[str] = None) -> None:
     """Take back the partial payments of a check still open (the guest changed their mind, or
-    before voiding it). Points spent on it go back to the member; nothing reached B.
+    before voiding it). Nothing reached B.
 
-    Decided under the write lock, like pay() (B review on !49, M1): the status, the paid sum and
-    the points are read after BEGIN IMMEDIATE, so a payment on another device either lands first
+    Decided under the write lock, like pay() (B review on !49, M1): the status and the paid sum
+    are read after BEGIN IMMEDIATE, so a payment on another device either lands first
     and is seen here, or waits. A check whose payments already cover the bill is settling (its
     order may be on its way to B) and is not this function's: it becomes paid, then refund()."""
     with conn:
@@ -348,10 +340,6 @@ def cancel_payments(conn, seller_id: str, ticket_id: str, at: Optional[str] = No
             raise ContractError("ILLEGAL_STATE_TRANSITION", "/paid")
         conn.execute("UPDATE pos_payments SET refunded_at = ? WHERE seller_id = ? AND ticket_id = ? AND refunded_at IS NULL",
                      (at or _now(), seller_id, ticket_id))
-        if t["member_id"] and t["points_used"]:
-            conn.execute("UPDATE pos_members SET points = points + ? WHERE seller_id = ? AND member_id = ?",
-                         (t["points_used"], seller_id, t["member_id"]))
-        conn.execute("UPDATE pos_tickets SET points_used = 0 WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))
 
 
 def set_line_memo(conn, seller_id: str, ticket_id: str, line_id: str, memo: Optional[str]) -> None:
@@ -412,65 +400,6 @@ def void_ticket(conn, seller_id: str, ticket_id: str, reason: str = "") -> None:
                      ((reason or "").strip()[:80] or "주문 취소", seller_id, ticket_id))
 
 
-# --- members ------------------------------------------------------------------------
-
-def phone_digits(phone: str) -> str:
-    digits = re.sub(r"\D", "", phone or "")
-    if not _PHONE.match(digits):
-        raise ContractError("SCHEMA_INVALID", "/phone")
-    return digits
-
-
-def member_for_phone(conn, seller_id: str, phone: str, at: Optional[str] = None, create: bool = True) -> Optional[dict[str, Any]]:
-    digits = phone_digits(phone)
-    salt = settings(conn, seller_id)["member_salt"]
-    phone_hash = hashlib.sha256(("%s:%s" % (salt, digits)).encode()).hexdigest()
-    m = row(conn, "SELECT * FROM pos_members WHERE seller_id = ? AND phone_hash = ?", (seller_id, phone_hash))
-    if m or not create:
-        return m
-    member_id = "m-" + phone_hash[:16]
-    with conn:
-        conn.execute("INSERT OR IGNORE INTO pos_members (seller_id, member_id, phone_hash, last4, joined_at) VALUES (?, ?, ?, ?, ?)",
-                     (seller_id, member_id, phone_hash, digits[-4:], at or _now()))
-    return row(conn, "SELECT * FROM pos_members WHERE seller_id = ? AND member_id = ?", (seller_id, member_id))
-
-
-def attach_member(conn, seller_id: str, ticket_id: str, phone: str, at: Optional[str] = None) -> dict[str, Any]:
-    _open(conn, seller_id, ticket_id)
-    m = member_for_phone(conn, seller_id, phone, at)
-    with conn:
-        conn.execute("UPDATE pos_tickets SET member_id = ? WHERE seller_id = ? AND ticket_id = ?", (m["member_id"], seller_id, ticket_id))
-    return m
-
-
-def detach_member(conn, seller_id: str, ticket_id: str) -> None:
-    _open(conn, seller_id, ticket_id)
-    if _ticket(conn, seller_id, ticket_id)["points_used"]:
-        raise ContractError("ILLEGAL_STATE_TRANSITION", "/member")
-    with conn:
-        conn.execute("UPDATE pos_tickets SET member_id = NULL WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))
-
-
-def member(conn, seller_id: str, member_id: str) -> Optional[dict[str, Any]]:
-    m = row(conn, "SELECT * FROM pos_members WHERE seller_id = ? AND member_id = ?", (seller_id, member_id))
-    if m:
-        m["label"] = "****-" + m["last4"]
-        m["consent"] = bool(m["learning_consent"])
-    return m
-
-
-def set_consent(conn, seller_id: str, ticket_id: str, agree: bool, at: Optional[str] = None) -> dict[str, Any]:
-    """The member on this check says whether their purchases may train the recommendation model.
-    Points work either way; without a yes the sale reaches B as an anonymous guest."""
-    t = _open(conn, seller_id, ticket_id)
-    if not t["member_id"]:
-        raise ContractError("ILLEGAL_STATE_TRANSITION", "/member")
-    with conn:
-        conn.execute("UPDATE pos_members SET learning_consent = ?, consent_at = ? WHERE seller_id = ? AND member_id = ?",
-                     (1 if agree else 0, at or _now(), seller_id, t["member_id"]))
-    return member(conn, seller_id, t["member_id"])
-
-
 # --- money ------------------------------------------------------------------------------
 
 def _lines(conn, seller_id: str, ticket_id: str) -> list[dict[str, Any]]:
@@ -496,14 +425,11 @@ def view(conn, seller_id: str, ticket_id: str) -> dict[str, Any]:
     total = subtotal - t["discount_minor"]
     payments = rows(conn, "SELECT * FROM pos_payments WHERE seller_id = ? AND ticket_id = ? ORDER BY paid_at, rowid", (seller_id, ticket_id))
     paid = sum(p["amount"] for p in payments if not p["refunded_at"])
-    m = member(conn, seller_id, t["member_id"]) if t["member_id"] else None
-    rate = settings(conn, seller_id)["point_rate"]
     return {**t, "lines": lines, "subtotal": subtotal, "total": total, "paid": paid, "due": max(0, total - paid),
             "channel_label": CHANNELS.get(t.get("channel") or "pos", "POS"),
-            "payments": [dict(p, method_label=METHODS[p["method"]]) for p in payments], "member": m,
+            "payments": [dict(p, method_label=METHODS.get(p["method"], OLD_METHOD_LABEL)) for p in payments],
             "unsent": sum(1 for l in lines if l["state"] == "new"), "kind_label": KINDS[t["kind"]],
-            "label": ticket_label(conn, seller_id, t, long=True), "short_label": ticket_label(conn, seller_id, t),
-            "points_preview": int(max(0, total - t["points_used"]) * rate / 100) if m else 0, "point_rate": rate}
+            "label": ticket_label(conn, seller_id, t, long=True), "short_label": ticket_label(conn, seller_id, t)}
 
 
 def ticket_label(conn, seller_id: str, t: dict[str, Any], long: bool = False) -> str:
@@ -546,9 +472,6 @@ def pay(conn, seller_id: str, ticket_id: str, *, method: str, amount: Optional[i
         if received < amount:
             raise ContractError("INVALID_TYPE", "/received")
         change = received - amount
-    if method == "points":
-        if not v["member"] or v["member"]["points"] < amount:
-            raise ContractError("INVALID_TYPE", "/points")
     if v["unsent"]:  # paying is ordering, once the payment is known to be good: a refused one sends nothing
         send_to_kitchen(conn, seller_id, ticket_id, at)
     payment_id = payment_id or uuid.uuid4().hex
@@ -564,11 +487,6 @@ def pay(conn, seller_id: str, ticket_id: str, *, method: str, amount: Optional[i
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (seller_id, payment_id, ticket_id, method, amount, received if method == "cash" else None, change,
                       _approval(payment_id) if method in ("card", "easy") else None, at or _now()))
-        if method == "points":
-            conn.execute("UPDATE pos_members SET points = points - ? WHERE seller_id = ? AND member_id = ?",
-                         (amount, seller_id, v["member"]["member_id"]))
-            conn.execute("UPDATE pos_tickets SET points_used = points_used + ? WHERE seller_id = ? AND ticket_id = ?",
-                         (amount, seller_id, ticket_id))
     if _paid(conn, seller_id, ticket_id) >= total:
         _settle(conn, seller_id, ticket_id, at or _now(), runtime, backdated=at is not None)
     out = view(conn, seller_id, ticket_id)
@@ -581,9 +499,6 @@ def _settle(conn, seller_id: str, ticket_id: str, paid_at: str, runtime, backdat
     if v["status"] != "open":
         return  # already settled by the other device
     day = business_date(paid_at)
-    earned = 0
-    if v["member"]:
-        earned = int((v["total"] - v["points_used"]) * v["point_rate"] / 100)
     # The purchase: one A order per ticket (items merged per menu at their ticket price).
     items: dict[str, dict[str, Any]] = {}
     for l in v["lines"]:
@@ -599,11 +514,11 @@ def _settle(conn, seller_id: str, ticket_id: str, paid_at: str, runtime, backdat
         m["amount"] += it["quantity"] * it["unit_price_minor"]
     for m in merged.values():
         m["unit_price_minor"] = m.pop("amount") // m["quantity"]
-    # only a member who agreed is a known customer to the model; everyone else is a one-off guest
-    customer = v["member_id"] if v["member"] and v["member"]["consent"] else ("guest-" + ticket_id[:16])
+    # no buyer is identified: every check is its own one-off customer for the v1 contracts (module doc)
+    customer = "guest-" + ticket_id[:16]
     key = "pos-" + ticket_id
     if orders_db.fetch_order_by_idempotency_key(conn, seller_id, key):
-        # an earlier settling made the order and failed later: it stands as made, even if consent changed since
+        # an earlier settling made the order and failed later: it stands as made
         order = orders_service.get_order(conn, seller_id=seller_id, order_id=_id(seller_id, key))
     else:
         order = orders_service.place_order(conn, seller_id=seller_id, customer_id_local=customer, idempotency_key=key,
@@ -622,11 +537,8 @@ def _settle(conn, seller_id: str, ticket_id: str, paid_at: str, runtime, backdat
         last = conn.execute("SELECT MAX(receipt_no) FROM pos_tickets WHERE seller_id = ? AND receipt_no LIKE ?",
                             (seller_id, day.replace("-", "") + "-%")).fetchone()[0]
         receipt_no = "%s-%04d" % (day.replace("-", ""), (int(last.rsplit("-", 1)[1]) if last else 0) + 1)
-        conn.execute("UPDATE pos_tickets SET status = 'paid', paid_at = ?, receipt_no = ?, points_earned = ?, order_id = ? "
-                     "WHERE seller_id = ? AND ticket_id = ?", (paid_at, receipt_no, earned, order["order_id"], seller_id, ticket_id))
-        if v["member"]:
-            conn.execute("UPDATE pos_members SET points = points + ?, visits = visits + 1, last_visit_at = ? WHERE seller_id = ? AND member_id = ?",
-                         (earned, paid_at, seller_id, v["member_id"]))
+        conn.execute("UPDATE pos_tickets SET status = 'paid', paid_at = ?, receipt_no = ?, order_id = ? "
+                     "WHERE seller_id = ? AND ticket_id = ?", (paid_at, receipt_no, order["order_id"], seller_id, ticket_id))
         for it in merged.values():  # tracked stock goes down with the sale
             conn.execute("UPDATE item_stock SET stock = MAX(0, stock - ?) WHERE seller_id = ? AND item_id_local = ? AND stock IS NOT NULL",
                          (it["quantity"], seller_id, it["item_id_local"]))
@@ -653,7 +565,7 @@ def backdate(conn, seller_id: str, order_id: str, created_at: str, completed_at:
 
 
 def refund(conn, seller_id: str, ticket_id: str, at: Optional[str] = None) -> None:
-    """Cancel every payment of a paid ticket and take its points back (the order stays; module doc)."""
+    """Cancel every payment of a paid ticket (the order stays; module doc)."""
     t = _ticket(conn, seller_id, ticket_id)
     if t["status"] != "paid":
         raise ContractError("ILLEGAL_STATE_TRANSITION", "/status")
@@ -662,9 +574,6 @@ def refund(conn, seller_id: str, ticket_id: str, at: Optional[str] = None) -> No
         conn.execute("UPDATE pos_payments SET refunded_at = ? WHERE seller_id = ? AND ticket_id = ? AND refunded_at IS NULL",
                      (now, seller_id, ticket_id))
         conn.execute("UPDATE pos_tickets SET status = 'refunded', note = '결제 취소' WHERE seller_id = ? AND ticket_id = ?", (seller_id, ticket_id))
-        if t["member_id"]:
-            conn.execute("UPDATE pos_members SET points = MAX(0, points - ? + ?), visits = MAX(0, visits - 1) WHERE seller_id = ? AND member_id = ?",
-                         (t["points_earned"], t["points_used"], seller_id, t["member_id"]))
         order = orders_db.fetch_order(conn, seller_id, t["order_id"]) if t.get("order_id") else None
         for it in (order or {}).get("items", []):  # what left the shelf comes back
             # stock 0 is also how an owner marks a menu sold out, so a refund never puts one back on sale
@@ -756,7 +665,6 @@ def day_summary(conn, seller_id: str, day: str) -> dict[str, Any]:
                 items[l["title"]] += l["quantity"]
     revenue = sum(t["total"] for t in paid)
     guests = sum(t["guests"] for t in paid)
-    members = sum(1 for t in paid if t["member_id"])
     closing = row(conn, "SELECT * FROM pos_closings WHERE seller_id = ? AND business_date = ?", (seller_id, day))
     # refunds count on the day the money went back, which may be later than the sale
     start = dt.datetime.fromisoformat(day).replace(tzinfo=KST).astimezone(dt.timezone.utc)
@@ -767,12 +675,10 @@ def day_summary(conn, seller_id: str, day: str) -> dict[str, Any]:
     return {"day": day, "revenue": revenue, "count": len(paid), "guests": guests,
             "per_guest": round(revenue / guests) if guests else 0, "per_ticket": round(revenue / len(paid)) if paid else 0,
             "refunds": refunds["n"], "refunded_amount": refunds["amount"],
-            "member_share": round(100 * members / len(paid)) if paid else 0,
             "takeout": sum(1 for t in paid if t["kind"] == "takeout"),
-            "by_method": [(METHODS[m], a) for m, a in by_method.most_common()],
+            "by_method": [(METHODS.get(m, OLD_METHOD_LABEL), a) for m, a in by_method.most_common()],
             "top_items": items.most_common(5), "hours": dict(hours),
-            "discount": sum(t["discount_minor"] for t in paid), "points_used": sum(t["points_used"] for t in paid),
-            "closed": closing}
+            "discount": sum(t["discount_minor"] for t in paid), "closed": closing}
 
 
 def closing_day(conn, seller_id: str, now: Optional[dt.datetime] = None) -> str:
@@ -802,53 +708,12 @@ def close_day(conn, seller_id: str, day: str, at: Optional[str] = None) -> dict[
     return s
 
 
-def members_overview(conn, seller_id: str) -> list[dict[str, Any]]:
-    spend = {r["member_id"]: r["s"] for r in conn.execute(
-        "SELECT t.member_id, SUM(o.amount) AS s FROM pos_tickets t JOIN (SELECT ticket_id, SUM(amount) AS amount FROM pos_payments "
-        "WHERE seller_id = ? AND refunded_at IS NULL GROUP BY ticket_id) o USING (ticket_id) "
-        "WHERE t.seller_id = ? AND t.status = 'paid' AND t.member_id IS NOT NULL GROUP BY t.member_id", (seller_id, seller_id))}
-    out = rows(conn, "SELECT * FROM pos_members WHERE seller_id = ? ORDER BY visits DESC, last_visit_at DESC", (seller_id,))
-    for m in out:
-        m["label"] = "****-" + m["last4"]
-        m["spend"] = spend.get(m["member_id"], 0)
-        m["consent"] = bool(m["learning_consent"])
-    return out
-
-
 def order_net(conn, seller_id: str) -> dict[str, int]:
     """What each settled order kept: payments not refunded, so after any discount; 0 once refunded."""
     return {r["order_id"]: r["net"] for r in conn.execute(
         "SELECT t.order_id, COALESCE(SUM(CASE WHEN p.refunded_at IS NULL THEN p.amount END), 0) AS net FROM pos_tickets t "
         "LEFT JOIN pos_payments p USING (seller_id, ticket_id) WHERE t.seller_id = ? AND t.order_id IS NOT NULL GROUP BY t.order_id",
         (seller_id,))}
-
-
-def member_history(conn, seller_id: str, member_id: str, limit: int = 20) -> list[dict[str, Any]]:
-    ids = rows(conn, "SELECT ticket_id FROM pos_tickets WHERE seller_id = ? AND member_id = ? AND status IN ('paid', 'refunded') "
-                     "ORDER BY paid_at DESC LIMIT ?", (seller_id, member_id, limit))
-    return [view(conn, seller_id, t["ticket_id"]) for t in ids]
-
-
-def favourite_items(conn, seller_id: str, member_id: str) -> list[tuple[str, int]]:
-    c: Counter = Counter()
-    for r in conn.execute("SELECT l.title, l.quantity FROM pos_lines l JOIN pos_tickets t USING (seller_id, ticket_id) "
-                          "WHERE l.seller_id = ? AND t.member_id = ? AND t.status = 'paid' AND l.voided_at IS NULL", (seller_id, member_id)):
-        c[r["title"]] += r["quantity"]
-    return c.most_common(5)
-
-
-def usual_menu(conn, seller_id: str, member_id: str, limit: int = 3) -> list[dict[str, Any]]:
-    """This member's most ordered menus that are on sale now (counted, not predicted)."""
-    on_sale = {m["item_id"]: m for m in menu(conn, seller_id) if not m["sold_out"]}
-    out = []
-    for r in conn.execute("SELECT l.item_id_local, SUM(l.quantity) AS n FROM pos_lines l JOIN pos_tickets t USING (seller_id, ticket_id) "
-                          "WHERE l.seller_id = ? AND t.member_id = ? AND t.status = 'paid' AND l.voided_at IS NULL "
-                          "GROUP BY l.item_id_local ORDER BY n DESC", (seller_id, member_id)):
-        if r["item_id_local"] in on_sale:
-            out.append(dict(on_sale[r["item_id_local"]], times=r["n"]))
-        if len(out) >= limit:
-            break
-    return out
 
 
 def menu_pairs(conn, seller_id: str, limit: int = 8, min_count: int = 3) -> list[dict[str, Any]]:
@@ -885,13 +750,15 @@ _sales_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
 
 def _completed_baskets(conn, seller_id: str) -> list[dict[str, Any]]:
-    """Completed orders as (completed_at, item set, quantities), read once a minute per store:
-    every order-screen call ranks menus against them, and the full order list is thousands long."""
+    """Completed orders as (completed_at, quantities per item, the order's one-off customer id),
+    read once a minute per store: every order-screen call ranks menus against them, and the full
+    order list is thousands long."""
     import time
     hit = _sales_cache.get(seller_id)
     if hit and hit[0] > time.monotonic():
         return hit[1]
-    baskets = [{"at": o.get("completed_at") or "", "items": {i["item_id_local"]: i["quantity"] for i in o["items"]}}
+    baskets = [{"at": o.get("completed_at") or "", "items": {i["item_id_local"]: i["quantity"] for i in o["items"]},
+                "customer": o["customer_id_local"]}
                for o in orders_db.list_orders(conn, seller_id) if o["status"] == "completed"]
     _sales_cache[seller_id] = (time.monotonic() + _SALES_TTL, baskets)
     return baskets
@@ -917,7 +784,7 @@ def popularity(conn, seller_id: str, days: int = 30) -> dict[str, dict[str, int]
 
 def cart_suggestions(conn, seller_id: str, cart: Iterable[str], limit: int = 4, exclude: Iterable[str] = ()) -> list[dict[str, Any]]:
     """Menus that this store's past checks ordered together with what is in the cart now
-    (counted, not a model): for a walk-in or a kiosk guest the store knows nothing else about.
+    (counted, not a model).
     With an empty cart, the best sellers of the last 30 days."""
     on_sale = {m["item_id"]: m for m in menu(conn, seller_id) if not m["sold_out"]}
     cart = [c for c in cart if c in on_sale] if cart else []

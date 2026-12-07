@@ -12,13 +12,12 @@
       <dt>영수증 번호</dt><dd>{{ ticket.receipt_no or '-' }}</dd>
       <dt>결제 시각</dt><dd>{{ (ticket.paid_at or ticket.opened_at) | kst }}</dd>
       {% for p in ticket.payments %}<dt>{{ p.method_label }}{% if p.approval_no %} 승인 {{ p.approval_no }}{% endif %}</dt><dd>{{ "{:,}".format(p.amount) }}원{% if p.change_due %} (거스름 {{ "{:,}".format(p.change_due) }}원){% endif %}{% if p.refunded_at %} · 취소{% endif %}</dd>{% endfor %}
-      {% if ticket.member %}<dt>회원 {{ ticket.member.label }}</dt><dd>+{{ "{:,}".format(ticket.points_earned) }}P (잔여 {{ "{:,}".format(ticket.member.points) }}P)</dd>{% endif %}
       {% if ticket.call_no %}<dt>호출 번호</dt><dd>{{ ticket.call_no }}번</dd>{% endif %}
     </dl>
     {% if paid %}
-    <p class="note">이 주문의 메뉴와 시각은 이 가게 PC의 학습 기록으로 들어갔습니다. 손님 번호와 결제 정보는 들어가지 않습니다.</p>
+    <p class="note">이 주문의 메뉴와 시각은 이 가게 PC의 학습 기록으로 들어갔습니다. 손님 정보는 받지 않으며, 결제 정보도 들어가지 않습니다.</p>
     {% elif ticket.status == 'refunded' %}
-    <p class="note">적립 포인트는 되돌렸습니다. 학습 기록은 계약에 취소가 없어서 그대로 남습니다.</p>
+    <p class="note">결제를 취소했습니다. 학습 기록은 계약에 취소가 없어서 그대로 남습니다.</p>
     {% endif %}
   </div>
   <div class="done-side">
@@ -47,7 +46,6 @@
         <dt>{{ p.method_label }}{% if p.approval_no %} <small>승인 {{ p.approval_no }}</small>{% endif %}</dt><dd>{{ "{:,}".format(p.amount) }}{% if p.refunded_at %} (취소){% endif %}</dd>
         {% if p.change_due %}<dt><small>받은 돈 {{ "{:,}".format(p.received) }} · 거스름</small></dt><dd>{{ "{:,}".format(p.change_due) }}</dd>{% endif %}
         {% endfor %}
-        {% if ticket.member %}<dt>회원 {{ ticket.member.label }}</dt><dd>+{{ "{:,}".format(ticket.points_earned) }}P (잔여 {{ "{:,}".format(ticket.member.points) }}P)</dd>{% endif %}
       </dl>
       <footer>감사합니다 · 데모 영수증</footer>
     </div>
@@ -68,12 +66,12 @@
   };
   if (!document.body.classList.contains('focus')) tpl.hidden = true;  // the printer shows it; small screens keep the inline copy
   var b = document.getElementById('refund'); if (b) b.onclick = function () {
-    if (!confirm('이 결제를 취소하시겠습니까? 포인트도 되돌립니다.')) return;
+    if (!confirm('이 결제를 취소하시겠습니까?')) return;
     fetch('/pos/{{ seller_id }}/api/tickets/{{ ticket.ticket_id }}/refund', {method: 'POST', credentials: 'same-origin',
       headers: {'Content-Type': 'application/json', 'X-CSRF-Token': {{ (csrf_token or '') | tojson }}}, body: '{}'})
       .then(function (r) { return r.json(); }).then(function (j) { if (j.error) posToast(j.error, true); else { try { sessionStorage.removeItem(key); } catch (e) {} location.reload(); } });
   };
-  if (dev) dev.customer.done({amount: {{ ticket.total }}, points: {{ ticket.points_earned or 0 }}});
+  if (dev) dev.customer.done({amount: {{ ticket.total }}});
   var dk = 'drawer-' + TICKET, cash = null; try { cash = sessionStorage.getItem(dk); sessionStorage.removeItem(dk); } catch (e) {}
   if (cash && dev) setTimeout(dev.openDrawer, 300);  // a cash sale: the drawer is still out when this screen comes up
 })();
