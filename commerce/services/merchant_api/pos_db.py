@@ -135,23 +135,34 @@ def _purge_membership(conn: sqlite3.Connection) -> None:
     uses now (`guest-<ticket>`), so no screen or model call can group a person's orders again.
     Runs on every start and does nothing once they are gone.
 
+    When anything was removed, the file is rewritten (VACUUM, then a WAL checkpoint that empties
+    the -wal file): SQLite only moves dropped or overwritten pages to its free list, so without
+    this the phone hashes, last four digits and old 'm-' ids would still be readable in the bytes
+    of orders.sqlite (C review on !108). It runs once, on the first start after the update.
+
     Not rewritten: `purchase_events` and `outbox` rows, which keep the payload B already took
-    under the member id (B rejects a redelivery whose body changed, DUPLICATE_EVENT), and B's
-    own ledger. A demo store is rebuilt from scratch instead (restaurant_dataset)."""
+    under the member id (B rejects a redelivery whose body changed, DUPLICATE_EVENT; B's runtime
+    turns such ids into one-off guest ids when it takes them, !109), and B's own ledger. A demo
+    store is rebuilt from scratch instead (restaurant_dataset)."""
+    purged = False
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pos_members'").fetchone():
         with conn:
             conn.execute("DROP TABLE pos_members")
+        purged = True
     if "order_id" in {r[1] for r in conn.execute("PRAGMA table_info(pos_tickets)")} and \
             conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orders'").fetchone():
         with conn:
             # the check's own one-off id where the check is known (correlated subquery: any SQLite);
             # an order whose check never got its order_id (a settling that died half-way) takes
             # one made from the order id, so no 'm-' id is left at all
-            conn.execute("UPDATE orders SET customer_id_local = 'guest-' || substr((SELECT t.ticket_id FROM pos_tickets t "
-                         "WHERE t.seller_id = orders.seller_id AND t.order_id = orders.order_id), 1, 16) "
-                         "WHERE customer_id_local LIKE 'm-%' AND EXISTS (SELECT 1 FROM pos_tickets t "
-                         "WHERE t.seller_id = orders.seller_id AND t.order_id = orders.order_id)")
-            conn.execute("UPDATE orders SET customer_id_local = 'guest-' || substr(order_id, 1, 16) WHERE customer_id_local LIKE 'm-%'")
+            changed = conn.execute(
+                "UPDATE orders SET customer_id_local = 'guest-' || substr((SELECT t.ticket_id FROM pos_tickets t "
+                "WHERE t.seller_id = orders.seller_id AND t.order_id = orders.order_id), 1, 16) "
+                "WHERE customer_id_local LIKE 'm-%' AND EXISTS (SELECT 1 FROM pos_tickets t "
+                "WHERE t.seller_id = orders.seller_id AND t.order_id = orders.order_id)").rowcount
+            changed += conn.execute(
+                "UPDATE orders SET customer_id_local = 'guest-' || substr(order_id, 1, 16) WHERE customer_id_local LIKE 'm-%'").rowcount
+        purged = purged or changed > 0
     for table, column, blank in (("pos_tickets", "member_id", "NULL"), ("pos_tickets", "points_used", "0"),
                                  ("pos_tickets", "points_earned", "0"), ("pos_settings", "member_salt", "NULL"),
                                  ("pos_settings", "point_rate", "0")):
@@ -162,6 +173,10 @@ def _purge_membership(conn: sqlite3.Connection) -> None:
                 conn.execute("ALTER TABLE %s DROP COLUMN %s" % (table, column))
             else:  # an older SQLite cannot drop a column: empty it (the column stays, holding nothing)
                 conn.execute("UPDATE %s SET %s = %s" % (table, column, blank))
+        purged = True
+    if purged:  # outside any transaction: the removed bytes must leave the file, not just the tables
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
 def row(conn, sql: str, args: tuple) -> Optional[dict[str, Any]]:

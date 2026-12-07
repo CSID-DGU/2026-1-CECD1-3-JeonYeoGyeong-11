@@ -180,7 +180,7 @@ class PosServiceTest(unittest.TestCase):
             CREATE TABLE orders (seller_id TEXT NOT NULL, order_id TEXT NOT NULL, customer_id_local TEXT NOT NULL,
                 PRIMARY KEY (seller_id, order_id));
             INSERT INTO pos_settings (seller_id, member_salt) VALUES ('rest-1', 'salt');
-            INSERT INTO pos_members VALUES ('rest-1', 'm-abc', 'hash', '5678', '2026-10-01T00:00:00Z', NULL, 3, 1200);
+            INSERT INTO pos_members VALUES ('rest-1', 'm-abc', 'phonehash-7f3a9c1e5b', '5678', '2026-10-01T00:00:00Z', NULL, 3, 1200);
             INSERT INTO pos_tickets (seller_id, ticket_id, kind, status, member_id, opened_at, points_used, points_earned, order_id)
                 VALUES ('rest-1', 't1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', 'm-abc', '2026-10-01T00:00:00Z', 500, 450, 'o1'),
                        ('rest-1', 't2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', 'm-abc', '2026-10-02T00:00:00Z', 0, 450, 'o2'),
@@ -201,6 +201,45 @@ class PosServiceTest(unittest.TestCase):
         dump = "\n".join(str(tuple(r)) for t in ("pos_tickets", "pos_settings", "orders") for r in old.execute("SELECT * FROM %s" % t))
         self.assertNotIn("5678", dump)
         self.assertNotIn("m-abc", dump)
+        # and not in the file either: dropped or rewritten pages are cleared, not only unlinked (C review on !108)
+        old.commit()
+        for path in (Path(tmp.name) / "old.sqlite", Path(tmp.name) / "old.sqlite-wal"):
+            if path.exists():
+                raw = path.read_bytes()
+                for secret in (b"phonehash-7f3a9c1e5b", b"m-abc"):
+                    self.assertNotIn(secret, raw, (path.name, secret))
+
+    def test_an_older_wal_store_keeps_no_member_bytes_after_the_purge(self):
+        """The real store files are WAL (orders_db.connect): the -wal file must not keep them either."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        import sqlite3
+        db = Path(tmp.name) / "orders.sqlite"
+        old = sqlite3.connect(db)
+        old.execute("PRAGMA journal_mode = WAL")
+        old.executescript("""
+            CREATE TABLE pos_settings (seller_id TEXT PRIMARY KEY, tables INTEGER NOT NULL DEFAULT 12,
+                point_rate INTEGER NOT NULL DEFAULT 5, open_hours TEXT, member_salt TEXT);
+            CREATE TABLE pos_tickets (seller_id TEXT NOT NULL, ticket_id TEXT NOT NULL, table_no INTEGER, kind TEXT NOT NULL,
+                guests INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, member_id TEXT, opened_at TEXT NOT NULL, paid_at TEXT,
+                receipt_no TEXT, discount_minor INTEGER NOT NULL DEFAULT 0, points_used INTEGER NOT NULL DEFAULT 0,
+                points_earned INTEGER NOT NULL DEFAULT 0, order_id TEXT, note TEXT, PRIMARY KEY (seller_id, ticket_id));
+            CREATE TABLE pos_members (seller_id TEXT NOT NULL, member_id TEXT NOT NULL, phone_hash TEXT NOT NULL, last4 TEXT NOT NULL,
+                joined_at TEXT NOT NULL, last_visit_at TEXT, visits INTEGER NOT NULL DEFAULT 0, points INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (seller_id, member_id));
+            INSERT INTO pos_settings (seller_id, member_salt) VALUES ('rest-1', 'saltsecret-91be');
+        """)
+        old.executemany("INSERT INTO pos_members VALUES ('rest-1', ?, ?, '0000', '2026-10-01T00:00:00Z', NULL, 1, 0)",
+                        [("m-member%04d" % n, "phonehash-%04d-b7c1" % n) for n in range(200)])
+        old.commit()
+        old.close()
+        conn = orders_db.connect(db, schemas=(pos_db.ensure_schema,))  # the app's own way in, with WAL
+        conn.close()
+        for path in (db, Path(str(db) + "-wal")):
+            if path.exists():
+                raw = path.read_bytes()
+                for secret in (b"phonehash-0000-b7c1", b"phonehash-0199-b7c1", b"saltsecret-91be", b"m-member0123"):
+                    self.assertNotIn(secret, raw, (path.name, secret))
 
     def test_split_and_cash_settle_one_order_that_b_sees_without_payment_or_buyer(self):
         t = self._ticket()
