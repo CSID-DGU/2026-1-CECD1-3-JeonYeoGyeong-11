@@ -353,7 +353,7 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
   - `round_config.v1`: `n_neg`는 필수로 남는다. G는 후보 전체 softmax라 v3 학습은 이 값을 읽지 않는다.
   - `model_release.v1`과 보호 메시지(D0026).
   - tensor 이름 규칙(`shared.<영숫자·_>`, 128자 이하): G가 공유하는 tensor 21개(위치 특징 scaler `pos_scaler_mean`·`pos_scaler_std` 포함, D0038대로 학습하지 않아 delta 0)가 이 규칙에 든다.
-- **preprocessing_version·text_artifact_hash.** 형식은 v1과 같다. text_artifact_hash는 v1·v2와 같은 규칙이다(같은 MiniLM 인코더, [모델 경계](model.md) §2). preprocessing_version 값은 B가 정하고, 위치 특징 8열의 정의가 바뀌면 바꾼다. scaler 값은 tensor이므로 manifest_hash와 weights 해시에 이미 묶인다.
+- **preprocessing_version·text_artifact_hash.** 형식은 v1과 같다. text_artifact_hash는 v1·v2와 같은 규칙이다(같은 MiniLM 인코더, [모델 경계](model.md) §2). preprocessing_version은 B가 만들고 `kiosk_features.v1+<텍스트 전처리 버전>` 꼴이다. 앞은 위치 특징 8열의 규칙 이름이라 그 정의가 바뀌면 올리고, 뒤는 v1·v2와 같은 이름 텍스트 전처리 버전이다. C는 이 문자열을 해석하지 않고 manifest_hash에 묶인 값으로만 대조한다. scaler 값은 tensor이므로 manifest_hash와 weights 해시에 이미 묶인다.
 - **정하지 않은 것.** v3 공통 base와 scaler를 어느 공개 데이터로 만들지(D0028의 Instacart 규칙과의 관계)는 D0038 쪽에서 따로 정한다. 서비스의 기본 variant를 `kiosk_cart`로 바꾸는 것은 B가 runtime에 G를 연결한 뒤 A가 한다. coordinator 한 실행은 variant 하나만 모으므로([인터페이스](interfaces.md) §5), 서비스 FL을 `kiosk_cart`로 바꾸면 그 실행에서 1·2의 서비스 FL은 멈춘다.
 
 근거: v1의 task_kind를 넓히면 v1만 아는 소비자(지금의 B runtime)가 `add_to_cart` release를 v1로 받아 다음 방문 모델 자리에 설치할 수 있다. 새 버전으로 나누면 모르는 소비자는 버전에서 거부한다. D0037이 고객 없는 요청을 v2로 나눈 것과 같다. 필드는 v1과 같게 두어 B와 C가 고칠 곳을 줄였다. variant 표를 계약 한 곳에 두면 coordinator·client·runtime이 같은 대응을 쓴다. A·B·C 사람 각자가 이 결정의 MR에서 Approve를 누른다(D0028).
