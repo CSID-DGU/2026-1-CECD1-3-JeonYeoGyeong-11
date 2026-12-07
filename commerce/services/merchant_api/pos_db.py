@@ -171,12 +171,26 @@ def _purge_membership(conn: sqlite3.Connection) -> None:
         with conn:
             if sqlite3.sqlite_version_info >= (3, 35, 0):
                 conn.execute("ALTER TABLE %s DROP COLUMN %s" % (table, column))
-            else:  # an older SQLite cannot drop a column: empty it (the column stays, holding nothing)
-                conn.execute("UPDATE %s SET %s = %s" % (table, column, blank))
-        purged = True
+                purged = True
+            else:  # an older SQLite cannot drop a column: empty it (the column stays, holding nothing),
+                # and only a value that was really there makes this start rewrite the file
+                purged = conn.execute("UPDATE %s SET %s = %s WHERE %s IS NOT %s" % (table, column, blank, column, blank)).rowcount > 0 or purged
     if purged:  # outside any transaction: the removed bytes must leave the file, not just the tables
         conn.execute("VACUUM")
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        _checkpoint_truncate(conn)
+
+
+def _checkpoint_truncate(conn: sqlite3.Connection, tries: int = 20, wait: float = 0.05) -> bool:
+    """Empty the -wal file. Another connection holding a read snapshot makes the checkpoint
+    return busy (no exception), and the removed bytes would stay in -wal until a later
+    checkpoint; so try a few times, briefly (C review on !108). True when it went through."""
+    import time
+    for _ in range(tries):
+        busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+        if not busy:
+            return True
+        time.sleep(wait)
+    return False
 
 
 def row(conn, sql: str, args: tuple) -> Optional[dict[str, Any]]:
