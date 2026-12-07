@@ -120,6 +120,8 @@ B의 seller runtime이 원장·catalog snapshot과 후보를 한 번 고정한�
 - 모델이 담은 메뉴로 점수를 내면 판매자의 주문 수와 상관없이 is_cold_start=false, fallback_reason=null이다. 주문이 0건인 매장도 공통 base로 점수를 내므로 fallback이 아니다. fallback이면 is_cold_start=true이고 fallback_reason이 필수라, 점수를 내면서 true/null을 보내는 응답은 검증기가 막는다.
 - fallback_reason은 `no_shared_model`(설치된 base가 없음), `no_seller_history`, `unknown_cart_items` 중 하나다. `unknown_cart_items`의 최소 규칙은 위와 같다. 카탈로그에 없거나 비활성인 ID를 빼고 남은 담은 메뉴가 없으면 이 값이다. B는 모델이 담은 메뉴를 하나도 다루지 못할 때도 이 값을 쓸 수 있다(세부는 B 몫, OQ22). 사유가 겹치면 `no_shared_model`을 `unknown_cart_items`보다 먼저 쓴다. 계약은 셋을 받지만 B의 장바구니 모델은 `no_seller_history`를 쓰지 않는다(D0038). 장바구니에서 query를 만드는 방법은 B가 정한다(OQ22).
 - fallback 순위는 담은 메뉴를 뺀 활성 카탈로그의 로컬 인기순, 동점 ID순이다. `unknown_cart_items`일 때도 같다.
+- A는 v2 장바구니 요청도 B의 `predict_local`로 부른다. 요청의 schema_version이 경로를 고르므로 `model_variant` 인자는 모델을 고르지 않고, 설치된 `kiosk_cart` base가 점수를 낸다. `mode=personalized`는 `NOT_FOUND`다(장바구니 모델에는 개인화가 없다, D0038).
+- v1 요청(`recommendation_request.v1`)에 `model_variant=kiosk_cart`를 주면 B가 `ValueError`를 낸다. v1 경로에는 `text_only`·`text_relation`만 넘긴다. B 쪽 규칙은 [모델 경계](model.md) §9에 있다.
 - 매장 주문(키오스크·POS)의 `commerce_order.v2`·`purchase_event.v2`는 v1에서 `customer_id_local`을 뺐다. `purchase_event.v2`는 live만이라 source는 `live`, seller_partition은 `platform_seller`, time.kind는 `absolute`, order_rank는 `null` 하나씩만 받는다. B가 수집하기 전에 검증기가 다른 값을 막는다. `purchase_event_id`는 v1과 같은 식(seller_id, source, basket_id_local)이다.
 - `commerce_order.v2`의 `idempotency_key`는 키오스크·POS가 요청이나 주문마다 임의로 만든다. 전화번호·카드·회원번호 같은 구매자 정보를 넣거나 그것으로 만들지 않는다.
 
@@ -127,13 +129,13 @@ B의 seller runtime이 원장·catalog snapshot과 후보를 한 번 고정한�
 
 shared_model_manifest는 architecture_version, task_kind, preprocessing_version, text_artifact_hash, tensors와 manifest_hash를 고정한다. B가 생성하고 C가 전송·배포를 검증한다. 현재 프로젝트의 shared tensor는 모두 float32다. schema에 더 넓은 dtype이 있어도 이 구현 경로는 float32만 허용한다.
 
-manifest의 버전은 schema_version으로 고른다(D0039). v1은 task_kind가 `next_purchase` 하나이고, v2는 필드가 같으며 task_kind로 `next_purchase`·`add_to_cart`를 받는다. variant마다 architecture_version과 task_kind가 정해져 있다(`commerce/packages/contracts/types.py`의 `VARIANT_ARCHITECTURE`·`VARIANT_TASK_KIND`).
+manifest의 버전은 schema_version으로 고른다(D0039). v1은 task_kind가 `next_purchase` 하나이고, v2는 필드가 같으며 task_kind가 `add_to_cart` 하나다. variant마다 architecture_version과 task_kind가 정해져 있다(`commerce/packages/contracts/types.py`의 `VARIANT_ARCHITECTURE`·`VARIANT_TASK_KIND`).
 
 | model_variant | architecture_version | task_kind | manifest |
 | --- | --- | --- | --- |
-| text_only | 1 | next_purchase | v1 또는 v2 |
-| text_relation | 2 | next_purchase | v1 또는 v2 |
-| kiosk_cart | 3 (`kiosk.S2_G.v1`, D0038) | add_to_cart | v2만 |
+| text_only | 1 | next_purchase | v1 |
+| text_relation | 2 | next_purchase | v1 |
+| kiosk_cart | 3 (`kiosk.S2_G.v1`, D0038) | add_to_cart | v2 |
 
 C는 registry가 맡은 variant와 manifest의 architecture_version·task_kind가 모두 맞는 release만 받고, 어긋나면 MANIFEST_MISMATCH로 거부한다. 소비자가 모르는 manifest 버전은 VERSION_MISMATCH로 거부한다. round_config.v1의 `n_neg`는 필수로 남지만 architecture_version 3의 학습은 읽지 않는다. coordinator 한 실행은 한 variant만 집계하므로(아래), 서비스 FL을 kiosk_cart로 돌리는 동안 text_only·text_relation의 서비스 FL은 돌지 않는다.
 

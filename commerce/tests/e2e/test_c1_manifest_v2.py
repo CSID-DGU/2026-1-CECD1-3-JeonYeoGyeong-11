@@ -19,7 +19,7 @@ from commerce.packages.fl_client.submission import verify_release
 from commerce.services.fl_coordinator import import_release
 from commerce.services.fl_coordinator.main import CoordinatorSettings
 from commerce.services.fl_coordinator.npz_payload import encode_npz
-from commerce.services.fl_coordinator.round_core import ModelRegistry, SyntheticRound, check_variant
+from commerce.services.fl_coordinator.round_core import ModelRegistry, SyntheticRound, check_manifest, check_variant
 from commerce.tests.e2e import dummy_round as dummy
 from commerce.tests.e2e.test_c1_round import OFFSETS, SELLERS, _Clock
 
@@ -53,7 +53,9 @@ class VariantPairs(unittest.TestCase):
         kiosk, nine = dummy.kiosk_manifest(), dummy.dummy_manifest()
         check_variant(kiosk, "kiosk_cart")
         check_variant(nine, "text_only")
-        check_variant(dummy.rehash(nine, schema_version="shared_model_manifest.v2"), "text_only")  # 1·2 may use v2
+        # v2 is kiosk_cart only (D0039): a next-visit model keeps v1, as B builds and installs it (!113)
+        self.assertEqual(_code(check_manifest, dummy.rehash(nine, schema_version="shared_model_manifest.v2")),
+                         "INVALID_ENUM_VALUE")
         wrong = {
             "G under a next-visit variant": (kiosk, "text_relation"),
             "architecture 3 calling itself next_purchase": (dummy.rehash(kiosk, task_kind="next_purchase"), "kiosk_cart"),
@@ -97,8 +99,8 @@ class RegistryAndImport(unittest.TestCase):
     def test_a_release_whose_pair_or_version_is_wrong_is_refused(self):
         cases = {
             "G as a next-visit variant": ((self.manifest, "--variant", "text_relation"), "MANIFEST_MISMATCH"),
-            "architecture 3 with next_purchase": (
-                (dummy.rehash(self.manifest, task_kind="next_purchase"), "--variant", "kiosk_cart"), "MANIFEST_MISMATCH"),
+            "architecture 3 with next_purchase": (  # v2 has no next_purchase
+                (dummy.rehash(self.manifest, task_kind="next_purchase"), "--variant", "kiosk_cart"), "INVALID_ENUM_VALUE"),
             "add_to_cart under the v1 version string": (  # checked as v1, which has no add_to_cart
                 (dummy.rehash(self.manifest, schema_version="shared_model_manifest.v1"),), "INVALID_ENUM_VALUE"),
             "an unknown manifest version": (

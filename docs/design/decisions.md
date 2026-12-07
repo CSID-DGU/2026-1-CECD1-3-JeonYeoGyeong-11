@@ -344,7 +344,7 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
 
 2026-12-07 C 제안(사람 결정). D0038의 계약 쪽을 정하고 OQ25를 닫는다. 모델 G의 구조와 학습은 D0038 그대로다.
 
-- **manifest v2.** `shared_model_manifest.v2`는 v1과 필드가 같고, task_kind만 `next_purchase`·`add_to_cart` 둘 중 하나다. v1(task_kind는 `next_purchase` 하나)은 지우지 않는다. 실험실과 지금 서비스의 release(architecture_version 1·2)는 v1을 그대로 쓴다.
+- **manifest v2.** `shared_model_manifest.v2`는 v1과 필드가 같고, task_kind만 `add_to_cart` 하나다. v1(task_kind는 `next_purchase` 하나)은 지우지 않는다. 실험실과 지금 서비스의 release(architecture_version 1·2)는 v1만 쓴다. 그래서 manifest 버전과 task_kind가 한 짝이고, 1·2를 v2로 실은 release는 스키마에서 거부된다. B의 runtime도 1·2는 v1, `kiosk_cart`는 v2만 설치한다(!113).
 - **variant 표.** `text_only` = 1 = `next_purchase`, `text_relation` = 2 = `next_purchase`, `kiosk_cart` = 3(`kiosk.S2_G.v1`) = `add_to_cart`. 표는 contracts의 `types.py` 한 곳에 둔다(`VARIANT_ARCHITECTURE`, `VARIANT_TASK_KIND`). `kiosk_cart` release는 v1에 `add_to_cart`가 없으므로 v2로만 싣는다.
 - **짝 검사.** coordinator는 registry가 맡은 variant와 manifest의 architecture_version·task_kind가 모두 맞을 때만 release를 받는다. 어긋나면 MANIFEST_MISMATCH다. import, registry 재기동, `FL_MODEL_VARIANT` 고정이 모두 이 검사를 지난다.
 - **소비자.** C(coordinator registry·import, FL client의 release 검사)는 schema_version을 보고 v1·v2 둘 다 검증한다. B의 runtime·release 설치는 G를 runtime에 연결할 때(OQ24) v2를 받게 바꾼다. 그 전에는 v2 release를 VERSION_MISMATCH로 거부하므로 v3 가중치를 다음 방문 모델 자리에 설치하는 일이 없다.

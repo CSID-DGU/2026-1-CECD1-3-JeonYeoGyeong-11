@@ -1,0 +1,2 @@
+INVALID_ENUM_VALUE
+v2의 task_kind는 add_to_cart 하나다. 다음 방문 모델(architecture_version 1·2)은 v1에 싣는다(D0039).
