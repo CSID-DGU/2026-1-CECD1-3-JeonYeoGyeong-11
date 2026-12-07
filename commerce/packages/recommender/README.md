@@ -5,7 +5,7 @@
 
 ## 판매자 runtime
 - `feature_store.py`: 판매자 특징 원장(features.sqlite). 구매 이벤트는 ID·본문으로 한 번만 반영하고 다른 본문은 DUPLICATE_EVENT, 카탈로그는 source_seq 역순을 무시하고 같은 순번·다른 본문을 거부한다. 반영과 feature_epoch 증가가 한 트랜잭션이며, 지난 epoch의 snapshot을 다시 읽을 수 있다.
-- `serving.py`: 서비스 모델 등록(architecture_version 1 = text_only = harex.T_lm.v1, 2 = text_relation = harex.R_lm.v1), manifest 생성, `shared.<키>` 텐서 이름, 정규 npz(같은 텐서 → 같은 바이트), release 폴더 읽기·쓰기, 설치된 frozen 인코더(`FrozenText`).
+- `serving.py`: 서비스 모델 등록(architecture_version 1 = text_only = harex.T_lm.v1, 2 = text_relation = harex.R_lm.v1, 3 = kiosk_cart = kiosk.S2_G.v1), variant별 manifest 버전(`manifest_schema`: kiosk_cart는 `shared_model_manifest.v2`, 1·2는 v1)과 전처리 값(`preprocessing_for`), manifest 생성, `shared.<키>` 텐서 이름, 정규 npz(같은 텐서 → 같은 바이트), release 폴더 읽기·쓰기, 설치된 frozen 인코더(`FrozenText`).
 - `seller_runtime.py`: A의 ingest(purchase_event v1·v2)·upsert·predict_local(v1 fallback 순서는 interfaces.md §4, v2 장바구니는 §4.2), C의 get_shared_manifest·export_shared_state·get_local_data_ref·train_round·install_release.
   - 모델 파일: `{model_dir}/base/{variant}/{model_version}/`(release.json·manifest.json·weights.npz)와 `CURRENT`. 검증을 모두 통과한 release만 임시 폴더→이름 바꾸기→CURRENT 순으로 반영하므로 실패하면 이전 base가 계속 서빙한다.
   - frozen 인코더는 B 설치물로 `{model_dir}/frozen_text/`에 둔다(model-lab.md §6.6). 없으면 모델을 쓰지 않고 fallback만 한다.

@@ -121,8 +121,6 @@ B의 seller runtime이 원장·catalog snapshot과 후보를 한 번 고정한�
 - fallback_reason은 `no_shared_model`(설치된 base가 없음), `no_seller_history`, `unknown_cart_items` 중 하나다. `unknown_cart_items`의 최소 규칙은 위와 같다. 카탈로그에 없거나 비활성인 ID를 빼고 남은 담은 메뉴가 없으면 이 값이다. B는 모델이 담은 메뉴를 하나도 다루지 못할 때도 이 값을 쓸 수 있다(세부는 B 몫, OQ22). 사유가 겹치면 `no_shared_model`을 `unknown_cart_items`보다 먼저 쓴다. 계약은 셋을 받지만 B의 장바구니 모델은 `no_seller_history`를 쓰지 않는다(D0038). 장바구니에서 query를 만드는 방법은 B가 정한다(OQ22).
 - fallback 순위는 담은 메뉴를 뺀 활성 카탈로그의 로컬 인기순, 동점 ID순이다. `unknown_cart_items`일 때도 같다.
 - 매장 주문(키오스크·POS)의 `commerce_order.v2`·`purchase_event.v2`는 v1에서 `customer_id_local`을 뺐다. `purchase_event.v2`는 live만이라 source는 `live`, seller_partition은 `platform_seller`, time.kind는 `absolute`, order_rank는 `null` 하나씩만 받는다. B가 수집하기 전에 검증기가 다른 값을 막는다. `purchase_event_id`는 v1과 같은 식(seller_id, source, basket_id_local)이다.
-- B를 부르는 자리(A → B, OQ24): v2 장바구니도 v1과 같은 `predict_local`로 부른다. B는 요청의 schema_version으로 경로를 고른다. `recommendation_request.v2`는 설치된 `kiosk_cart` base(C의 FL client나 `install --variant kiosk_cart`로 설치한 `shared_model_manifest.v2` release, D0039 §5)로 답하고 `model_variant` 인자는 무엇도 고르지 않는다. `mode=personalized`는 `NOT_FOUND`다(개인화 끔). v1 요청에 `model_variant=kiosk_cart`를 주면 ValueError이므로 v1 경로는 `text_only`·`text_relation`을 그대로 넘긴다. C의 `FL_MODEL_VARIANT=kiosk_cart` 같은 FL 설정 값을 v1 호출에 넘기지 않는다.
-- v1에서 v2로 옮길 때 이미 `purchase_event.v1`로 보낸 주문을 v2로 다시 보내지 않는다. 두 버전의 `purchase_event_id`가 같은 식이라 B가 `DUPLICATE_EVENT`로 거부한다.
 - `commerce_order.v2`의 `idempotency_key`는 키오스크·POS가 요청이나 주문마다 임의로 만든다. 전화번호·카드·회원번호 같은 구매자 정보를 넣거나 그것으로 만들지 않는다.
 
 ## 5. B ↔ C 모델과 파일
