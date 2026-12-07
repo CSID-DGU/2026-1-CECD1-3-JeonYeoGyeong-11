@@ -26,6 +26,20 @@ class FromEvent(unittest.TestCase):
             basket = basket_from_event(contract_event(name))
             self.assertEqual((basket.time_kind, basket.order_rank), (kind, rank), name)
 
+    def test_a_v2_store_order_converts_without_a_buyer(self):
+        for name in ("kiosk_completed.json", "kiosk_one_menu.json"):
+            event = json.loads((CONTRACT_FIXTURES / "purchase_event.v2" / "valid" / name).read_text(encoding="utf-8"))
+            basket = basket_from_event(event)
+            self.assertIsNone(basket.customer_id_local, name)
+            self.assertEqual((basket.source, basket.time_kind, basket.order_rank), ("live", "absolute", None))
+            self.assertEqual(basket.basket_id_local, event["basket_id_local"])
+            self.assertEqual(basket.item_ids, {i["item_id_local"] for i in event["items"]})
+        # a v2 body with a buyer field is refused by the v2 schema, not read as v1
+        event = dict(event, customer_id_local="guest-990001")
+        with self.assertRaises(ContractError) as caught:
+            basket_from_event(event)
+        self.assertEqual(caught.exception.code, "UNKNOWN_FIELD")
+
     def test_live_keeps_quantity_and_utc_time(self):
         basket = basket_from_event(live_events()[0])
         self.assertEqual(basket.time_value, datetime(2026, 9, 10, 1, 0, tzinfo=timezone.utc))

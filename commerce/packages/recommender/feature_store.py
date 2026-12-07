@@ -93,7 +93,7 @@ class FeatureStore:
             return self._epoch(db)
 
     def ingest_event(self, event: Payload) -> bool:
-        """Store one purchase_event.v1. True if it was new, False for an identical replay."""
+        """Store one purchase_event.v1 or .v2 (no buyer). True if it was new, False for an identical replay."""
         basket = basket_from_event(event)  # schema, ID rule and per-source rules
         if basket.seller_id != self.seller_id:
             raise ContractError("FORBIDDEN", "/seller_id")

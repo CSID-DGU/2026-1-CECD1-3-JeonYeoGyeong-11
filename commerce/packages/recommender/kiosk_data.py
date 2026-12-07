@@ -51,6 +51,10 @@ POSITION_COLUMNS = ("pop_pct",) + tuple("dp_" + d for d in DAYPARTS) + ("solo_re
 N_POSITION = len(POSITION_COLUMNS)
 VALIDATION_SHARE = 10  # one held-out order in ten
 MIN_VALIDATION_ORDERS = 20  # qualifying orders a store needs before any is held out
+# The name of what this module outputs for G (orders, cart examples, StoreCounts, position_raw and the
+# constants above). It is part of the v3 manifest's preprocessing_version (serving.preprocessing_for), so
+# a change to any of these outputs needs a new value, as for z_cache.PREPROCESSING_VERSION.
+KIOSK_FEATURES_VERSION = "kiosk_features.v1"
 
 
 def uniform(purpose: str, seed: int, entity) -> float:
@@ -103,6 +107,33 @@ def orders_from_baskets(baskets: Iterable, known_items: Iterable[str] | None = N
         local = local_time(b.time_value)
         out.append(KioskOrder(b.basket_id_local, items, local.date().toordinal(), local.hour))
     return out
+
+
+@dataclass(frozen=True)
+class LedgerBasket:
+    """What G reads of one ledger basket: the order, not the buyer (D0036, D0038)."""
+    basket_id_local: str
+    time_kind: str
+    time_value: object
+    item_ids: frozenset
+
+
+def orders_from_ledger(baskets: Iterable, known_items: Iterable[str] | None = None,
+                       local_time: Callable[[datetime], datetime] = kst_time) -> list[KioskOrder]:
+    """The store's KioskOrders from its ledger (purchase_event.v1 live and v2 baskets alike), by
+    basket only: each basket is first reduced to a LedgerBasket (basket id, time, items), so no
+    buyer field (customer_id_local, a v1 guest-<ticket> included) is read or passed on.
+    Relative-time baskets are skipped (they have no calendar day).
+
+    The ledger is unique per (source, basket_id_local) (purchase_event_id), not per
+    basket_id_local: a live order keeps its basket ID as the order ID and a basket of another
+    source (a replay) becomes "<source>:<basket_id_local>", so a replay basket that shares a
+    live basket's ID is a separate order. Every basket's day and hour are local_time's (KST
+    in the service, also for a replay basket)."""
+    rows = [LedgerBasket(b.basket_id_local if b.source == "live" else "%s:%s" % (b.source, b.basket_id_local),
+                         b.time_kind, b.time_value, frozenset(b.item_ids))
+            for b in baskets if b.time_kind == "absolute"]
+    return orders_from_baskets(rows, known_items, local_time)
 
 
 def daypart(hour: int) -> int:

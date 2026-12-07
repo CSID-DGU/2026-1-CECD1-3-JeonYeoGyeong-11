@@ -73,12 +73,28 @@ class Structure(unittest.TestCase):
             with self.assertRaises(ValueError):
                 replace(SMALL, **bad)
 
-    def test_v3_is_not_a_service_release(self):
+    def test_v3_is_the_kiosk_cart_service_architecture(self):
         from commerce.packages.recommender import serving
-        self.assertNotIn(3, serving.SERVICE_ARCHITECTURES)
-        self.assertEqual(serving.TASK_KIND, "next_purchase")
-        self.assertNotIn(3, serving.VARIANT_OF_ARCHITECTURE)
-        self.assertNotIn(kg.KIOSK_VARIANT, serving.VARIANT_OF_ARCHITECTURE.values())
+        self.assertIs(serving.SERVICE_ARCHITECTURES[3], kg.KIOSK_ARCHITECTURES[3])
+        self.assertEqual(serving.VARIANT_OF_ARCHITECTURE[3], kg.KIOSK_VARIANT)
+        self.assertEqual(kg.KIOSK_VARIANT, "kiosk_cart")
+        arch = serving.architecture_for("kiosk_cart")
+        self.assertTrue(arch.kiosk)
+        self.assertEqual((arch.version, serving.task_kind(arch.config)), (3, "add_to_cart"))
+        self.assertEqual(serving.task_kind(serving.SERVICE_ARCHITECTURES[1]), "next_purchase")
+        self.assertTrue(serving.preprocessing_for(arch.config).startswith(kd.KIOSK_FEATURES_VERSION + "+"))
+        # a kiosk config never serves a next-purchase variant, nor the other way round
+        with self.assertRaises(ValueError):
+            serving.architecture_for("text_only", {1: kg.KIOSK_ARCHITECTURES[3]}, {1: "text_only"})
+        with self.assertRaises(ValueError):
+            serving.architecture_for("kiosk_cart", {3: serving.SERVICE_ARCHITECTURES[1]}, {3: "kiosk_cart"})
+        model = serving.build_model(SMALL)
+        self.assertIsInstance(model, kg.KioskG)
+        tensors = serving.shared_tensors(model)
+        self.assertEqual(list(tensors), list(kg.tensor_names(model).values()))
+        other = serving.build_model(SMALL, seed=5)
+        serving.load_shared(other, tensors)
+        self.assertTrue(all(torch.equal(v, model.state_dict()[k]) for k, v in other.state_dict().items()))
 
 
 class Network(unittest.TestCase):
