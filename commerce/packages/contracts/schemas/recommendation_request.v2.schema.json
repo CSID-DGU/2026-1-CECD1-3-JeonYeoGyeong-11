@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fedcommerce.local/schemas/recommendation_request.v2.schema.json",
+  "title": "recommendation_request.v2",
+  "description": "A → B 매장(키오스크·POS) 추천 요청(D0036, OQ21). 입력은 담은 메뉴뿐이고 구매자 식별자는 없다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "seller_id",
+    "as_of",
+    "cart_item_ids",
+    "candidate_item_ids",
+    "top_n"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "recommendation_request.v2"
+    },
+    "seller_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "description": "CONTRACTS.md R6"
+    },
+    "as_of": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
+      "description": "CONTRACTS.md A1~A4. 생략·null 금지"
+    },
+    "cart_item_ids": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+        "description": "CONTRACTS.md R6"
+      },
+      "description": "매장(키오스크·POS)에서 지금 담은 메뉴(D0036). 구매자를 나타내는 값은 없다. 비어 있으면 모델을 부르지 않는다"
+    },
+    "candidate_item_ids": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "uniqueItems": true,
+      "maxItems": 50000,
+      "default": null,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+        "description": "CONTRACTS.md R6"
+      },
+      "description": "null이면 B가 listing_status=active 전체에서 담은 메뉴를 뺀 것을 후보로 삼는다. 목록을 주면 담은 메뉴를 넣지 않는다"
+    },
+    "top_n": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 1000,
+      "default": null
+    }
+  }
+}

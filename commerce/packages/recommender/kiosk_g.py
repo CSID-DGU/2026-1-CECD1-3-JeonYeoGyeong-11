@@ -84,7 +84,7 @@ class KioskConfig:
 
 # Immutable registry (model-lab.md §6): a number never changes meaning once used.
 KIOSK_ARCHITECTURES = {3: KioskConfig()}
-KIOSK_VARIANT = "kiosk_g"
+KIOSK_VARIANT = "kiosk_cart"  # D0038 / OQ25 model_variant name
 
 
 class _Scaler(nn.Module):

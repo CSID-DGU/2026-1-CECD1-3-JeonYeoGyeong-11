@@ -1,0 +1,24 @@
+{
+  "schema_version": "commerce_order.v2",
+  "seller_id": "seller-a",
+  "order_id": "order-101",
+  "idempotency_key": "kiosk-req-101",
+  "status": "requested",
+  "status_version": 1,
+  "created_at": "2026-11-17T03:00:00Z",
+  "completed_at": null,
+  "cancelled_at": null,
+  "currency": "KRW",
+  "items": [
+    {
+      "item_id_local": "item-42",
+      "quantity": 2,
+      "unit_price_minor": 3500
+    },
+    {
+      "item_id_local": "item-07",
+      "quantity": 1,
+      "unit_price_minor": 12000
+    }
+  ]
+}
