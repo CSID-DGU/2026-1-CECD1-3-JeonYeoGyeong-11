@@ -9,7 +9,7 @@ menu's score is how much higher the model ranks it after those orders than after
 other recent orders (mean 1/rank, the cart's menus left out): the model's ranking is mostly the
 same for every basket in a small store, and the difference is what this cart adds. This reads
 B's public API only. When B scores a cart directly (recommendation_request.v2, D0037; the
-kiosk model G, D0038) this indirection goes away.
+kiosk model G, D0038, not merged yet: !107) this indirection goes away.
 
 Nothing about a person is read or shown: the input is order baskets, and the screen gets a
 count of orders. A pick is shown only when MIN_ORDERS of the cart's orders have it in their
