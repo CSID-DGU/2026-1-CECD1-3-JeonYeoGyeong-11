@@ -438,14 +438,14 @@ class Release(Base):
                                          model_variant=KIOSK)
         self.assertEqual(caught.exception.code, "VERSION_MISMATCH")
         self.assertIsNone(self.runtime._handles[KIOSK])
-        # a next-purchase base in a v2 manifest: the contract allows it, B builds and installs v1
+        # a next-purchase base in a v2 manifest: v2 allows only add_to_cart, so the schema refuses it
         from commerce.packages.recommender.tests.test_seller_runtime import release_for
         r_release, r_manifest, r_tensors = release_for(self.runtime, "text_relation", "base-1")
         r_v2 = rehash(r_manifest, schema_version="shared_model_manifest.v2")
         with self.assertRaises(ContractError) as caught:
             self.runtime.install_release(dict(r_release, manifest_hash=r_v2["manifest_hash"]), r_v2, r_tensors,
                                          model_variant="text_relation")
-        self.assertEqual(caught.exception.code, "VERSION_MISMATCH")
+        self.assertEqual(caught.exception.code, "INVALID_ENUM_VALUE")
         self.assertIsNone(self.runtime._handles["text_relation"])
         self.runtime.install_release(release, manifest, tensors, model_variant=KIOSK)
         self.assertEqual(self.runtime._handles[KIOSK].manifest["schema_version"], "shared_model_manifest.v2")
