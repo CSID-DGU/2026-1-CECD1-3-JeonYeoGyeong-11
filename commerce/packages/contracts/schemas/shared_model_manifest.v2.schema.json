@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fedcommerce.local/schemas/shared_model_manifest.v2.schema.json",
   "title": "shared_model_manifest.v2",
-  "description": "B가 생성하는 라운드 무관 모델 기술서. v1과 필드가 같고 task_kind에 add_to_cart(키오스크 모델 G)를 더했다. 기준: interfaces.md §5, D0039.",
+  "description": "B가 생성하는 라운드 무관 모델 기술서. v1과 필드가 같고 task_kind는 add_to_cart(키오스크 모델 G) 하나다. 다음 방문 모델은 v1을 쓴다. 기준: interfaces.md §5, D0039.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -25,10 +25,9 @@
     },
     "task_kind": {
       "enum": [
-        "next_purchase",
         "add_to_cart"
       ],
-      "description": "next_purchase는 다음 방문 모델(D0003, architecture_version 1·2), add_to_cart는 담은 메뉴에 더할 메뉴(D0038 G, architecture_version 3). 짝은 contracts/types.py VARIANT_TASK_KIND(D0039)"
+      "description": "add_to_cart는 담은 메뉴에 더할 메뉴(D0038 G, architecture_version 3). 다음 방문 모델(next_purchase, architecture_version 1·2)은 v1에 싣는다. 짝은 contracts/types.py VARIANT_TASK_KIND(D0039)"
     },
     "preprocessing_version": {
       "type": "string",
