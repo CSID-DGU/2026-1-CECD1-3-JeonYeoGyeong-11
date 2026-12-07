@@ -61,6 +61,18 @@ X3_REQUIRED = ("UNKNOWN_FIELD", "MISSING_REQUIRED_FIELD", "INVALID_ENUM_VALUE")
 X3_NO_ENUM_CONTRACTS = {"recommendation_request.v1", "recommendation_request.v2", "round_config.v1", "model_release.v1"}
 X3_SUBSTITUTE = "VERSION_MISMATCH"
 
+# D0039: the shared_model_manifest versions a consumer may receive, oldest first.
+MANIFEST_CONTRACTS = ("shared_model_manifest.v1", "shared_model_manifest.v2")
+
+
+def manifest_contract(manifest: Any) -> str:
+    """The contract to check a shared_model_manifest against: its own schema_version when that is
+    a known version, else the newest one, whose check then reports what is wrong (an unknown
+    version as VERSION_MISMATCH, a missing one as MISSING_REQUIRED_FIELD)."""
+    version = manifest.get("schema_version") if isinstance(manifest, dict) else None
+    return version if version in MANIFEST_CONTRACTS else MANIFEST_CONTRACTS[-1]
+
+
 CONDITIONAL_KEYWORDS = {"allOf", "anyOf", "if", "then", "else", "not"}
 
 
@@ -220,7 +232,7 @@ def _semantic_errors(contract: str, payload: Any) -> List[Tuple[str, str, str]]:
         if isinstance(clip, (int, float)) and len(keys) * round(clip * 2 ** 20) > 2 ** 31 - 1:
             out.append(("SCHEMA_INVALID", "/clip", "N x rint(clip x 2^20)이 2^31 - 1보다 커서 합이 감긴다"))
 
-    if contract in ("shared_model_manifest.v1", "delta_manifest.v1"):
+    if contract in MANIFEST_CONTRACTS + ("delta_manifest.v1",):
         tensors = payload.get("tensors") or []
         names = [t.get("name") for t in tensors if isinstance(t, dict)]
         if _dup(names) is not None:

@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+매장 인기·짝 기억 같은 local.* 텐서는 manifest에 싣지 않는다(공유 경계, D0038).

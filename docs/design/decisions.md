@@ -340,6 +340,24 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
 
 근거: 매장에는 구매자 식별자가 없어 D0036 전의 서비스 모델(고객 이력 query)을 그대로 쓸 수 없다. 같은 뼈대에 장바구니만 넣으면 매장의 함께 산 메뉴 규칙보다 낮았다(OQ22). 연구에서 매장 통계를 모델의 부품으로 넣은 G는 HAREX 방식과 F보다 높았고, 새 매장에서는 매장 혼자 학습한 모델보다 높았다(val, test 전). 공유하는 것은 가중치뿐이고 매장 통계는 매장 안에 남으므로 D0017·D0036의 경계를 바꾸지 않는다. 공개 제출물은 이 저장소의 `main`뿐이라, 평가자가 볼 수 있도록 공개 데이터의 집계 표를 results.md에 둔다. A·B·C 사람 각자가 이 결정의 MR에서 Approve를 누른다(D0028).
 
+## D0039 · 키오스크 모델 G의 release는 `shared_model_manifest.v2`로 싣고, variant `kiosk_cart`는 architecture_version 3·task_kind `add_to_cart`다 (OQ25)
+
+2026-12-07 C 제안(사람 결정). D0038의 계약 쪽을 정하고 OQ25를 닫는다. 모델 G의 구조와 학습은 D0038 그대로다.
+
+- **manifest v2.** `shared_model_manifest.v2`는 v1과 필드가 같고, task_kind만 `next_purchase`·`add_to_cart` 둘 중 하나다. v1(task_kind는 `next_purchase` 하나)은 지우지 않는다. 실험실과 지금 서비스의 release(architecture_version 1·2)는 v1을 그대로 쓴다.
+- **variant 표.** `text_only` = 1 = `next_purchase`, `text_relation` = 2 = `next_purchase`, `kiosk_cart` = 3(`kiosk.S2_G.v1`) = `add_to_cart`. 표는 contracts의 `types.py` 한 곳에 둔다(`VARIANT_ARCHITECTURE`, `VARIANT_TASK_KIND`). `kiosk_cart` release는 v1에 `add_to_cart`가 없으므로 v2로만 싣는다.
+- **짝 검사.** coordinator는 registry가 맡은 variant와 manifest의 architecture_version·task_kind가 모두 맞을 때만 release를 받는다. 어긋나면 MANIFEST_MISMATCH다. import, registry 재기동, `FL_MODEL_VARIANT` 고정이 모두 이 검사를 지난다.
+- **소비자.** C(coordinator registry·import, FL client의 release 검사)는 schema_version을 보고 v1·v2 둘 다 검증한다. B의 runtime·release 설치는 G를 runtime에 연결할 때(OQ24) v2를 받게 바꾼다. 그 전에는 v2 release를 VERSION_MISMATCH로 거부하므로 v3 가중치를 다음 방문 모델 자리에 설치하는 일이 없다.
+- **그대로인 것.**
+  - `delta_manifest.v1`: task_kind가 없고 base manifest_hash로 묶이므로 그대로다.
+  - `round_config.v1`: `n_neg`는 필수로 남는다. G는 후보 전체 softmax라 v3 학습은 이 값을 읽지 않는다.
+  - `model_release.v1`과 보호 메시지(D0026).
+  - tensor 이름 규칙(`shared.<영숫자·_>`, 128자 이하): G가 공유하는 tensor 21개(위치 특징 scaler `pos_scaler_mean`·`pos_scaler_std` 포함, D0038대로 학습하지 않아 delta 0)가 이 규칙에 든다.
+- **preprocessing_version·text_artifact_hash.** 형식은 v1과 같다. text_artifact_hash는 v1·v2와 같은 규칙이다(같은 MiniLM 인코더, [모델 경계](model.md) §2). preprocessing_version 값은 B가 정하고, 위치 특징 8열의 정의가 바뀌면 바꾼다. scaler 값은 tensor이므로 manifest_hash와 weights 해시에 이미 묶인다.
+- **정하지 않은 것.** v3 공통 base와 scaler를 어느 공개 데이터로 만들지(D0028의 Instacart 규칙과의 관계)는 D0038 쪽에서 따로 정한다. 서비스의 기본 variant를 `kiosk_cart`로 바꾸는 것은 B가 runtime에 G를 연결한 뒤 A가 한다. coordinator 한 실행은 variant 하나만 모으므로([인터페이스](interfaces.md) §5), 서비스 FL을 `kiosk_cart`로 바꾸면 그 실행에서 1·2의 서비스 FL은 멈춘다.
+
+근거: v1의 task_kind를 넓히면 v1만 아는 소비자(지금의 B runtime)가 `add_to_cart` release를 v1로 받아 다음 방문 모델 자리에 설치할 수 있다. 새 버전으로 나누면 모르는 소비자는 버전에서 거부한다. D0037이 고객 없는 요청을 v2로 나눈 것과 같다. 필드는 v1과 같게 두어 B와 C가 고칠 곳을 줄였다. variant 표를 계약 한 곳에 두면 coordinator·client·runtime이 같은 대응을 쓴다. A·B·C 사람 각자가 이 결정의 MR에서 Approve를 누른다(D0028).
+
 ## 초기 공통 코드에서 고정한 경계
 
 PR #3은 공통 import·Protocol·dataclass·예외를 정하고, A lifespan이 판매자 runtime 하나를 만들고 C client에 같은 runtime/jobs를 주입하도록 했다. runtime은 동기 API, start/stop은 async이며 학습 작업은 판매자별 단일 background 실행기로 보낸다. worker는 판매자당 1개다.

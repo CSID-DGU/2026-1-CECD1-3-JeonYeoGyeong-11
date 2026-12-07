@@ -1,5 +1,5 @@
 # 인터페이스 계약
-갱신: 2026-09-24 · D0017~D0021 · 소유: C, 생산자/소비자 공동 검토
+갱신: 2026-12-07 · D0017~D0021, D0037, D0039 · 소유: C, 생산자/소비자 공동 검토
 
 ## 1. 공통 기준과 계약 목록
 
@@ -17,6 +17,7 @@ JSON 필드·타입은 commerce/packages/contracts/schemas/의 같은 이름 파
 | recommendation_request.v2 / recommendation.v2 | A ↔ B 담은 메뉴로 하는 매장(키오스크·POS) 추천(D0037, §4.2) | 판매자 로컬 |
 | contract_error.v1 | 공통 거부 응답 | 원문·비밀을 detail에 넣지 않음 |
 | shared_model_manifest.v1 | B → C 모델 구조 | 상품·고객축 없는 공통 구조 |
+| shared_model_manifest.v2 | B → C 모델 구조. task_kind에 `add_to_cart`(키오스크 모델 G, D0039, §5) | v1과 같음 |
 | round_config.v1 | C → 판매자 학습 설정 | 기준 모델과 라운드 |
 | delta_manifest.v1 | 판매자 FL client가 B의 TrainingResult(shared_delta·metrics·completed)로 작성 | 업데이트의 구조·완료 여부 |
 | round_submission.v1 | 판매자 → C | 합성 평문 모드의 manifest·metrics·바이트 설명 |
@@ -125,6 +126,16 @@ B의 seller runtime이 원장·catalog snapshot과 후보를 한 번 고정한�
 ## 5. B ↔ C 모델과 파일
 
 shared_model_manifest는 architecture_version, task_kind, preprocessing_version, text_artifact_hash, tensors와 manifest_hash를 고정한다. B가 생성하고 C가 전송·배포를 검증한다. 현재 프로젝트의 shared tensor는 모두 float32다. schema에 더 넓은 dtype이 있어도 이 구현 경로는 float32만 허용한다.
+
+manifest의 버전은 schema_version으로 고른다(D0039). v1은 task_kind가 `next_purchase` 하나이고, v2는 필드가 같으며 task_kind로 `next_purchase`·`add_to_cart`를 받는다. variant마다 architecture_version과 task_kind가 정해져 있다(`commerce/packages/contracts/types.py`의 `VARIANT_ARCHITECTURE`·`VARIANT_TASK_KIND`).
+
+| model_variant | architecture_version | task_kind | manifest |
+| --- | --- | --- | --- |
+| text_only | 1 | next_purchase | v1 또는 v2 |
+| text_relation | 2 | next_purchase | v1 또는 v2 |
+| kiosk_cart | 3 (`kiosk.S2_G.v1`, D0038) | add_to_cart | v2만 |
+
+C는 registry가 맡은 variant와 manifest의 architecture_version·task_kind가 모두 맞는 release만 받고, 어긋나면 MANIFEST_MISMATCH로 거부한다. 소비자가 모르는 manifest 버전은 VERSION_MISMATCH로 거부한다. round_config.v1의 `n_neg`는 필수로 남지만 architecture_version 3의 학습은 읽지 않는다.
 
 round_config.model_version은 **라운드 시작 기준 모델**이다. 집계 성공 후 새 model_version을 발급한다. 같은 버전의 가중치를 나중에 바꾸지 않는다. round_config/manifest의 architecture/hash가 다르면 학습을 시작하지 않는다. 스텝·배치 의미는 [모델 경계](model.md) §6을 따른다.
 
