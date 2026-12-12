@@ -1,0 +1,2 @@
+SCHEMA_INVALID
+tensors 안에서 name이 중복됐다. v1과 같은 의미 검사를 v2에도 한다(D0039).

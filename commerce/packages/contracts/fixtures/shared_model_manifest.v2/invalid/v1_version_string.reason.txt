@@ -1,0 +1,2 @@
+VERSION_MISMATCH
+add_to_cart release를 v1 버전 문자열로 보낼 수 없다. v1 소비자가 다음 방문 모델로 받지 않게 v2로만 싣는다(D0039).

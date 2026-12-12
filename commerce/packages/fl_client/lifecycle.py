@@ -36,7 +36,7 @@ import httpx
 
 from commerce.packages.contracts.errors import FeatureNotImplemented, JobBusyError
 from commerce.packages.contracts.ports import RecommenderRuntime, SellerJobExecutor
-from commerce.packages.contracts.types import ModelVariant
+from commerce.packages.contracts.types import VARIANT_ARCHITECTURE, ModelVariant
 from commerce.packages.fl_client import attestation, rounds
 from commerce.packages.fl_client.transport import CoordinatorTransport
 
@@ -63,7 +63,7 @@ class FLClientConfig:
     def __post_init__(self):
         if self.mode not in ("protected", "synthetic_plaintext"):
             raise ValueError("Unknown FL mode")
-        if self.model_variant not in ("text_only", "text_relation"):
+        if self.model_variant not in VARIANT_ARCHITECTURE:  # D0024, D0039
             raise ValueError("Unknown model variant")
         if self.poll_seconds <= 0:
             raise ValueError("poll_seconds must be positive")
