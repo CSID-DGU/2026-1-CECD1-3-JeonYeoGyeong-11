@@ -75,7 +75,7 @@ B는 seller별 RecommenderRuntime 객체를 제공한다. A와 C는 같은 판�
 
 메서드 시그니처와 반환 타입은 `commerce/packages/contracts/ports.py`의 `RecommenderRuntime`과 `types.py`가 기준이다. 아래는 코드에 없는 의미다.
 
-ingest 정상 반환은 영속 반영 완료를 뜻한다. 이미 같은 event ID·본문이면 성공으로 반환하고, 다른 본문이면 DUPLICATE_EVENT다. B는 이벤트 기록·반영 ID·feature_epoch를 같은 특징 DB 트랜잭션으로 갱신한다. catalog의 source_seq는 A의 로컬 outbox 순번이며 같은 상품의 오래된 갱신이 새 값을 덮지 않도록 저장한다. source_seq는 catalog JSON에 임의 추가하지 않는다.
+ingest 정상 반환은 영속 반영 완료를 뜻한다. 이미 같은 event ID·본문이면 성공으로 반환하고, 다른 본문이면 DUPLICATE_EVENT다. D0036 전의 회원 ID(`m-…`)는 같은 사람의 주문을 묶으므로, B는 받을 때와 기존 원장을 열 때 한 번 주문마다 다른 `guest-…`로 바꿔 저장한다(바꾼 본문으로 중복을 판단하고, 옛 ID는 원장 파일에서도 지운다). B는 이벤트 기록·반영 ID·feature_epoch를 같은 특징 DB 트랜잭션으로 갱신한다. catalog의 source_seq는 A의 로컬 outbox 순번이며 같은 상품의 오래된 갱신이 새 값을 덮지 않도록 저장한다. source_seq는 catalog JSON에 임의 추가하지 않는다.
 
 A는 DB 커밋 후 전달을 시도하고 실패하면 pending을 유지한다([인터페이스 계약](interfaces.md) §2). B의 저장소 생성·DDL은 B만 수정하며 A DB에 캐시 테이블을 추가하지 않는다.
 
