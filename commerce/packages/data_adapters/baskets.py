@@ -4,6 +4,11 @@ Every source reaches the same LocalBasket through purchase_event.v1, so the
 offline adapters and a service replay share one conversion. The source
 difference stays visible: absolute vs relative_day time, order_rank, and
 quantity_observed=None where the source never observed quantity.
+
+A store (kiosk·POS) purchase may also arrive as purchase_event.v2 (D0037): live
+only and without a buyer, so its LocalBasket has customer_id_local=None. Code that
+groups by customer (the v1 next-purchase models) leaves such baskets out; the
+kiosk model G reads every basket by basket only (D0038).
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -39,7 +44,7 @@ class LocalBasket:
     source: Source
     seller_id: str
     seller_partition: str
-    customer_id_local: str
+    customer_id_local: str | None  # None: a purchase_event.v2 store order without a buyer
     basket_id_local: str
     purchase_event_id: str
     time_kind: TimeKind
@@ -61,8 +66,11 @@ class Visit:
 
 
 def basket_from_event(event: Payload) -> LocalBasket:
-    """Validate one purchase_event.v1 and convert it; raises ContractError."""
-    check_payload("purchase_event.v1", event)
+    """Validate one purchase_event.v1 or .v2 and convert it; raises ContractError.
+    A v2 event (live only, no buyer) gives customer_id_local=None."""
+    version = event.get("schema_version") if isinstance(event, dict) else None
+    v2 = version == "purchase_event.v2"
+    check_payload("purchase_event.v2" if v2 else "purchase_event.v1", event)
     partition, kind, ranked, quantified = SOURCE_RULES[event["source"]]
     if event["seller_partition"] != partition:
         raise ContractError("SCHEMA_INVALID", "/seller_partition")
@@ -89,7 +97,7 @@ def basket_from_event(event: Payload) -> LocalBasket:
     return LocalBasket(
         source=event["source"], seller_id=event["seller_id"],
         seller_partition=event["seller_partition"],
-        customer_id_local=event["customer_id_local"], basket_id_local=event["basket_id_local"],
+        customer_id_local=None if v2 else event["customer_id_local"], basket_id_local=event["basket_id_local"],
         purchase_event_id=event["purchase_event_id"], time_kind=kind, time_value=value,
         order_rank=event["order_rank"], items=tuple(items),
     )

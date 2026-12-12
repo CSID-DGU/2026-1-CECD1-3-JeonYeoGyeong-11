@@ -38,6 +38,34 @@ seller's job thread calls train_round and install_release through C's client.
 Instacart-style relative-time baskets carry no calendar: the whole relative
 ledger counts as earlier than any live as_of. Absolute-time baskets count only
 before as_of (completed_at < as_of).
+
+Kiosk cart model G (D0038, model.md §9, variant kiosk_cart = architecture_version 3):
+- predict_local routes by the request's schema_version. A recommendation_request.v2
+  is scored by the installed kiosk_cart base and answered with recommendation.v2;
+  model_variant does not choose anything for it. Candidates follow the v1 rules
+  (interfaces.md §4.2) minus the cart. Cart IDs not in the catalog or inactive are
+  ignored; none left, or none with a text, gives unknown_cart_items. No kiosk base
+  gives no_shared_model. When G scores, is_cold_start=false and fallback_reason=null
+  whatever the store's order count (a store with no order scores with the prior's
+  constant and zero position rows). G keeps the cart's last max_items (50) items.
+- The store counts G scores with (popularity, pair memory, position rows) come from
+  the ledger by basket only (kiosk_data.orders_from_ledger: basket id, time, items;
+  v1 live and v2 events alike; the buyer field is never read). Popularity and pair
+  memory count the orders of KST days before the request's as_of day and are recounted
+  at the first request of a new day (or for a new base or catalog): the "nightly
+  refresh" of model.md §9. An order delivered late for an earlier day counts from the
+  next recount. Position rows are counted once per installed base (D0038: at training
+  and at release install), over the orders of KST days before the install day, which
+  base/kiosk_cart/INSTALLED.json keeps across restarts; only a new base or a change of
+  the catalog's text items counts them again.
+- train_round for kiosk_cart builds the cart examples of the pinned snapshot, holds
+  out kiosk_data.split_examples' fixed validation orders and runs kiosk_g.train_store
+  for planned_steps steps (round_config n_neg is unused: G trains a full softmax). The
+  scaler buffers never train, so their delta is exactly 0.
+- has_training_examples (ports.TrainingReadiness) answers by cart examples for
+  kiosk_cart and True (take part as before) for the next-purchase variants.
+- Personalization is off for kiosk_cart; compare_local stays on the two next-purchase
+  variants.
 """
 from collections import Counter
 from contextlib import closing, contextmanager
@@ -62,23 +90,28 @@ from commerce.packages.contracts.ids import canonical_json, manifest_hash, snaps
 from commerce.packages.contracts.types import (
     ComparisonArm, ComparisonResult, ModelVariant, Payload, PersonalizationResult, ServingMode, TensorMap, TrainingResult,
 )
+from commerce.packages.contracts.validate import manifest_contract
 from commerce.packages.data_adapters.baskets import LocalBasket, Visit, customer_visits
 from commerce.packages.data_adapters.text import EmptyProductText, catalog_item_text
 from commerce.packages.data_adapters.validation import check_payload
 from commerce.packages.recommender.examples import customer_examples, query_example
 from commerce.packages.recommender.feature_store import FeatureStore, Snapshot
 from commerce.packages.recommender.harex import HarexConfig, HarexRecommender
+from commerce.packages.recommender import kiosk_data, kiosk_g
 from commerce.packages.recommender.relations import RelationTensors, build_relations
 from commerce.packages.recommender.replay import BUCKETS, progress_bucket, visible_prefix
 from commerce.packages.recommender.serving import (
-    PERSONAL_GROUPS, SERVICE_ARCHITECTURES, VARIANT_OF_ARCHITECTURE, FrozenText, ServiceArchitecture,
-    architecture_for,
-    build_manifest, build_model, canonical_npz, check_tensors, load_shared, read_npz, read_tensors, shared_tensors,
+    PERSONAL_GROUPS, SERVICE_ARCHITECTURES, VARIANT_OF_ARCHITECTURE, FrozenText, ModelConfig, ServiceArchitecture,
+    ServiceModel, architecture_for,
+    build_manifest, build_model, canonical_npz, check_tensors, load_shared, manifest_schema, preprocessing_for, read_npz,
+    read_tensors, shared_tensors,
 )
 from commerce.packages.recommender.training import SellerData, TrainConfig, train, validation_loss
-from commerce.packages.recommender.z_cache import ZCache, preprocessing_version
+from commerce.packages.recommender.z_cache import ZCache
 
-VARIANTS: tuple[ModelVariant, ...] = ("text_only", "text_relation")
+VARIANTS: tuple[ModelVariant, ...] = ("text_only", "text_relation")  # next purchase: v1 requests, compare, personal
+KIOSK: ModelVariant = kiosk_g.KIOSK_VARIANT  # the kiosk cart model G: v2 requests (D0038)
+SERVING_VARIANTS: tuple[ModelVariant, ...] = VARIANTS + (KIOSK,)
 WARM_DEBOUNCE = 0.3  # seconds without a new change before the warm-up runs
 DEFAULT_TOP_N = 10
 FALLBACK_MODEL_VERSION = "popularity.local"  # recommendation.model_version when no base is installed
@@ -105,7 +138,7 @@ class ModelHandle:
     model_version: str
     manifest: Payload
     release: Payload
-    model: HarexRecommender  # eval mode; never trained in place
+    model: ServiceModel  # eval mode; never trained in place (KioskG for kiosk_cart)
     tensors: TensorMap
 
 
@@ -147,6 +180,17 @@ def _parse_time(value: str) -> datetime:
         raise ContractError("SCHEMA_INVALID", "/as_of") from None
 
 
+def _texts(snap: Snapshot) -> dict[str, str]:
+    """item -> product text for the items that have one, by item ID."""
+    texts = {}
+    for item_id, item in sorted(snap.catalog.items()):
+        try:
+            texts[item_id] = catalog_item_text(item)
+        except (EmptyProductText, FeatureNotImplemented):
+            continue  # no text to encode: the item cannot be scored, only listed by fallback
+    return texts
+
+
 def _before(basket: LocalBasket, as_of: datetime) -> bool:
     return basket.time_kind != "absolute" or basket.time_value < as_of
 
@@ -155,6 +199,8 @@ def _visits(baskets: Sequence[LocalBasket], known: set[str]) -> dict[str, list[V
     """Each customer's ordered visits holding only items with a product text."""
     by_customer: dict[str, list[LocalBasket]] = {}
     for basket in baskets:
+        if basket.customer_id_local is None:
+            continue  # a purchase_event.v2 store order has no buyer and no visit history
         kept = tuple(i for i in basket.items if i.item_id_local in known)
         by_customer.setdefault(basket.customer_id_local, []).append(dataclasses.replace(basket, items=kept))
     out = {}
@@ -224,7 +270,7 @@ def round_train_seed(seller_id: str, run_seed: int, round_id: str) -> int:
 class SellerRuntime:
     def __init__(self, seller_id: str, feature_db_path: str | Path, model_dir: str | Path, *,
                  text=None, encoder_dir: str | Path | None = None,
-                 architectures: Mapping[int, HarexConfig] = SERVICE_ARCHITECTURES,
+                 architectures: Mapping[int, ModelConfig] = SERVICE_ARCHITECTURES,
                  variants: Mapping[int, str] = VARIANT_OF_ARCHITECTURE, warm: bool = False,
                  clock=lambda: datetime.now(timezone.utc)):
         if not seller_id:
@@ -249,9 +295,17 @@ class SellerRuntime:
         self._pinned: dict[tuple[str, str], ModelHandle] = {}  # comparison bases other than the serving one
         self._compute = threading.RLock()  # one z / relation / e computation at a time
         self._clock = clock  # the warm-up's "now": live requests use as_of = now
-        for variant in VARIANTS:
+        # G's position rows: ((model_version, install day, catalog items), rows), counted once per
+        # installed base (D0038); its store counts: ((model_version, cutoff day, catalog items), StoreCounts)
+        self._kiosk_position: tuple | None = None
+        self._kiosk_counts_cache: tuple | None = None
+        self._kiosk_installed: tuple[str, int] | None = None  # (model_version, KST install day)
+        for variant in SERVING_VARIANTS:
             self._handles[variant] = self._load_current(variant)
-            self._personal[variant] = self._load_personal(variant, self._handles[variant])
+            self._personal[variant] = self._load_personal(variant, self._handles[variant]) \
+                if variant in VARIANTS else None
+        if self._handles.get(KIOSK) is not None:
+            self._kiosk_installed = self._read_installed(self._handles[KIOSK].model_version)
         self._wake = threading.Event()
         self._idle = threading.Event()
         self._idle.set()
@@ -290,12 +344,7 @@ class SellerRuntime:
         with self._state:
             if self._catalog_cache is not None and self._catalog_cache.epoch == snap.epoch:
                 return self._catalog_cache  # another thread finished it while this one waited
-        texts = {}
-        for item_id, item in sorted(snap.catalog.items()):
-            try:
-                texts[item_id] = catalog_item_text(item)
-            except (EmptyProductText, FeatureNotImplemented):
-                continue  # no text to encode: the item cannot be scored, only listed by fallback
+        texts = _texts(snap)
         text = self._frozen_text()
         items = tuple(texts)
         with closing(ZCache(self.store.path, text, None, text_artifact_hash=text.text_artifact_hash)) as cache:
@@ -336,10 +385,14 @@ class SellerRuntime:
         with self._state:
             if model_variant not in self._manifests:
                 self._manifests[model_variant] = build_manifest(
-                    arch, self._frozen_text().text_artifact_hash, preprocessing_version())
+                    arch, self._frozen_text().text_artifact_hash, preprocessing_for(arch.config))
             return json.loads(json.dumps(self._manifests[model_variant]))
 
     def _check_manifest(self, variant: ModelVariant, manifest: Payload, release: Payload) -> None:
+        # D0039: kiosk_cart travels as shared_model_manifest.v2 and only so; text_only and
+        # text_relation stay v1. Another version is refused before any hash comparison.
+        if manifest.get("schema_version") != manifest_schema(self._arch(variant).config):
+            raise ContractError("VERSION_MISMATCH", "/schema_version")
         if manifest_hash(manifest) != manifest["manifest_hash"] or release["manifest_hash"] != manifest["manifest_hash"]:
             raise ContractError("MANIFEST_MISMATCH", "/manifest_hash")
         # Equal hashes mean the same architecture, tensor names and shapes, text artifact and
@@ -373,13 +426,34 @@ class SellerRuntime:
             self.load_errors[variant] = "%s: %s" % (type(error).__name__, error)
             return None
 
+    def _installed_path(self) -> Path:
+        return self._base_dir(KIOSK) / "INSTALLED.json"
+
+    def _write_installed(self, version: str, day: int) -> tuple[str, int]:
+        path = self._installed_path()
+        tmp = path.with_name("INSTALLED.%s" % uuid.uuid4().hex)
+        tmp.write_bytes(canonical_json({"model_version": version, "kst_day": int(day)}))
+        os.replace(tmp, path)
+        return version, int(day)
+
+    def _read_installed(self, version: str) -> tuple[str, int]:
+        """The KST day the CURRENT kiosk_cart base was installed. A base installed without the
+        record (or a record of another version) counts from the day it is first loaded."""
+        try:
+            record = json.loads(self._installed_path().read_text(encoding="utf-8"))
+            if record.get("model_version") == version:
+                return version, int(record["kst_day"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return self._write_installed(version, kiosk_data.kst_time(self._clock()).date().toordinal())
+
     def install_release(self, release: Payload, manifest: Payload, tensors: TensorMap, *,
                         model_variant: ModelVariant = "text_relation") -> None:
         """Install decoded release tensors. C's fl_client (verify_release) has already checked the
         downloaded bytes against release.weights_sha256; B checks the descriptor and manifest
         against its own package and every tensor's name, shape, dtype and finiteness."""
         check_payload("model_release.v1", release)
-        check_payload("shared_model_manifest.v1", manifest)
+        check_payload(manifest_contract(manifest), manifest)  # v1 or v2 by its schema_version (D0039)
         arch = self._arch(model_variant)
         self._check_manifest(model_variant, manifest, release)
         tensors = {name: np.asarray(array) for name, array in tensors.items()}
@@ -415,6 +489,9 @@ class SellerRuntime:
             pointer = base_dir / ("CURRENT.%s" % uuid.uuid4().hex)
             pointer.write_text(version, encoding="utf-8")
             os.replace(pointer, base_dir / "CURRENT")
+            if model_variant == KIOSK:  # G's position rows are counted again for the new base (D0038)
+                self._kiosk_installed = self._write_installed(
+                    version, kiosk_data.kst_time(self._clock()).date().toordinal())
             self._handles[model_variant] = handle
             self._personal[model_variant] = self._load_personal(model_variant, handle)
             self.load_errors.pop(model_variant, None)
@@ -574,6 +651,13 @@ class SellerRuntime:
 
     def predict_local(self, request: Payload, *, model_variant: ModelVariant = "text_relation",
                       mode: ServingMode = "auto") -> Payload:
+        """recommendation_request.v1 -> recommendation.v1 with model_variant's base; a
+        recommendation_request.v2 cart -> recommendation.v2 with the kiosk_cart base G, whatever
+        model_variant says (the request's schema_version routes it)."""
+        if isinstance(request, dict) and request.get("schema_version") == "recommendation_request.v2":
+            return self._predict_cart(request, mode)
+        if model_variant == KIOSK:
+            raise ValueError("kiosk_cart answers recommendation_request.v2 carts only")
         check_payload("recommendation_request.v1", request)
         if request["seller_id"] != self.seller_id:
             raise ContractError("FORBIDDEN", "/seller_id")
@@ -583,6 +667,107 @@ class SellerRuntime:
         candidates = self._candidates(request, snap)
         top_n = request["top_n"] if request["top_n"] is not None else DEFAULT_TOP_N
         return self._recommend(request, snap, arch, handle, model, version, candidates, top_n)
+
+    # ------------------------------------------------------------------ A: kiosk cart (v2, D0038)
+
+    def _install_day(self, handle: ModelHandle) -> int:
+        with self._state:
+            installed = self._kiosk_installed
+        if installed is not None and installed[0] == handle.model_version:
+            return installed[1]
+        return kiosk_data.kst_time(self._clock()).date().toordinal()  # not the serving base: count as of now
+
+    def _kiosk_counts(self, handle: ModelHandle, snap: Snapshot, catalog: Catalog,
+                      cutoff_day: int) -> tuple[np.ndarray, kiosk_data.StoreCounts]:
+        """(standardized position rows, StoreCounts) over the catalog's text items.
+
+        Position rows count the orders of KST days before the base's install day, once per
+        installed base (D0038, model.md §9: at training and at release install); they are counted
+        again only when the base or the catalog's text items change. StoreCounts count the orders
+        of KST days before cutoff_day (the nightly refresh) and are kept until the day, the base or
+        the catalog's items change."""
+        install_day = self._install_day(handle)
+        p_key = (handle.model_version, install_day, catalog.items)
+        c_key = (handle.model_version, int(cutoff_day), catalog.items)
+        with self._state:
+            position, counts = self._kiosk_position, self._kiosk_counts_cache
+        if position is not None and position[0] == p_key and counts is not None and counts[0] == c_key:
+            return position[1], counts[1]
+        with self._compute:
+            with self._state:
+                position, counts = self._kiosk_position, self._kiosk_counts_cache
+            if position is None or position[0] != p_key or counts is None or counts[0] != c_key:
+                orders = kiosk_data.orders_from_ledger(snap.baskets, catalog.items)
+                if position is None or position[0] != p_key:
+                    raw, sold = kiosk_data.position_raw([o for o in orders if o.day < install_day], catalog.items)
+                    position = (p_key, handle.model.scaler().apply(raw, sold))
+                if counts is None or counts[0] != c_key:
+                    counts = (c_key, kiosk_data.StoreCounts([o for o in orders if o.day < cutoff_day],
+                                                            catalog.items, cutoff_day, handle.model.config.co_half_life))
+                with self._state:
+                    self._kiosk_position, self._kiosk_counts_cache = position, counts
+        return position[1], counts[1]
+
+    def kiosk_state(self, snap: Snapshot, as_of: datetime, handle: ModelHandle | None = None) -> kiosk_g.StoreState:
+        """What G scores a cart of as_of with: the catalog's text items, their z, the position rows
+        counted at the base's install and the store counts of the days before as_of's KST day."""
+        if handle is None:
+            with self._state:
+                handle = self._handles.get(KIOSK)
+            if handle is None:
+                raise ContractError("NOT_FOUND")
+        catalog = self._catalog(snap)
+        cutoff = kiosk_data.kst_time(as_of).date().toordinal()
+        position, counts = self._kiosk_counts(handle, snap, catalog, cutoff)
+        return kiosk_g.StoreState(catalog.items, catalog.z.numpy(), position, counts)
+
+    def _predict_cart(self, request: Payload, mode: ServingMode) -> Payload:
+        check_payload("recommendation_request.v2", request)
+        if request["seller_id"] != self.seller_id:
+            raise ContractError("FORBIDDEN", "/seller_id")
+        if mode not in ("global", "personalized", "auto"):
+            raise ValueError("mode must be global, personalized or auto")
+        if mode == "personalized":
+            raise ContractError("NOT_FOUND")  # personalization is off for kiosk_cart (model.md §9)
+        with self._state:
+            handle = self._handles.get(KIOSK)
+        snap = self.store.snapshot()
+        as_of = _parse_time(request["as_of"])
+        cart = request["cart_item_ids"]
+        in_cart = set(cart)
+        candidates = [i for i in self._candidates(request, snap) if i not in in_cart]
+        top_n = request["top_n"] if request["top_n"] is not None else DEFAULT_TOP_N
+        active = {i for i, item in snap.catalog.items() if item["listing_status"] == "active"}
+        known_cart = [i for i in cart if i in active]  # D0037: unknown or inactive cart IDs are ignored
+        fallback, scores = None, None
+        if handle is None:
+            fallback = "no_shared_model"
+        elif not known_cart:
+            fallback = "unknown_cart_items"
+        else:
+            state = self.kiosk_state(snap, as_of, handle)
+            if not kiosk_g.cart_indices(state, known_cart, handle.model.config.max_items):
+                fallback = "unknown_cart_items"  # no cart item has a text G could read
+            else:
+                items, values = kiosk_g.score_cart(handle.model, state, known_cart)
+                if not np.isfinite(values).all():
+                    raise RuntimeError("the model produced a non-finite score")
+                scores = dict(zip(items, values.tolist()))
+        if fallback is not None:
+            # Local popularity over baskets before as_of, ties by ID (interfaces.md §4.2).
+            counts = Counter(item for b in snap.baskets if _before(b, as_of) for item in b.item_ids)
+            ranked = sorted(((float(counts[i]), i) for i in candidates), key=lambda p: (-p[0], p[1]))
+        else:
+            ranked = sorted(((scores[i], i) for i in candidates if i in scores), key=lambda p: (-p[0], p[1]))
+        response = {
+            "schema_version": "recommendation.v2", "seller_id": self.seller_id, "as_of": request["as_of"],
+            "cart_item_ids": list(cart),
+            "model_version": handle.model_version if handle is not None else FALLBACK_MODEL_VERSION,
+            "score_semantics": "add_to_cart", "is_cold_start": fallback is not None, "fallback_reason": fallback,
+            "items": [{"item_id_local": i, "score": s} for s, i in ranked[:top_n]],
+        }
+        check_payload("recommendation.v2", response)
+        return response
 
     # ------------------------------------------------------------------ warm-up
 
@@ -619,6 +804,14 @@ class SellerRuntime:
         with self._state:
             handles = [(variant, handle) for variant, handle in self._handles.items() if handle is not None]
         now = self._clock()
+        kiosk = [handle for variant, handle in handles if variant == KIOSK]
+        handles = [(variant, handle) for variant, handle in handles if variant != KIOSK]
+        if kiosk:
+            try:  # a kiosk failure must not skip the next-purchase warm-up below
+                self.kiosk_state(snap, now, kiosk[0])  # z, position rows and today's store counts
+                self.load_errors.pop("warm.kiosk", None)
+            except Exception as error:
+                self.load_errors["warm.kiosk"] = "%s: %s" % (type(error).__name__, error)
         if not handles or not all(_before(b, now) for b in snap.baskets):
             self._catalog(snap)  # z at least; requests with a later cut compute the rest themselves
             return
@@ -693,21 +886,70 @@ class SellerRuntime:
             return out
         return parts(groups[False]), parts(groups[True])
 
+    def has_training_examples(self, local_data_ref: str, model_variant: ModelVariant) -> bool:
+        """ports.TrainingReadiness (OQ20, model.md §9). kiosk_cart: whether the pinned snapshot has an
+        order with two distinct items that have a text, i.e. a cart example; such a store always trains
+        on at least one (kiosk_data.split_examples). The next-purchase variants answer True, so their
+        stores take part as before this check existed."""
+        if model_variant != KIOSK:
+            return True
+        snap = self.store.snapshot(self._parse_ref(local_data_ref))
+        return kiosk_data.has_cart_examples(kiosk_data.orders_from_ledger(snap.baskets, _texts(snap)))
+
+    def _round_base(self, round_config: Payload, model_variant: ModelVariant) -> ModelHandle:
+        with self._state:
+            handle = self._handles.get(model_variant)
+        # The round starts from the base it names, or not at all (model.md §5).
+        if handle is None or handle.model_version != round_config["model_version"]:
+            raise ContractError("NOT_FOUND", "/model_version")
+        if round_config["architecture_version"] != handle.manifest["architecture_version"]:
+            raise ContractError("MANIFEST_MISMATCH", "/architecture_version")
+        if round_config["manifest_hash"] != handle.manifest["manifest_hash"]:
+            raise ContractError("MANIFEST_MISMATCH", "/manifest_hash")
+        return handle
+
+    def _train_kiosk(self, epoch: int, handle: ModelHandle, round_config: Payload) -> TrainingResult:
+        """One kiosk_cart round on the snapshot at epoch (model.md §9): cart examples by basket only,
+        the fixed validation orders held out, kiosk_g.train_store for planned_steps steps."""
+        config = handle.model.config
+        zero = {name: np.zeros_like(array) for name, array in handle.tensors.items()}
+        snap = self.store.snapshot(epoch)
+        catalog = self._catalog(snap)
+        orders = kiosk_data.orders_from_ledger(snap.baskets, catalog.items)
+        ts = kiosk_data.training_set(orders, max_cart=config.max_cart, storeco=config.storeco,
+                                     half_life=config.co_half_life)
+        train_idx, val_idx = kiosk_data.split_examples(self.seller_id, ts.examples)
+        steps = planned_steps(len(train_idx), round_config)
+        if steps == 0:
+            return TrainingResult(zero, {"loss_mean": None, "grad_norm_mean": None}, False)
+        row = {item: k for k, item in enumerate(catalog.items)}
+        z = catalog.z.numpy()[[row[item] for item in ts.catalog]]
+        model = build_model(config)
+        load_shared(model, handle.tensors)  # a training copy; the serving model stays as it is
+        block = kiosk_g.make_block(ts, z, model.scaler(), storeco=config.storeco)
+        _, log = kiosk_g.train_store(model, kiosk_g.shared_state(model), block.take(train_idx),
+                                     batch_size=round_config["batch_size"], lr=float(round_config["learning_rate"]),
+                                     seed=round_train_seed(self.seller_id, round_config["seed"],
+                                                           round_config["round_id"]), steps=steps)
+        after = shared_tensors(model)
+        delta = {name: (after[name] - handle.tensors[name]).astype(np.float32) for name in handle.tensors}
+        val = kiosk_g.validation_loss(model, block.take(val_idx), batch_size=round_config["batch_size"]) \
+            if val_idx else None
+        grad = float(np.mean(log.grad_norms)) if log.grad_norms else None
+        metrics = {"loss_mean": None if val is None or not math.isfinite(val) else float(val),
+                   "grad_norm_mean": None if grad is None or not math.isfinite(grad) else grad}
+        completed = log.steps > 0
+        return TrainingResult(delta if completed else zero, metrics, completed)
+
     def train_round(self, local_data_ref: str, round_config: Payload, *,
                     model_variant: ModelVariant = "text_relation") -> TrainingResult:
         check_payload("round_config.v1", round_config)
         arch = self._arch(model_variant)
         with self._exclusive():
             epoch = self._parse_ref(local_data_ref)
-            with self._state:
-                handle = self._handles.get(model_variant)
-            # The round starts from the base it names, or not at all (model.md §5).
-            if handle is None or handle.model_version != round_config["model_version"]:
-                raise ContractError("NOT_FOUND", "/model_version")
-            if round_config["architecture_version"] != handle.manifest["architecture_version"]:
-                raise ContractError("MANIFEST_MISMATCH", "/architecture_version")
-            if round_config["manifest_hash"] != handle.manifest["manifest_hash"]:
-                raise ContractError("MANIFEST_MISMATCH", "/manifest_hash")
+            handle = self._round_base(round_config, model_variant)
+            if arch.kiosk:
+                return self._train_kiosk(epoch, handle, round_config)
             zero = {name: np.zeros_like(array) for name, array in handle.tensors.items()}
             train_parts, val_parts = self.training_parts(epoch, model_variant, round_config["seed"])
             n_train = sum(len(p.examples) for p in train_parts)
@@ -791,6 +1033,8 @@ class SellerRuntime:
     def personalize_local(self, local_data_ref: str, personal_config: Payload, *,
                           model_variant: ModelVariant = "text_relation") -> PersonalizationResult:
         arch = self._arch(model_variant)
+        if arch.kiosk:
+            raise ValueError("personalization is off for kiosk_cart (model.md §9)")
         unknown = set(personal_config) - set(DEFAULT_PERSONAL)
         if unknown:
             raise ValueError("unknown personal_config keys: %s" % ", ".join(sorted(unknown)))

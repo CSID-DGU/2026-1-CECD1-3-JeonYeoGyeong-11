@@ -28,9 +28,9 @@ network.
 
 Output (Git-ignored runs/): kiosk_weights.pt (the final round's shared state and the
 arm's config) and record.json. The arm F (G without the pair memory) is labelled
-kiosk.S2_F.lab: it is not a registry architecture. release_bundle reads only
-shared_weights.pt of the D0022 variants, so it cannot turn these into a release; v3
-releases wait for OQ25.
+kiosk.S2_F.lab: it is not a registry architecture. release_bundle turns an arm G
+run with the MiniLM encoder into a v3 kiosk_cart release folder (bundle_kiosk); it
+refuses hash-encoder and arm F runs.
 """
 import argparse
 from dataclasses import asdict, replace

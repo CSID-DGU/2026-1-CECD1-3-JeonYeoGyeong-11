@@ -22,7 +22,7 @@ import shutil
 import tempfile
 import uuid
 
-from commerce.packages.contracts.types import ModelVariant
+from commerce.packages.contracts.types import VARIANT_ARCHITECTURE, ModelVariant
 from commerce.packages.recommender.serving import SERVICE_ARCHITECTURES, SERVICE_ENCODER, load_bundle
 from commerce.packages.recommender.text_encoder import EncoderSpec, artifact_files, artifact_hash
 
@@ -96,7 +96,7 @@ def main(argv=None):
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--encoder-dir", type=Path, help="downloaded encoder files of the pinned revision")
     parser.add_argument("--release-dir", type=Path, help="a release folder to install without FL")
-    parser.add_argument("--variant", default="text_relation", choices=("text_only", "text_relation"))
+    parser.add_argument("--variant", default="text_relation", choices=tuple(VARIANT_ARCHITECTURE))
     args = parser.parse_args(argv)
     if args.encoder_dir is None and args.release_dir is None:
         parser.error("give --encoder-dir, --release-dir or both")

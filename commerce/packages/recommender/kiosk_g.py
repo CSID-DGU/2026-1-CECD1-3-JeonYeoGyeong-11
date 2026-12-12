@@ -20,10 +20,10 @@ inputs 0 and no prior term); in the other batches each example's pair memory is 
 with probability cold_combo (0.6). Per batch the torch RNG draws, in this order, the
 cold coin, the network's dropout and the cold_combo mask.
 
-v3 is not a service architecture yet: the manifest's task_kind is `next_purchase` only
-until C's contract change (OQ25), so serving.SERVICE_ARCHITECTURES does not list 3: install's
-architecture_for cannot resolve a v3 manifest, and release_bundle reads only the D0022
-variants' shared_weights.pt (kiosk_lab writes kiosk_weights.pt).
+In the service (OQ24) v3 is serving.SERVICE_ARCHITECTURES[3], variant kiosk_cart, with the
+shared_model_manifest.v2 and task_kind add_to_cart (D0039). The seller runtime scores a
+recommendation_request.v2 cart with score_cart and trains a round with train_store;
+release_bundle turns a kiosk_lab run (kiosk_weights.pt) into a v3 release folder.
 """
 from dataclasses import dataclass, field, replace
 import math
@@ -84,7 +84,7 @@ class KioskConfig:
 
 # Immutable registry (model-lab.md §6): a number never changes meaning once used.
 KIOSK_ARCHITECTURES = {3: KioskConfig()}
-KIOSK_VARIANT = "kiosk_cart"  # D0038 / OQ25 model_variant name
+KIOSK_VARIANT = "kiosk_cart"  # D0038 / D0039 model_variant name (contracts.types.VARIANT_ARCHITECTURE)
 
 
 class _Scaler(nn.Module):

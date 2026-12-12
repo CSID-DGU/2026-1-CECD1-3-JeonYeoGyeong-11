@@ -104,8 +104,8 @@ class Lab(unittest.TestCase):
             self.assertTrue(saved["config"]["storeco"])
             self.assertEqual(tuple(saved["final_round_shared"]["prior_w"].shape), (3,))
             self.assertIn("pos_scaler.mean", saved["final_round_shared"])
-            # release_bundle reads only the D0022 variants' shared_weights.pt: no v3 release from here
-            with self.assertRaises((FileNotFoundError, SystemExit, KeyError)):
+            # a hash-encoder run never becomes a release: its names were not encoded by the service encoder
+            with self.assertRaisesRegex(SystemExit, "service encoder"):
                 bundle(Path(out), Path(tmp) / "release", "x", "0" * 64)
             self.assertFalse((Path(tmp) / "release").exists())
 
