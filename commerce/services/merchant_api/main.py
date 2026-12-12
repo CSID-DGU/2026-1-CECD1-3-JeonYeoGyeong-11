@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from fastapi import Depends, FastAPI, Form, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -225,6 +226,7 @@ class LoginRequired(Exception):
 
 
 _REDELIVERY_JOIN_SECONDS = 60
+_REDELIVERY_INTERVAL_SECONDS = 300  # interfaces.md §2: pending outbox rows are replayed at start and periodically
 # Tables that share orders.sqlite with the order domain; created once per file (orders_db.connect).
 _SCREEN_SCHEMAS = (social_db.ensure_schema, sns_db.ensure_schema, accounts_db.ensure_schema, cart_db.ensure_schema,
                    shop_db.ensure_schema, chatbot.ensure_schema, fulfillment.ensure_schema, notifications.ensure_schema,
@@ -261,7 +263,16 @@ def _redeliver_outbox(context: MerchantContext) -> None:
         finally:
             conn.close()
     except Exception as exc:
-        _log.warning("startup outbox redelivery failed: %s", exc)
+        _log.warning("outbox redelivery failed: %s", exc)
+
+
+def _redelivery_loop(context: MerchantContext, stop: threading.Event) -> None:
+    """Startup replay, then one more replay every _REDELIVERY_INTERVAL_SECONDS until
+    shutdown, so a delivery that failed while B was busy does not wait for the
+    next order or the next restart (interfaces.md §2 "시작 시와 주기적으로")."""
+    _redeliver_outbox(context)
+    while not stop.wait(_REDELIVERY_INTERVAL_SECONDS):
+        _redeliver_outbox(context)
 
 
 def settings_from_env() -> MerchantSettings:
@@ -310,7 +321,8 @@ def create_app(settings: MerchantSettings | None = None, *, context_factory: Cal
     async def lifespan(app: FastAPI):
         context = context_factory(settings if settings is not None else settings_from_env())
         app.state.merchant = context
-        redelivery = threading.Thread(target=_redeliver_outbox, args=(context,), name="outbox-redelivery", daemon=True)
+        stop_redelivery = threading.Event()
+        redelivery = threading.Thread(target=_redelivery_loop, args=(context, stop_redelivery), name="outbox-redelivery", daemon=True)
         redelivery.start()
         try:
             await context.fl_client.start()
@@ -319,8 +331,9 @@ def create_app(settings: MerchantSettings | None = None, *, context_factory: Cal
             try:
                 await context.fl_client.stop()
             finally:
-                # Let a redelivery in progress finish its current batch; a daemon
-                # thread never keeps the process alive past this.
+                # Stop the periodic replay and let a redelivery in progress finish its
+                # current batch; a daemon thread never keeps the process alive past this.
+                stop_redelivery.set()
                 await asyncio.to_thread(redelivery.join, _REDELIVERY_JOIN_SECONDS)
                 await asyncio.to_thread(context.jobs.close)
                 close = getattr(context.runtime, "close", None)  # not part of the Protocol; B's SellerRuntime has it
@@ -334,6 +347,13 @@ def create_app(settings: MerchantSettings | None = None, *, context_factory: Cal
     @app.exception_handler(ContractError)
     async def handle_contract_error(request: Request, exc: ContractError):
         return JSONResponse(status_code=_HTTP_STATUS_BY_CODE.get(exc.code, 400), content=exc.to_payload())
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_request_validation(request: Request, exc: RequestValidationError):
+        # interfaces.md §8: a body that fails parsing or validation gets the same safe
+        # contract_error.v1 shape as a contract failure, not FastAPI's default `detail`
+        # list that echoes the offending input back.
+        return JSONResponse(status_code=422, content=ContractError("SCHEMA_INVALID").to_payload())
 
     @app.exception_handler(LoginRequired)
     async def handle_login_required(request: Request, exc: "LoginRequired"):
@@ -397,8 +417,11 @@ def create_app(settings: MerchantSettings | None = None, *, context_factory: Cal
         return account
 
     @app.get("/healthz")
-    def healthz():
-        return {"service": "merchant", "status": "scaffold", "ready": False}
+    def healthz(request: Request):
+        # ready once the lifespan built the seller context (runtime, jobs, FL client); the
+        # startup outbox redelivery may still be running, pages are served meanwhile.
+        ready = hasattr(request.app.state, "merchant")
+        return {"service": "merchant", "status": "ok" if ready else "starting", "ready": ready}
 
     @app.post("/sellers/{seller_id}/orders", status_code=201)
     def create_order(seller_id: str, body: PlaceOrderIn, conn=Depends(get_conn)):

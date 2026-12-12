@@ -36,7 +36,7 @@
         <span class="tt-free">주문 전</span>
         {% elif v %}
         <span class="tt-amount">{{ "{:,}".format(v.total) }}</span>
-        <span class="tt-meta">{{ v.guests }}/{{ i.seats }}명 · {{ v.minutes }}분{% if v.member %} ★{% endif %}</span>
+        <span class="tt-meta">{{ v.guests }}/{{ i.seats }}명 · {{ v.minutes }}분</span>
         {% if v.waiting %}<span class="tt-badge">조리 {{ v.waiting }}</span>{% elif v.unsent %}<span class="tt-badge new">미전송 {{ v.unsent }}</span>{% endif %}
         {% else %}
         <span class="tt-free">{{ i.seats }}석</span>
@@ -74,7 +74,7 @@
       {% if cfg.service_mode == 'prepay' %}
       <span>카운터에서 메뉴를 담고 결제하면 주문이 주방으로 넘어가고 호출 번호가 붙습니다. 키오스크 주문도 같은 목록에 보입니다.</span>
       {% else %}
-      <span>테이블을 누르면 주문 화면이 열립니다. 메뉴를 담고 주방 전송, 식사가 끝나면 결제. 적립 번호를 넣으면 그 손님에게 맞춘 추천이 뜹니다.</span>
+      <span>테이블을 누르면 주문 화면이 열립니다. 메뉴를 담고 주방 전송, 식사가 끝나면 결제. 메뉴를 담으면 같이 주문할 메뉴 추천이 뜹니다.</span>
       {% endif %}
     </div>
   </aside>
