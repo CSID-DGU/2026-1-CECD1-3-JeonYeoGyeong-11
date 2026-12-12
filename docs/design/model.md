@@ -75,7 +75,7 @@ B는 seller별 RecommenderRuntime 객체를 제공한다. A와 C는 같은 판�
 
 메서드 시그니처와 반환 타입은 `commerce/packages/contracts/ports.py`의 `RecommenderRuntime`과 `types.py`가 기준이다. 아래는 코드에 없는 의미다.
 
-ingest 정상 반환은 영속 반영 완료를 뜻한다. 이미 같은 event ID·본문이면 성공으로 반환하고, 다른 본문이면 DUPLICATE_EVENT다. B는 이벤트 기록·반영 ID·feature_epoch를 같은 특징 DB 트랜잭션으로 갱신한다. catalog의 source_seq는 A의 로컬 outbox 순번이며 같은 상품의 오래된 갱신이 새 값을 덮지 않도록 저장한다. source_seq는 catalog JSON에 임의 추가하지 않는다.
+ingest 정상 반환은 영속 반영 완료를 뜻한다. 이미 같은 event ID·본문이면 성공으로 반환하고, 다른 본문이면 DUPLICATE_EVENT다. D0036 전의 회원 ID(`m-…`)는 같은 사람의 주문을 묶으므로, B는 받을 때와 기존 원장을 열 때 한 번 주문마다 다른 `guest-…`로 바꿔 저장한다(바꾼 본문으로 중복을 판단하고, 옛 ID는 원장 파일에서도 지운다). B는 이벤트 기록·반영 ID·feature_epoch를 같은 특징 DB 트랜잭션으로 갱신한다. catalog의 source_seq는 A의 로컬 outbox 순번이며 같은 상품의 오래된 갱신이 새 값을 덮지 않도록 저장한다. source_seq는 catalog JSON에 임의 추가하지 않는다.
 
 A는 DB 커밋 후 전달을 시도하고 실패하면 pending을 유지한다([인터페이스 계약](interfaces.md) §2). B의 저장소 생성·DDL은 B만 수정하며 A DB에 캐시 테이블을 추가하지 않는다.
 
@@ -169,9 +169,9 @@ b2에서 개인화 전후 공통 base 해시 불변, 두 그룹 밖 가중치 �
 
 ## 9. 키오스크 서비스 모델(D0038)
 
-키오스크 서비스의 추천 점수는 [결정](decisions.md) D0038의 G(architecture_version 3 `kiosk.S2_G.v1`)가 낸다. 입력은 지금 담은 메뉴(D0037의 v2 요청)이고 구매자와 지난 방문은 읽지 않는다. 구조와 설정은 D0038에 있다. 요약하면 D0022 뼈대 + 메뉴 이름(MiniLM)과 매장 안 위치 특징 8개 + store prior(매장 인기, 매장 짝 기억 f_co·f_rec) + cold 학습 0.5, FedAvg 20라운드다.
+키오스크 서비스의 추천 점수는 [결정](decisions.md) D0038의 G(architecture_version 3 `kiosk.S2_G.v1`)가 낸다. 입력은 지금 담은 메뉴(D0037의 v2 요청)이고 구매자와 지난 방문은 읽지 않는다. 구조와 설정은 D0038에 있다. 요약하면 D0022 뼈대 + 메뉴 이름(MiniLM)과 매장 안 위치 특징 8개 + store prior(매장 인기, 매장 짝 기억 f_co·f_rec) + cold 학습 0.5다. 연구 숫자는 FedAvg 20라운드로 쟀고, 서비스 라운드는 D0029·D0034·D0035의 운영 규칙대로 열린다.
 
-- **공유와 로컬.** FL로 학습해서 공유하는 것은 신경망(text_proj·position(장바구니 순서 임베딩)·sequence·query_proj·scorer)과 prior 가중치 3개뿐이다. 매장 인기·짝 기억은 §1의 "파생 상태"처럼 매장 안에서 밤마다 다시 세고, 위치 특징은 매장 안에서 학습할 때와 release를 받을 때 다시 센다. 셋 다 집계에 넣지 않는다. 위치 특징 scaler는 실험실에서 공개 데이터의 학습 매장 행으로 맞춘 값이고, co_eps와 함께 release에 고정한다. scaler 버퍼는 release로 내려가기만 하고 FL delta는 0이다. 서비스 매장의 데이터로 다시 맞추지 않는다. 연구판과 다른 점(이름 벡터, scaler, 균등 delta 평균)은 D0038에 있다.
+- **공유와 로컬.** FL로 학습해서 공유하는 것은 신경망(text_proj·position(장바구니 순서 임베딩)·sequence·query_proj·scorer)과 prior 가중치 3개뿐이다. 매장 인기·짝 기억은 §1의 "파생 상태"처럼 매장 안에서 밤마다 다시 세고, 위치 특징은 매장 안에서 학습할 때와 release를 받을 때 다시 센다. 셋 다 집계에 넣지 않는다. 위치 특징 scaler는 실험실에서 공개 데이터의 학습 매장 행으로 맞춘 값이고(데이터는 OQ26), co_eps와 함께 release에 고정한다. scaler 버퍼는 release로 내려가기만 하고 FL delta는 0이다. 서비스 매장의 데이터로 다시 맞추지 않는다. 연구판과 다른 점(이름 벡터, scaler, 균등 delta 평균)은 D0038에 있다.
 - **위의 절과의 관계.** §3의 관계 경로(time_mlp·relation_mlp·relation_pool)와 고객 query는 v3에 없다. §6의 다음 방문 예제 대신 주문 하나에서 만든 장바구니 예제를 쓴다. §8의 개인화는 v3에서 기본으로 끈다. 그 밖의 §4~§5 런타임 규칙(작업 직렬화, release 원자 교체, `has_training_examples`)은 그대로이고, `has_training_examples`는 장바구니 예제 기준으로 답한다.
 - **실험실 모델은 그대로다.** 다음 장바구니 모델(architecture_version 1·2, D0022·D0024)은 HAREX 비교(D0022 1차 대비)와 보관용으로 남는다. OQ22 pilot의 장바구니 학습 R_lm·T_lm도 1·2 구조의 비교 실험이다.
 - **구현(OQ24 첫 단계, `recommender/kiosk_data.py`·`kiosk_g.py`, 실험실 `evaluation/kiosk_lab.py`).** 연구 G의 식을 그대로 옮겼다. 정할 것으로 남아 있던 값은 이렇게 했다.
@@ -183,6 +183,6 @@ b2에서 개인화 전후 공통 base 해시 불변, 두 그룹 밖 가중치 �
   - 알려진 한계(연구와 같음): 학습에서 날짜 인과적인 것은 짝 기억뿐이다. 매장 인기(예제 자기 주문만 뺌)와 위치 특징은 학습 구간 주문 전체(예제 뒤 주문 포함)로 세고, 서비스는 지난 주문만 본다. 그래서 학습과 서비스 입력이 조금 다르고 작은 매장일수록 차이가 크다. 인과적 변형은 후속 실험이다.
   - 실험실 평가(`kiosk_lab`)의 질의는 연구 S2와 같다. 평가 주문마다 k = 1, 2, 3 각각 담은 순서의 처음 k개가 장바구니다. 학습 예제의 장바구니 길이 규칙과 다르다.
   - 연구와 다른 점: 이름 벡터(MiniLM 384), scaler 출처(공개 데이터로 맞춘 release 고정값, 매장 데이터를 쓰지 않음), 균등 delta 평균, 검증 주문, 텍스트 없는 줄 제외, 점수의 담은 메뉴 중복 제거(연구는 중복을 그대로 넣는다), 서비스의 학습량(round_config의 planned_steps; 실험실과 연구는 라운드당 1 epoch). 연합 통계(fed_co·fed_pop·s2_x)와 신메뉴 기능은 옮기지 않았다(D0038).
-- **아직 없는 것.** 판매자 runtime의 v3 연결(predict_local v2, train_round, 장바구니 기준 `has_training_examples`)과 v3 release는 아직 없다. release의 task_kind는 지금 계약에서 `next_purchase`뿐이라 C의 계약 변경(OQ25) 뒤에 만든다. 근거 숫자는 [B 결과 요약](results.md) §6이다.
+- **아직 없는 것.** 판매자 runtime의 v3 연결(predict_local v2, train_round, 장바구니 기준 `has_training_examples`)과 v3 release는 아직 없다. release의 task_kind는 지금 계약에서 `next_purchase`뿐이라 C의 계약 변경(OQ25)과 공통 base 데이터 결정(OQ26) 뒤에 만든다. 근거 숫자는 [B 결과 요약](results.md) §6이다.
 
 관련 미확정 사항과 완료 증거는 [열린 구현 항목](open-questions.md)를 확인한다.
