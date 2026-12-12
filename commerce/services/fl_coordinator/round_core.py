@@ -52,8 +52,17 @@ def check_contract(contract: str, payload) -> None:
 
 
 def check_manifest(manifest) -> None:
-    """A shared_model_manifest of any version this coordinator knows (D0039: v1, v2)."""
+    """A shared_model_manifest of any version this coordinator knows (D0039: v1, v2) whose
+    architecture_version and task_kind are one variant's pair in the contract's table. The schema
+    alone lets v2 carry architecture 1 or v1 carry architecture 3, so the pair is checked here, also
+    where no variant is fixed (registry, restart, import without --variant)."""
     check_contract(manifest_contract(manifest), manifest)
+    variants = [name for name, version in VARIANT_ARCHITECTURE.items()
+                if version == manifest["architecture_version"]]
+    if not variants:
+        raise ContractError("MANIFEST_MISMATCH", "/architecture_version")
+    if manifest["task_kind"] != VARIANT_TASK_KIND[variants[0]]:
+        raise ContractError("MANIFEST_MISMATCH", "/task_kind")
 
 
 def _specs_by_name(specs: Sequence[Mapping]) -> dict:

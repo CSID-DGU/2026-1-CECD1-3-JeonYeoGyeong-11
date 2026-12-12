@@ -69,6 +69,23 @@ class VariantPairs(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_variant(kiosk, "cart_g")
 
+    def test_every_manifest_carries_a_pair_of_the_table_without_a_variant(self):
+        """D0039: check_manifest (registry, restart, import without --variant) refuses an
+        architecture_version and task_kind that are not one variant's pair, whatever the schema allows."""
+        kiosk, nine = dummy.kiosk_manifest(), dummy.dummy_manifest()
+        check_manifest(kiosk)
+        check_manifest(nine)
+        wrong = {
+            "v2, architecture 1, add_to_cart": dummy.rehash(nine, schema_version="shared_model_manifest.v2",
+                                                            task_kind="add_to_cart"),
+            "v1, architecture 3, next_purchase": dummy.rehash(kiosk, schema_version="shared_model_manifest.v1",
+                                                              task_kind="next_purchase"),
+            "an architecture no variant has": dummy.rehash(nine, architecture_version=9),
+        }
+        for label, manifest in wrong.items():
+            with self.subTest(label):
+                self.assertEqual(_code(check_manifest, manifest), "MANIFEST_MISMATCH")
+
 
 class RegistryAndImport(unittest.TestCase):
     def setUp(self):
@@ -105,6 +122,11 @@ class RegistryAndImport(unittest.TestCase):
                 (dummy.rehash(self.manifest, schema_version="shared_model_manifest.v1"),), "INVALID_ENUM_VALUE"),
             "an unknown manifest version": (
                 (dummy.rehash(self.manifest, schema_version="shared_model_manifest.v9"),), "VERSION_MISMATCH"),
+            "architecture 1 with add_to_cart, no --variant": (  # the schema allows it; the pair check does not
+                (dummy.rehash(self.manifest, architecture_version=1),), "MANIFEST_MISMATCH"),
+            "architecture 3 with next_purchase in v1, no --variant": (
+                (dummy.rehash(self.manifest, schema_version="shared_model_manifest.v1", task_kind="next_purchase"),),
+                "MANIFEST_MISMATCH"),
         }
         for label, (args, expected) in cases.items():
             with self.subTest(label):
