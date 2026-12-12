@@ -1,0 +1,30 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">메뉴 조합</h1>
+  <p>같이 나가는 메뉴를 주문 기록에서 세고, 추천 모델의 예측을 옆에 둡니다. 주문만 보고 손님이 누구인지는 쓰지 않습니다.</p>
+</div>
+
+<div class="grid cols-2">
+  <section class="section">
+    <h2 class="section-title">같이 나가는 메뉴</h2>
+    <div class="card stack">
+      {% for p in pairs %}
+      <div class="pair-row"><span class="grow"><b>{{ p.a }}</b> + <b>{{ p.b }}</b></span>
+        <span class="muted-note">{{ p.count }}번 · 우연보다 {{ p.lift }}배</span></div>
+      {% else %}<p class="muted-note">결제가 더 쌓이면 보입니다.</p>{% endfor %}
+      <p class="muted-note">결제 기록에서 센 조합입니다. 세트 구성이나 "같이 드시면 좋습니다" 안내에 쓰면 됩니다.</p>
+    </div>
+  </section>
+  <section class="section">
+    <h2 class="section-title">AI가 권하는 조합 <span class="badge">연합학습 모델</span></h2>
+    <div class="card stack">
+      {% for p in ai_pairs %}
+      <div class="pair-row"><span class="grow"><b>{{ p.a }}</b> + <b>{{ p.b }}</b></span>
+        <span class="muted-note">지난 주문 {{ p.orders }}건의 AI 예측 상위 · 실제로 같이 {{ p.together }}번</span></div>
+      {% else %}<p class="muted-note">추천 모델이 연결되고 그 메뉴가 든 주문이 3건 이상이면 보입니다.</p>{% endfor %}
+      <p class="muted-note">잘 팔리는 메뉴마다, 그 메뉴가 든 지난 주문 뒤에 모델이 다른 주문보다 높게 권하는 메뉴입니다(예측). 왼쪽 칸은 지금까지의 사실, 이 칸은 앞으로의 예측입니다. 새 세트를 구상할 때 참고하세요.</p>
+    </div>
+  </section>
+</div>
+{% endblock %}

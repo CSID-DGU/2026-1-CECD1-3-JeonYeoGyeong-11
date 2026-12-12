@@ -1,6 +1,7 @@
-/* The kiosk program: start → 매장/포장 → menu and cart → points (optional) → pay at the reader →
-   order number. Talks to /kiosk/{seller}/api/... with the kiosk cookie's CSRF token; the device
-   (reader, printer, sounds) is window.device from device.js. */
+/* The kiosk program: start → 매장/포장 → menu and cart → pay at the reader → order number. No
+   points, phone number or member step: the kiosk takes no personal data of the buyer (D0036).
+   Talks to /kiosk/{seller}/api/... with the kiosk cookie's CSRF token; the device (reader,
+   printer, sounds) is window.device from device.js. */
 (function () {
   var K = window.KIOSK; if (!K || !K.enabled) return;
   var $ = function (id) { return document.getElementById(id); };
@@ -24,7 +25,7 @@
   }
   function show(name) {
     view = name;
-    ['start', 'kind', 'menu', 'points', 'pay', 'done'].forEach(function (v) { $('v-' + v).hidden = v !== name; });
+    ['start', 'kind', 'menu', 'pay', 'done'].forEach(function (v) { $('v-' + v).hidden = v !== name; });
     $('sheet-item').hidden = true; $('sheet-cart').hidden = true;
     lastTouch = Date.now();
   }
@@ -51,7 +52,7 @@
   function restart() {
     clearInterval(countTimer);
     if (order && order.status === 'open') api('/' + order.ticket_id + '/cancel', {});
-    order = null; rec = null; digits = '010'; showPhone(); $('k-member-box').innerHTML = '';
+    order = null; rec = null;
     show('start');
   }
 
@@ -121,12 +122,14 @@
   }
   function renderRec() {
     var box = $('k-rec'); if (!rec) { box.hidden = true; return; }
-    var list = rec.cart || [], title = rec.cart_mode === 'together' ? '같이 주문 많이 합니다' : '지금 많이 찾는 메뉴', sub = rec.cart_mode === 'together' ? '담은 메뉴와 함께 나간 조합' : '최근 30일 판매 순';
+    var list = rec.cart || [];
+    var title = {model: '함께 고르면 좋은 메뉴', together: '같이 주문 많이 합니다'}[rec.cart_mode] || '지금 많이 찾는 메뉴';
+    var sub = {model: 'AI 예측과 주문 기록을 함께 보여 드립니다', together: '담은 메뉴와 함께 나간 조합'}[rec.cart_mode] || '최근 30일 판매 순';
     if (!list.length) { box.hidden = true; return; }
     box.hidden = false;
     box.innerHTML = '<div class="k-rec-h"><b>' + title + '</b><span>' + sub + '</span></div><div class="k-rec-row">' + list.slice(0, 4).map(function (m) {
       return '<button type="button" class="k-rec-item" data-id="' + m.item_id + '">' + img(m.photo) + '<span><span class="n">' + esc(m.title) + '</span><span class="p">' + won(m.price) + '</span>' +
-        (m.with_title ? '<span class="m">' + esc(m.with_title) + '와 ' + m.times + '번</span>' : '') + '</span></button>';
+        (m.orders ? '<span class="m">AI 예측</span>' : m.with_title ? '<span class="m">' + esc(m.with_title) + '와 ' + m.times + '번</span>' : rec.cart_mode === 'model' ? '<span class="m">인기 메뉴</span>' : '') + '</span></button>';
     }).join('') + '</div>';
     box.querySelectorAll('[data-id]').forEach(function (b) { b.onclick = function () { openItem(b.dataset.id); }; });
   }
@@ -147,54 +150,10 @@
       };
     });
     $('cart-more').onclick = function () { $('sheet-cart').hidden = true; };
-    $('cart-go').onclick = function () { $('sheet-cart').hidden = true; show('points'); pointsView(); };
+    $('cart-go').onclick = function () { $('sheet-cart').hidden = true; show('pay'); payView(); };
     $('sheet-cart').hidden = false;
   }
-  $('k-checkout').addEventListener('click', function () { show('points'); pointsView(); });
-
-  // ── points ──────────────────────────────────────────────────────────────────
-  var digits = '010';
-  function showPhone() { var d = digits; $('k-phone').textContent = d.slice(0, 3) + (d.length > 3 ? '-' + d.slice(3, 7) : '-') + (d.length > 7 ? '-' + d.slice(7, 11) : ''); }
-  $('k-pad').querySelectorAll('button').forEach(function (b) {
-    b.onclick = function () { var k = b.dataset.k; if (k === '지움') digits = '010'; else if (k === '⌫') digits = digits.length > 3 ? digits.slice(0, -1) : digits; else if (digits.length < 11) digits += k; showPhone(); };
-  });
-  function pointsView() {  // a fresh entry: keypad up, nothing attached yet
-    digits = '010'; showPhone();
-    $('v-points').classList.remove('found'); $('k-member-box').innerHTML = '';
-    $('k-points-q').textContent = '포인트 적립하시겠습니까?';
-    $('k-points-ok').textContent = '적립하고 결제';
-    $('k-points-ok').onclick = attach;
-  }
-  function attach() {
-    if (digits.length < 10) { toast('번호를 끝까지 눌러 주세요'); return; }
-    api('/' + order.ticket_id + '/member', {phone: digits}).then(function (j) {
-      if (!j) return;
-      var fresh = !!j.member_new;
-      $('v-points').classList.add('found');  // the keypad goes away and the picks take its place, so the view stays inside the screen
-      $('k-points-q').textContent = fresh ? '처음 오셨습니다' : '다시 오셨습니다';
-      memberView(fresh, j.consent);
-      $('k-points-ok').textContent = '결제하러 가기';
-      $('k-points-ok').onclick = function () { show('pay'); payView(); };
-    });
-  }
-  function memberView(fresh, consent) {
-    var m = order.member, picks = (rec && rec.items) || [];
-    var head = '<div class="k-found"><span>****-' + digits.slice(-4) + (fresh ? ' · 회원 등록' : ' · 지난 방문 ' + m.visits + '번') + '</span><span>' + (m.points || 0).toLocaleString('ko-KR') + 'P</span></div>';
-    if (!consent) {  // asked once: nothing of this customer reaches the model before a yes
-      $('k-member-box').innerHTML = head + '<div class="k-consent"><h3>맞춤 추천을 받으시겠습니까?</h3><p>동의하면 이 가게에서 주문한 내역으로 추천 모델이 배웁니다. 기록은 가게 안에만 있고 전화번호는 저장하지 않습니다. 동의하지 않아도 적립은 됩니다.</p>' +
-        '<div class="k-consent-btns"><button type="button" class="kbtn light" id="consent-no">적립만</button><button type="button" class="kbtn" id="consent-yes">동의</button></div></div>';
-      $('consent-yes').onclick = function () { api('/' + order.ticket_id + '/consent', {agree: true}).then(function (r) { if (r) memberView(fresh, true); }); };
-      $('consent-no').onclick = function () { api('/' + order.ticket_id + '/consent', {agree: false}).then(function (r) { if (r) { $('k-member-box').innerHTML = head + '<p class="k-note">적립만 합니다. 주문 내역은 학습에 쓰지 않습니다.</p>'; } }); };
-      return;
-    }
-    $('k-member-box').innerHTML = head +
-      (picks.length ? '<div class="k-ai"><h3>이것도 어떠세요?</h3><p>' + (fresh ? '처음이라 이 가게에서 많이 나가는 메뉴부터입니다. 다음부터 취향대로 바뀝니다.' : '지난 주문으로 고른 메뉴. 누르면 담깁니다.') + '</p><div class="k-rec-row">' + picks.slice(0, 4).map(function (p) {
-        return '<button type="button" class="k-rec-item" data-add="' + p.item_id + '">' + img(p.photo) + '<span><span class="n">' + esc(p.title) + '</span><span class="p">' + won(p.price) + '</span>' + (!fresh && p.pop_rank > 5 ? '<span class="m">단골 취향</span>' : '') + '</span></button>';
-      }).join('') + '</div></div>' : '');
-    $('k-member-box').querySelectorAll('[data-add]').forEach(function (b) { b.onclick = function () { api('/' + order.ticket_id + '/lines', {item_id: b.dataset.add}).then(function (r) { if (r) { render(); toast('담았습니다 · ' + won(order.total)); } }); }; });
-  }
-  pointsView();
-  $('k-points-skip').onclick = function () { show('pay'); payView(); };
+  $('k-checkout').addEventListener('click', function () { show('pay'); payView(); });
 
   // ── pay ──────────────────────────────────────────────────────────────────────
   function payView() {
@@ -219,7 +178,7 @@
   function done(no) {
     show('done');
     $('done-no').textContent = no || '-';
-    $('done-sub').textContent = (kind === 'takeout' ? '포장' : '매장') + ' · ' + won(order.total) + (order.member ? ' · 적립 ' + (order.points_earned || 0) + 'P' : '');
+    $('done-sub').textContent = (kind === 'takeout' ? '포장' : '매장') + ' · ' + won(order.total);
     if (dev) {
       var ls = lines();
       dev.print('<div class="receipt" style="padding:10px 8px;font-size:9px;gap:5px"><header><h1 style="font-size:11px">' + esc(K.store) + '</h1><p>주문표 · ' + (kind === 'takeout' ? '포장' : '매장') + '</p></header>' +
