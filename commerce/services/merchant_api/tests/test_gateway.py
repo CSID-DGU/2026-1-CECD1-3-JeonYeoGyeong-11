@@ -45,16 +45,12 @@ class GatewayTest(unittest.TestCase):
         # the gateway maps merchant-n to base_port + n; give it a base so that base+1 and base+2 are our servers
         self.base = self.ports[1] - 1
         handler = gateway.make_handler(2, base_port=self.base) if self.ports[2] == self.base + 2 else None
-        if handler is None:  # ports were not consecutive: remap with a tiny subclass
+        if handler is None:  # ports were not consecutive (Linux hands out random ones): remap every store lookup
             ports = self.ports
 
             class Handler(gateway.make_handler(2, base_port=0)):
-                def _target(self):
-                    m = gateway.SELLER.match(self.path)
-                    if m:
-                        n = int(m.group(1))
-                        return ports.get(n)
-                    return ports[1]
+                def _store_port(self, n):
+                    return ports[n]
             handler = Handler
         self.gw = gateway.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=self.gw.serve_forever, daemon=True).start()
@@ -148,6 +144,11 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(req("GET", "/stores", cookie=cookie).status, 200)
         r = req("POST", "/gate", body="code=%EC%98%A4%EC%9D%B4-2026".encode())
         self.assertEqual(r.status, 303)
+
+    def test_a_dot_after_the_store_number_goes_nowhere(self):
+        for path in ("/seller/merchant-1.x/signup", "/seller/merchant-1.x/today", "/favicon/merchant-1.x"):
+            r, _ = self._req("GET", path)
+            self.assertEqual(r.status, 404, path)
 
     def test_unknown_store_and_index(self):
         r, _ = self._req("GET", "/pos/merchant-9/")

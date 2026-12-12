@@ -11,8 +11,8 @@
     <span class="kpi-sub">{% if yesterday.revenue %}어제 {{ "{:,}".format(yesterday.revenue) }}원{% else %}어제 기록 없음{% endif %}</span></div>
   <div class="card kpi"><span class="kpi-label">결제 · 손님</span><span class="kpi-value">{{ today.count }}건 · {{ today.guests }}명</span>
     <span class="kpi-sub">객단가 {{ "{:,}".format(today.per_guest) }}원 · 포장 {{ today.takeout }}건</span></div>
-  <div class="card kpi"><span class="kpi-label">회원 결제</span><span class="kpi-value">{{ today.member_share }}%</span>
-    <span class="kpi-sub">적립 회원 {{ members }}명 · 단골(3회+) {{ regulars }}명</span></div>
+  <div class="card kpi"><span class="kpi-label">결제 1건 평균</span><span class="kpi-value">{{ "{:,}".format(today.per_ticket) }}원</span>
+    <span class="kpi-sub">결제 취소 {{ today.refunds }}건</span></div>
   <div class="card kpi"><span class="kpi-label">최근 7일</span><span class="kpi-value">{{ "{:,}".format(stats.revenue_7d) }}원</span>
     <span class="kpi-sub">{% if stats.change_7d is not none %}그 전 7일보다 {{ ('▲ ' ~ stats.change_7d ~ '%') if stats.change_7d >= 0 else ('▼ ' ~ (-stats.change_7d) ~ '%') }}{% else %}비교할 기록 없음{% endif %}</span></div>
 </div>
@@ -42,13 +42,13 @@
     <div class="row between"><span class="list-title">추천 모델</span>
       <span class="badge {{ 'solid' if model_ok else 'muted' }}">{{ '돌아가는 중' if model_ok else '준비 중' }}</span></div>
     {% if model_ok %}
-    <p class="body-text">여러 식당이 손님 기록은 각자 두고 학습 결과만 모아 만든 공통 모델입니다. 이 PC에서 우리 가게 기록으로 돌리고 있고, 적립 손님이 오면 그 손님 취향대로 메뉴를 골라 줍니다.</p>
+    <p class="body-text">장보기 매장 100곳 데이터로 미리 학습한 공통 모델입니다(보호 집계 없는 시뮬레이션). 이 PC에서 우리 가게 주문 기록으로 돌리고 있고, 손님이 메뉴를 담으면 같이 고를 메뉴를 골라 줍니다. 손님이 누구인지는 받지도 쓰지도 않습니다.</p>
     <p class="muted-note">모델 <span class="mono">{{ model_version }}</span></p>
     {% else %}
     <p class="body-text">공통 모델이 아직 이 PC에 없습니다. 지금은 많이 팔린 순서로 추천합니다.</p>
     {% endif %}
     <div class="row">
-      <a class="btn secondary sm" href="/seller/{{ seller_id }}/guests">손님 보기</a>
+      <a class="btn secondary sm" href="/seller/{{ seller_id }}/pairs">메뉴 조합 보기</a>
       <a class="btn ghost sm" href="/seller/{{ seller_id }}/fl">연합학습 현황</a>
       {% if kiosk_enabled %}<a class="btn ghost sm" href="/kiosk/{{ seller_id }}/">키오스크 열기</a>{% endif %}
     </div>

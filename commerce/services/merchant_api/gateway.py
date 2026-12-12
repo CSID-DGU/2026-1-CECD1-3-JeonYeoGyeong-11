@@ -34,7 +34,7 @@ from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SELLER = re.compile(r"^/(?:pos|seller|kiosk|media|favicon)/merchant-(\d+)(?:[/.]|$)")
+SELLER = re.compile(r"^/(?:pos/|seller/|kiosk/|media/|favicon/(?=merchant-\d+\.svg$))merchant-(\d+)(?:/|\.svg$|$)")
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
        "transfer-encoding", "upgrade", "host", "content-length"}
 STORES = ["오이네 한식당", "돌담 흑돼지", "한라 분식", "오름 카페 & 브런치", "바다향 중화요리", "그린볼 샐러드"]
@@ -75,12 +75,15 @@ def make_handler(merchants: int, base_port: int = 8100, access_code: str | None 
         def log_message(self, fmt, *args):  # quiet; uvicorn logs its own side
             pass
 
+        def _store_port(self, n: int) -> int:
+            return base_port + n
+
         def _target(self) -> int | None:
             m = SELLER.match(routed_path(self.path) or "")
             if m:
                 n = int(m.group(1))
-                return base_port + n if 1 <= n <= merchants else None
-            return base_port + 1
+                return self._store_port(n) if 1 <= n <= merchants else None
+            return self._store_port(1)
 
         PAGE = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
                 "<title>%s</title><style>body{font:15px/1.6 Pretendard,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;"
@@ -127,7 +130,7 @@ def make_handler(merchants: int, base_port: int = 8100, access_code: str | None 
                 return self._login_page("아이디와 비밀번호를 넣어 주세요", username)
             body = urlencode({"username": username, "password": password}).encode()
             for n in range(1, merchants + 1):
-                port = base_port + n
+                port = self._store_port(n)
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
                 try:
                     conn.request("POST", f"/seller/merchant-{n}/login", body=body,
