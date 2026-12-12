@@ -171,7 +171,7 @@ b2에서 개인화 전후 공통 base 해시 불변, 두 그룹 밖 가중치 �
 
 키오스크 서비스의 추천 점수는 [결정](decisions.md) D0038의 G(architecture_version 3 `kiosk.S2_G.v1`)가 낸다. 입력은 지금 담은 메뉴(D0037의 v2 요청)이고 구매자와 지난 방문은 읽지 않는다. 구조와 설정은 D0038에 있다. 요약하면 D0022 뼈대 + 메뉴 이름(MiniLM)과 매장 안 위치 특징 8개 + store prior(매장 인기, 매장 짝 기억 f_co·f_rec) + cold 학습 0.5다. 연구 숫자는 FedAvg 20라운드로 쟀고, 서비스 라운드는 D0029·D0034·D0035의 운영 규칙대로 열린다.
 
-- **공유와 로컬.** FL로 학습해서 공유하는 것은 신경망(text_proj·position(장바구니 순서 임베딩)·sequence·query_proj·scorer)과 prior 가중치 3개뿐이다. 매장 인기·짝 기억은 §1의 "파생 상태"처럼 매장 안에서 밤마다 다시 세고, 위치 특징은 매장 안에서 학습할 때와 release를 받을 때 다시 센다. 셋 다 집계에 넣지 않는다. 위치 특징 scaler는 실험실에서 공개 데이터의 학습 매장 행으로 맞춘 값이고(데이터는 OQ26), co_eps와 함께 release에 고정한다. scaler 버퍼는 release로 내려가기만 하고 FL delta는 0이다. 서비스 매장의 데이터로 다시 맞추지 않는다. 연구판과 다른 점(이름 벡터, scaler, 균등 delta 평균)은 D0038에 있다.
+- **공유와 로컬.** FL로 학습해서 공유하는 것은 신경망(text_proj·position(장바구니 순서 임베딩)·sequence·query_proj·scorer)과 prior 가중치 3개뿐이다. 매장 인기·짝 기억은 §1의 "파생 상태"처럼 매장 안에서 밤마다 다시 세고, 위치 특징은 매장 안에서 학습할 때와 release를 받을 때 다시 센다. 셋 다 집계에 넣지 않는다. 위치 특징 scaler는 실험실에서 공개 데이터의 학습 매장 행으로 맞춘 값이고(DHRD Stockholm, D0028 수정), co_eps와 함께 release에 고정한다. scaler 버퍼는 release로 내려가기만 하고 FL delta는 0이다. 서비스 매장의 데이터로 다시 맞추지 않는다. 연구판과 다른 점(이름 벡터, scaler, 균등 delta 평균)은 D0038에 있다.
 - **위의 절과의 관계.** §3의 관계 경로(time_mlp·relation_mlp·relation_pool)와 고객 query는 v3에 없다. §6의 다음 방문 예제 대신 주문 하나에서 만든 장바구니 예제를 쓴다. §8의 개인화는 v3에서 기본으로 끈다. 그 밖의 §4~§5 런타임 규칙(작업 직렬화, release 원자 교체, `has_training_examples`)은 그대로이고, `has_training_examples`는 장바구니 예제 기준으로 답한다.
 - **실험실 모델은 그대로다.** 다음 장바구니 모델(architecture_version 1·2, D0022·D0024)은 HAREX 비교(D0022 1차 대비)와 보관용으로 남는다. OQ22 pilot의 장바구니 학습 R_lm·T_lm도 1·2 구조의 비교 실험이다.
 - **구현(OQ24 첫 단계, `recommender/kiosk_data.py`·`kiosk_g.py`, 실험실 `evaluation/kiosk_lab.py`).** 연구 G의 식을 그대로 옮겼다. 정할 것으로 남아 있던 값은 이렇게 했다.
@@ -193,7 +193,7 @@ b2에서 개인화 전후 공통 base 해시 불변, 두 그룹 밖 가중치 �
   - 같은 basket ID: 원장은 (source, basket_id_local)마다 하나다. live 주문은 basket ID를 주문 ID로 쓰고, 다른 source(재생 데이터)의 주문은 `<source>:<basket ID>`로 써서 서로 다른 주문으로 센다. 날짜·시각은 source와 상관없이 KST로 정한다.
   - 학습: `train_round(kiosk_cart)`는 고정한 snapshot의 장바구니 예제에서 떼어 둔 검증 주문을 빼고 `kiosk_g.train_store`를 planned_steps(§6 식)만큼 돈다. round_config의 n_neg는 쓰지 않는다(전체 softmax). scaler 버퍼의 delta는 0이다. `has_training_examples`는 `kiosk_cart`에서 장바구니 예제(텍스트 있는 고유 메뉴 2개 이상인 주문)로 답하고, 다른 variant에는 True(확인 전과 같이 참여)다.
   - 근거: `recommender/tests/test_kiosk_runtime.py`(작은 합성 매장). v2 요청 점수가 같은 원장에서 `kiosk_g.score_cart`를 직접 부른 값과 같다(model-lab.md §6.8). 라운드 delta도 `train_store`를 직접 부른 값과 같다. 구매자만 다른 원장은 같은 통계·점수를 낸다. 주문 0건 매장도 G 점수를 받는다.
-  - 남은 것: v3 release의 가중치 출처(이 저장소의 kiosk_lab은 합성·Dunnhumby만 돌고, Git의 release는 Instacart 학습만 허용된다. `release_bundle`은 kiosk_cart 폴더를 `commerce/models/releases` 아래에 쓰지 않고 provenance에 local install only를 적는다), A의 v2 요청 전환과 서비스 기본 variant의 `kiosk_cart` 전환(D0039), 담은 메뉴 4개 이상 장바구니(아래).
+  - 남은 것: v3 release 생성. 공통 base와 scaler 데이터는 DHRD Stockholm이고 release는 로컬 설치 전용이다(D0028 수정, 2026-12-12). `release_bundle`은 kiosk_cart 폴더를 `commerce/models/releases` 아래에 쓰지 않고 provenance에 local install only를 적는다. 그리고, A의 v2 요청 전환과 서비스 기본 variant의 `kiosk_cart` 전환(D0039), 담은 메뉴 4개 이상 장바구니(아래).
   - 담은 메뉴 4개 이상 장바구니(미측정): 학습 장바구니는 최대 3개(max_cart 3)라 장바구니 순서 임베딩의 4번째 이후 행은 학습되지 않는다(작은 probe에서 39 step 뒤 0~2행은 최대 0.15, 3~49행은 최대 0.016 이동, weight decay만). 서빙은 마지막 50개를 읽으므로 4개 이상 장바구니는 학습되지 않은 위치 벡터를 쓴다. 실험실 평가는 k = 1~3만 재서 이 경우의 품질은 재지 않았다. 서빙 장바구니를 max_cart로 자를지, k ≥ 4를 잴지는 OQ24에 남긴다. 근거 숫자는 [B 결과 요약](results.md) §6이다.
 
 관련 미확정 사항과 완료 증거는 [열린 구현 항목](open-questions.md)를 확인한다.

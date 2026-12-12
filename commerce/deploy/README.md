@@ -4,7 +4,7 @@
 `python -m commerce.deploy.run_local --smoke --merchants 2`는 중앙·coordinator·판매자 둘의 health를 확인한 뒤 종료한다.
 `--smoke`를 빼면 Ctrl+C까지 유지한다. 포트는 8000, 8200, 8101부터이며 loopback에만 바인딩한다. 실행은 프로젝트 루트·개발 가상환경 기준이다.
 
-FL는 항상 비활성이고, 지금은 DB/모델 파일을 만들지 않는다. smoke는 각 `/healthz`가 200이고 `service`가 맞으며 `ready`가 bool인지만 본다. 지금은 모두 `ready=false`지만, 서비스가 구현돼 true가 돼도 smoke가 깨지지 않게 값은 고정하지 않는다.
+FL는 항상 비활성이다. 판매자는 `commerce/deploy/var/merchant_<i>/`(Git 제외)에 주문 DB(`orders.sqlite`)와 B 원장(`features.sqlite`)을 만들고, 모델 파일은 만들지 않는다. smoke는 각 `/healthz`가 200이고 `service`가 맞으며 `ready`가 bool인지만 본다. 지금 판매자는 앱이 판매자 상태를 만든 뒤 `ready=true`이고, 중앙(아직 scaffold)과 coordinator(registry 없이 기동)는 `ready=false`다. 값이 바뀌어도 smoke가 깨지지 않게 고정하지 않는다.
 coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하므로 health만 제공한다. run_local은 FL을 켜지 않는다.
 
 합성 FL 시연은 `python -m commerce.deploy.fl_demo`만 켠다([결정](../../docs/design/decisions.md) D0025).

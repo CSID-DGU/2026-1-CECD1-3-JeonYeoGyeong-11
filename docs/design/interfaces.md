@@ -137,7 +137,7 @@ manifest의 버전은 schema_version으로 고른다(D0039). v1은 task_kind가 
 | text_relation | 2 | next_purchase | v1 |
 | kiosk_cart | 3 (`kiosk.S2_G.v1`, D0038) | add_to_cart | v2 |
 
-C는 registry가 맡은 variant와 manifest의 architecture_version·task_kind가 모두 맞는 release만 받고, 어긋나면 MANIFEST_MISMATCH로 거부한다. 소비자가 모르는 manifest 버전은 VERSION_MISMATCH로 거부한다. round_config.v1의 `n_neg`는 필수로 남지만 architecture_version 3의 학습은 읽지 않는다. coordinator 한 실행은 한 variant만 집계하므로(아래), 서비스 FL을 kiosk_cart로 돌리는 동안 text_only·text_relation의 서비스 FL은 돌지 않는다.
+C는 architecture_version·task_kind가 위 표의 한 짝인 manifest만 받고, variant를 고정한 registry(`--variant`, `FL_MODEL_VARIANT`)는 그 variant의 짝만 받는다. 어긋나면 MANIFEST_MISMATCH로 거부한다. 소비자가 모르는 manifest 버전은 VERSION_MISMATCH로 거부한다. round_config.v1의 `n_neg`는 필수로 남지만 architecture_version 3의 학습은 읽지 않는다. coordinator 한 실행은 한 variant만 집계하므로(아래), 서비스 FL을 kiosk_cart로 돌리는 동안 text_only·text_relation의 서비스 FL은 돌지 않는다.
 
 round_config.model_version은 **라운드 시작 기준 모델**이다. 집계 성공 후 새 model_version을 발급한다. 같은 버전의 가중치를 나중에 바꾸지 않는다. round_config/manifest의 architecture/hash가 다르면 학습을 시작하지 않는다. 스텝·배치 의미는 [모델 경계](model.md) §6을 따른다.
 
