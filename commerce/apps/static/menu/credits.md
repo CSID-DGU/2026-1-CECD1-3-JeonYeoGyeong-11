@@ -47,7 +47,8 @@ Wikimedia Commons에서 받은 사진. 파일명 = 메뉴 id. 라이선스는 �
 | cf-latte.jpg | Caffè Latte at Sainsbury's Low Hall, Chingford, London 1.jpg | Acabashi | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/Caff%C3%A8_Latte_at_Sainsbury%27s_Low_Hall,_Chingford,_London_1.jpg |
 | cf-matcha.jpg | Matcha tea latte with rosetta latte art.jpg | Irvan Ary Maulana | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/Matcha_tea_latte_with_rosetta_latte_art.jpg |
 | cf-ricotta.jpg | Salad - 505771730.jpg | Charles Haynes | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/Salad_-_505771730.jpg |
-| cf-saltbread.jpg | Salt bread (sold at supermarkets in Otaru).jpg | User:逃亡者 (Anna.Massini | CC BY 4.0 | https://commons.wikimedia.org/wiki/Dolce_Tiramis%C3%B9_monoporzione.jpg |
+| cf-saltbread.jpg | Salt bread (sold at supermarkets in Otaru).jpg | User:逃亡者 (ja:利用者:逃亡者) | Public domain | https://commons.wikimedia.org/wiki/File:Salt_bread_(sold_at_supermarkets_in_Otaru).jpg |
+| cf-tiramisu.jpg | Dolce Tiramisù monoporzione.jpg | Anna.Massini | CC BY 4.0 | https://commons.wikimedia.org/wiki/File:Dolce_Tiramis%C3%B9_monoporzione.jpg |
 | cf-vanilla.jpg | Vanilla Iced Latte - Caffè Nero 2025-08-09.jpg | Andy Li | CC0 | https://commons.wikimedia.org/wiki/Vanilla_Iced_Latte_-_Caff%C3%A8_Nero_2025-08-09.jpg |
 | cn-chadol.jpg | Jjamppong 4.jpg | Vee Satayamas | CC BY 2.0 | https://commons.wikimedia.org/wiki/Jjamppong_4.jpg |
 | cn-fried-rice.jpg | Chinese egg fried rice.jpg | Euniceyeoh07 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/Chinese_egg_fried_rice.jpg |
@@ -73,10 +74,8 @@ Wikimedia Commons에서 받은 사진. 파일명 = 메뉴 id. 라이선스는 �
 | gb-pasta.jpg | Pasta salad closeup.JPG | Brynn | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/Pasta_salad_closeup.JPG |
 | gb-salmon-poke.jpg | Salmon Poke Bowl (S) with Spicy mayo sauce - Kitokito.jpg | Andy Li | CC0 | https://commons.wikimedia.org/wiki/Salmon_Poke_Bowl_(S)_with_Spicy_mayo_sauce_-_Kitokito.jpg |
 | gb-smoothie.jpg | Löwenzahn-Smoothie.jpg | Simon Bodzioch | CC BY 3.0 | https://commons.wikimedia.org/wiki/L%C3%B6wenzahn-Smoothie.jpg |
-| gb-soup.jpg | -2021-11-01 Bowl of homemade pumpkin soup, Trimingham, Norfolk.JPG | 
-
-
-Tony Webster | CC BY 2.0 | https://commons.wikimedia.org/wiki/Sparkling_Water_with_Mint_in_Glass_Cup.jpg |
+| gb-soup.jpg | -2021-11-01 Bowl of homemade pumpkin soup, Trimingham, Norfolk.JPG | Kolforn | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:-2021-11-01_Bowl_of_homemade_pumpkin_soup,_Trimingham,_Norfolk.JPG |
+| gb-sparkling.jpg | Sparkling Water with Mint in Glass Cup.jpg | Tony Webster | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Sparkling_Water_with_Mint_in_Glass_Cup.jpg |
 | gb-tofu-poke.jpg | Fried Tofu Poke Bowl (S) with kimchi sauce - Kitokito.jpg | Andy Li | CC0 | https://commons.wikimedia.org/wiki/Fried_Tofu_Poke_Bowl_(S)_with_kimchi_sauce_-_Kitokito.jpg |
 | gb-wrap.jpg | Beef and vegetable tortilla wrap 2.jpg | SharonDawn | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/Beef_and_vegetable_tortilla_wrap_2.jpg |
 | hs-bibim.jpg | Bokkeum Bibimbap and Little Piggy Bao Bun by Bao Bun Brighton.jpg | Andy Li | CC0 | https://commons.wikimedia.org/wiki/Bokkeum_Bibimbap_and_Little_Piggy_Bao_Bun_by_Bao_Bun_Brighton.jpg |

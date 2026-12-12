@@ -1,11 +1,11 @@
 """Start only the seller apps (owner web + POS) for a screen demo, with run_local's layout but a longer start-up wait.
 
-run_local (C) waits 20 s per service. With trained models installed each seller loads torch and
+run_local (C) waits 60 s per service. With trained models installed each seller loads torch and
 the frozen encoder first (about 10 s alone, more when several start together), so a six-store
-demo can stop at "merchant health timeout". This helper starts merchant-1..N the same way
-(MERCHANT_ID, FEATURE_DB_PATH and MODEL_DIR under commerce/deploy/var/merchant_i, port 8100+i,
-FL off) and waits up to --wait seconds for each. It does not start central or the coordinator.
-Use run_local for anything FL; this is a stopgap until its wait is raised.
+demo on a slow PC can still stop at "merchant health timeout". This helper starts merchant-1..N
+the same way (MERCHANT_ID, FEATURE_DB_PATH and MODEL_DIR under commerce/deploy/var/merchant_i,
+port 8100+i, FL off) and waits up to --wait seconds (default 180) for each. It does not start
+central or the coordinator. Use run_local (or fl_demo) for anything FL.
 
     python -m commerce.services.merchant_api.serve_demo --merchants 6
 """
