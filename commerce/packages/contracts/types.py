@@ -7,7 +7,12 @@ from typing import Any, Literal, TypeAlias
 import numpy as np
 from numpy.typing import NDArray
 
-ModelVariant: TypeAlias = Literal["text_only", "text_relation"]
+ModelVariant: TypeAlias = Literal["text_only", "text_relation", "kiosk_cart"]
+# D0024, D0038, D0039: what each service variant's shared_model_manifest must say. kiosk_cart
+# (model G) needs shared_model_manifest.v2, the only version with task_kind add_to_cart.
+VARIANT_ARCHITECTURE: dict[str, int] = {"text_only": 1, "text_relation": 2, "kiosk_cart": 3}
+VARIANT_TASK_KIND: dict[str, str] = {"text_only": "next_purchase", "text_relation": "next_purchase",
+                                     "kiosk_cart": "add_to_cart"}
 ServingMode: TypeAlias = Literal["global", "personalized", "auto"]
 TensorMap: TypeAlias = dict[str, NDArray[np.float32]]
 Payload: TypeAlias = dict[str, Any]

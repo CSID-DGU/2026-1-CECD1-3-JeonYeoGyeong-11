@@ -1,0 +1,2 @@
+UNKNOWN_FIELD
+model_variant는 manifest 필드가 아니다. variant는 architecture_version·task_kind로 식별한다(interfaces.md §5, D0039).

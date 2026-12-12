@@ -615,7 +615,9 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
     for seller_id in plan:
         snap = FeatureStore(_paths(root, seller_id)[0], seller_id).snapshot()
         for basket in snap.baskets:
-            secrets_ |= {basket.customer_id_local, basket.basket_id_local, basket.purchase_event_id}
+            # a purchase_event.v2 store order has no buyer (customer_id_local None)
+            secrets_ |= {x for x in (basket.customer_id_local, basket.basket_id_local,
+                                     basket.purchase_event_id) if x}
         secrets_.add(plan[seller_id]["token"].split(".", 1)[1])
     httpx.get(central_url + "/healthz", timeout=5.0, trust_env=False)  # a request in A's central log
     central = [path for path in root.rglob("*") if path.is_file() and path.relative_to(root).parts[0] not in plan]

@@ -47,11 +47,13 @@ def deltas(manifest, seed=0, scale=0.01):
 
 
 class _Case(unittest.TestCase):
+    make_manifest = staticmethod(dummy.dummy_manifest)
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.registry = ModelRegistry(Path(directory.name) / "registry")
-        self.manifest = dummy.dummy_manifest()
+        self.manifest = self.make_manifest()
         self.registry.register("model-0", self.manifest, dummy.base_tensors(self.manifest))
         self.clock = _Clock()
 
@@ -109,6 +111,11 @@ class Aggregation(_Case):
         published = self.registry.tensors(rnd.release["model_version"])[name].flat[0]
         others = sum(float(given[s][name].flat[0]) for s in SELLERS[1:])
         self.assertAlmostEqual(float(published), (CLIP + others) / 5, places=5)
+
+
+class AggregationOnModelG(Aggregation):
+    """D0039: the same protected sum on model G's shared_model_manifest.v2 (kiosk_cart, 21 tensors)."""
+    make_manifest = staticmethod(dummy.kiosk_manifest)
 
 
 class NothingIndividualIsVisible(_Case):

@@ -16,6 +16,7 @@
 | recommendation_request.v2 / recommendation.v2 | 담은 메뉴로 하는 매장(키오스크·POS) 추천 요청·결과 (D0037) | 판매자 로컬 |
 | contract_error.v1 | 오류 응답 | 경계별 안전한 오류 표현 |
 | shared_model_manifest.v1 | 공유 tensor 구조 | 공통 모델 검증 |
+| shared_model_manifest.v2 | 공유 tensor 구조, task_kind에 `add_to_cart`(키오스크 모델 G) (D0039) | 공통 모델 검증 |
 | round_config.v1 | 학습 기준 모델·라운드 설정 | 학습 조정 |
 | delta_manifest.v1 | 업데이트 구조와 완료 여부 | 판매자 FL client가 B의 TrainingResult로 작성 |
 | round_submission.v1 | 업데이트·지표·payload 설명 | 생성 합성 데이터의 평문 연결 검사 전용 |

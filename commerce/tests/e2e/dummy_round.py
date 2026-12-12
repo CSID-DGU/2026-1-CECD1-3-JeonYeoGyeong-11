@@ -29,6 +29,24 @@ def dummy_manifest() -> Payload:
     return manifest
 
 
+KIOSK_FIXTURE = FIXTURE.parents[2] / "shared_model_manifest.v2" / "valid" / "kiosk_cart_g_shared_tensors.json"
+
+
+def kiosk_manifest() -> Payload:
+    """The v2 manifest of model G (kiosk_cart, architecture_version 3, D0039): B's 21 shared tensor names."""
+    manifest = json.loads(KIOSK_FIXTURE.read_text(encoding="utf-8"))
+    manifest["manifest_hash"] = ids.manifest_hash(manifest)
+    return manifest
+
+
+def rehash(manifest: Payload, **changes) -> Payload:
+    """A copy with fields changed and manifest_hash recomputed."""
+    out = dict(manifest, **changes)
+    out.pop("manifest_hash", None)
+    out["manifest_hash"] = ids.manifest_hash(out)
+    return out
+
+
 def base_tensors(manifest: Payload) -> TensorMap:
     return {spec["name"]: np.zeros(spec["shape"], dtype=np.float32) for spec in manifest["tensors"]}
 

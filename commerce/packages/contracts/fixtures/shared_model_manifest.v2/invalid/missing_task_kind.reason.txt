@@ -1,0 +1,2 @@
+MISSING_REQUIRED_FIELD
+v2에서도 task_kind는 필수다. architecture_version만으로 과제를 알 수 없게 두지 않는다(D0039).

@@ -15,7 +15,7 @@ import numpy as np
 from commerce.packages.contracts import ids
 from commerce.packages.contracts.errors import ContractError
 from commerce.packages.contracts.types import Payload, TensorMap, TrainingResult
-from commerce.packages.contracts.validate import load_schemas, validate_payload
+from commerce.packages.contracts.validate import load_schemas, manifest_contract, validate_payload
 from commerce.services.fl_coordinator.npz_payload import MAX_PAYLOAD_BYTES, PayloadTooLarge, decode_npz, encode_npz
 
 _SCHEMAS = None
@@ -85,7 +85,7 @@ def build_submission(seller_id: str, manifest: Payload, config: Payload,
 def verify_release(descriptor: Payload, manifest: Payload, weights: bytes) -> TensorMap:
     """Tensors of a downloaded release, after every check that install_release relies on."""
     _check("model_release.v1", descriptor)
-    _check("shared_model_manifest.v1", manifest)
+    _check(manifest_contract(manifest), manifest)  # v1 or v2 (D0039)
     if (manifest["manifest_hash"] != ids.manifest_hash(manifest)
             or descriptor["manifest_hash"] != manifest["manifest_hash"]):
         raise ContractError("MANIFEST_MISMATCH", "/manifest_hash")

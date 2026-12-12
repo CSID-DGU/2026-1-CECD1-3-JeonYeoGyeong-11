@@ -183,6 +183,6 @@ b2에서 개인화 전후 공통 base 해시 불변, 두 그룹 밖 가중치 �
   - 알려진 한계(연구와 같음): 학습에서 날짜 인과적인 것은 짝 기억뿐이다. 매장 인기(예제 자기 주문만 뺌)와 위치 특징은 학습 구간 주문 전체(예제 뒤 주문 포함)로 세고, 서비스는 지난 주문만 본다. 그래서 학습과 서비스 입력이 조금 다르고 작은 매장일수록 차이가 크다. 인과적 변형은 후속 실험이다.
   - 실험실 평가(`kiosk_lab`)의 질의는 연구 S2와 같다. 평가 주문마다 k = 1, 2, 3 각각 담은 순서의 처음 k개가 장바구니다. 학습 예제의 장바구니 길이 규칙과 다르다.
   - 연구와 다른 점: 이름 벡터(MiniLM 384), scaler 출처(공개 데이터로 맞춘 release 고정값, 매장 데이터를 쓰지 않음), 균등 delta 평균, 검증 주문, 텍스트 없는 줄 제외, 점수의 담은 메뉴 중복 제거(연구는 중복을 그대로 넣는다), 서비스의 학습량(round_config의 planned_steps; 실험실과 연구는 라운드당 1 epoch). 연합 통계(fed_co·fed_pop·s2_x)와 신메뉴 기능은 옮기지 않았다(D0038).
-- **아직 없는 것.** 판매자 runtime의 v3 연결(predict_local v2, train_round, 장바구니 기준 `has_training_examples`)과 v3 release는 아직 없다. release의 task_kind는 지금 계약에서 `next_purchase`뿐이라 C의 계약 변경(OQ25) 뒤에 만든다. 공통 base와 scaler 데이터는 DHRD Stockholm이고 release는 로컬 설치 전용이다(D0028 수정, 2026-12-12). 근거 숫자는 [B 결과 요약](results.md) §6이다.
+- **아직 없는 것.** 판매자 runtime의 v3 연결(predict_local v2, train_round, 장바구니 기준 `has_training_examples`)과 v3 release는 아직 없다. v3 release의 manifest는 `shared_model_manifest.v2`(task_kind `add_to_cart`, model_variant `kiosk_cart`, D0039)이고, B의 runtime과 release 설치가 v2를 받게 된 뒤(OQ24) 만든다. 공통 base와 scaler 데이터는 DHRD Stockholm이고 release는 로컬 설치 전용이다(D0028 수정, 2026-12-12). 근거 숫자는 [B 결과 요약](results.md) §6이다.
 
 관련 미확정 사항과 완료 증거는 [열린 구현 항목](open-questions.md)를 확인한다.
