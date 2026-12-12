@@ -39,16 +39,16 @@ VARIANT_OF_LAB = {"T_lm": "text_only", "R_lm": "text_relation"}
 # AGENTS.md C: only Instacart-trained bases go into Git. A kiosk_lab run cannot train on Instacart
 # (relative time has no calendar day), so a kiosk_cart folder is never written under here.
 GIT_RELEASES = Path(__file__).resolve().parents[1] / "models" / "releases"
-KIOSK_USE = ("local install only: AGENTS.md C admits only Instacart-trained bases into Git, "
-             "and the v3 service base's public data is still open (D0038, D0039)")
+KIOSK_USE = ("local install only (D0028 amended 2026-12-12: the v3 base and scaler come from "
+             "DHRD Stockholm and stay out of Git)")
 
 
 def bundle_kiosk(run: Path, out: Path, model_version: str, text_artifact_hash: str, *,
                  architectures=SERVICE_ARCHITECTURES, variants=VARIANT_OF_ARCHITECTURE) -> dict:
     """A v3 (kiosk_cart, D0038) release folder from a kiosk_lab run's kiosk_weights.pt: the final
     round's shared state, scaler buffers included. Only the arm G with the service encoder
-    (MiniLM, not the hash stand-in) can become one. Where the folder may live (local install only, or
-    Git) is a human decision: AGENTS.md C admits only Instacart-trained bases into Git."""
+    (MiniLM, not the hash stand-in) can become one. The folder is for a local install only
+    (D0028 amended 2026-12-12: the v3 base and scaler come from DHRD Stockholm and stay out of Git)."""
     resolved = Path(out).resolve()
     if resolved == GIT_RELEASES or GIT_RELEASES in resolved.parents:
         raise SystemExit("a kiosk_cart folder is for a local install only, not %s (AGENTS.md C)" % GIT_RELEASES)
