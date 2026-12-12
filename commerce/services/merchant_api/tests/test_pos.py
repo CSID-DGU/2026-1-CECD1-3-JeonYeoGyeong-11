@@ -1,5 +1,6 @@
-"""The restaurant POS: table checks, kitchen, members by phone (never stored), split and cash
-payments, settling into one A order that reaches B with only menu items and time, refunds,
+"""The restaurant POS: table checks, kitchen, no buyer data at all (no member, phone number,
+points or consent: D0036), split and cash payments, settling into one A order that reaches B
+with only menu items and time, refunds,
 day closing; each store's own floor plan (zones, table names, seats) and counter style; the POS
 JSON calls (CSRF) and the owner's pages; the restaurant dataset."""
 from __future__ import annotations
@@ -115,7 +116,7 @@ class PosServiceTest(unittest.TestCase):
         self.assertEqual(len(pos_layout.tables(self.conn, S)), 12)  # nothing half-saved
 
     def test_counter_orders_get_the_days_call_numbers_and_prepay_sends_with_payment(self):
-        pos.save_settings(self.conn, S, point_rate=5, open_hours="", service_mode="prepay", time_limit=0)
+        pos.save_settings(self.conn, S, open_hours="", service_mode="prepay", time_limit=0)
         a = pos.open_ticket(self.conn, S, table_no=None)["ticket_id"]
         b = pos.open_ticket(self.conn, S, table_no=None, kind="dine_in")["ticket_id"]
         self.assertEqual((pos.view(self.conn, S, a)["label"], pos.view(self.conn, S, b)["label"]), ("포장 1", "매장 2"))
@@ -124,7 +125,7 @@ class PosServiceTest(unittest.TestCase):
         self.assertEqual([t["label"] for t in pos.kitchen_queue(self.conn, S)], ["매장 2"])  # paid, still cooking
         self.assertEqual(pos.settings(self.conn, S)["service_mode"], "prepay")
         with self.assertRaises(ContractError):
-            pos.save_settings(self.conn, S, point_rate=5, open_hours="", service_mode="buffet")
+            pos.save_settings(self.conn, S, open_hours="", service_mode="buffet")
 
     def test_a_sent_line_is_voided_not_deleted_and_kitchen_sees_only_live_lines(self):
         t = self._ticket()
@@ -142,58 +143,136 @@ class PosServiceTest(unittest.TestCase):
         with self.assertRaises(ContractError):
             pos.add_line(self.conn, S, self._ticket(), "m-cola")
 
-    def test_member_phone_is_only_a_salted_hash(self):
+    def test_nothing_about_a_buyer_is_kept_or_can_be_given(self):
+        """D0036 and the 2026-11-17 meeting: no member, phone number, points or consent anywhere."""
+        tables = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        self.assertNotIn("pos_members", tables)
+        columns = {r[1] for t in ("pos_tickets", "pos_settings", "pos_payments") for r in self.conn.execute("PRAGMA table_info(%s)" % t)}
+        for gone in ("member_id", "points_used", "points_earned", "member_salt", "point_rate"):
+            self.assertNotIn(gone, columns)
+        for gone in ("attach_member", "detach_member", "member_for_phone", "set_consent", "member", "members_overview",
+                     "member_history", "favourite_items", "usual_menu", "phone_digits"):
+            self.assertFalse(hasattr(pos, gone), gone)
+        self.assertNotIn("points", pos.METHODS)
         t = self._ticket()
-        m = pos.attach_member(self.conn, S, t, "010-1234-5678")
-        self.assertEqual(m["last4"], "5678")
-        dump = "\n".join(str(tuple(r)) for r in self.conn.execute("SELECT * FROM pos_members"))
-        self.assertNotIn("01012345678", dump)
-        self.assertEqual(pos.member_for_phone(self.conn, S, "01012345678")["member_id"], m["member_id"])
+        pos.add_line(self.conn, S, t, "m-kimchi")
         with self.assertRaises(ContractError):
-            pos.attach_member(self.conn, S, t, "02-123")
+            pos.pay(self.conn, S, t, method="points", amount=1000)
+        self.assertFalse({"member", "member_id", "points_preview", "point_rate"} & set(pos.view(self.conn, S, t)))
 
-    def test_split_and_cash_settle_one_order_that_b_sees_without_payment_or_phone(self):
+    def test_an_older_store_database_loses_its_member_data_on_start(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        import sqlite3
+        old = sqlite3.connect(Path(tmp.name) / "old.sqlite")
+        self.addCleanup(old.close)
+        old.row_factory = sqlite3.Row
+        old.executescript("""
+            CREATE TABLE pos_settings (seller_id TEXT PRIMARY KEY, tables INTEGER NOT NULL DEFAULT 12,
+                point_rate INTEGER NOT NULL DEFAULT 5, open_hours TEXT, member_salt TEXT);
+            CREATE TABLE pos_tickets (seller_id TEXT NOT NULL, ticket_id TEXT NOT NULL, table_no INTEGER, kind TEXT NOT NULL,
+                guests INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, member_id TEXT, opened_at TEXT NOT NULL, paid_at TEXT,
+                receipt_no TEXT, discount_minor INTEGER NOT NULL DEFAULT 0, points_used INTEGER NOT NULL DEFAULT 0,
+                points_earned INTEGER NOT NULL DEFAULT 0, order_id TEXT, note TEXT, PRIMARY KEY (seller_id, ticket_id));
+            CREATE TABLE pos_members (seller_id TEXT NOT NULL, member_id TEXT NOT NULL, phone_hash TEXT NOT NULL, last4 TEXT NOT NULL,
+                joined_at TEXT NOT NULL, last_visit_at TEXT, visits INTEGER NOT NULL DEFAULT 0, points INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (seller_id, member_id));
+            CREATE TABLE orders (seller_id TEXT NOT NULL, order_id TEXT NOT NULL, customer_id_local TEXT NOT NULL,
+                PRIMARY KEY (seller_id, order_id));
+            INSERT INTO pos_settings (seller_id, member_salt) VALUES ('rest-1', 'salt');
+            INSERT INTO pos_members VALUES ('rest-1', 'm-abc', 'phonehash-7f3a9c1e5b', '5678', '2026-10-01T00:00:00Z', NULL, 3, 1200);
+            INSERT INTO pos_tickets (seller_id, ticket_id, kind, status, member_id, opened_at, points_used, points_earned, order_id)
+                VALUES ('rest-1', 't1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', 'm-abc', '2026-10-01T00:00:00Z', 500, 450, 'o1'),
+                       ('rest-1', 't2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', 'm-abc', '2026-10-02T00:00:00Z', 0, 450, 'o2'),
+                       ('rest-1', 't3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'dine_in', 'paid', NULL, '2026-10-03T00:00:00Z', 0, 0, 'o3');
+            INSERT INTO orders VALUES ('rest-1', 'o1', 'm-abc'), ('rest-1', 'o2', 'm-abc'), ('rest-1', 'o3', 'guest-t3aaaaaaaaaaaaaa'),
+                                      ('rest-1', 'o9stranded', 'm-abc');  -- a settling that died before the check got its order_id
+        """)
+        for _ in range(2):  # the second start finds nothing left to do
+            pos_db.ensure_schema(old)
+        self.assertIsNone(old.execute("SELECT 1 FROM sqlite_master WHERE name = 'pos_members'").fetchone())
+        kept = dict(old.execute("SELECT * FROM pos_tickets ORDER BY ticket_id").fetchone())
+        self.assertEqual((kept["ticket_id"][:2], kept["status"]), ("t1", "paid"))  # the check itself stays
+        self.assertFalse({"member_id", "points_used", "points_earned"} & set(kept))
+        # the two orders one member made are two unrelated one-off customers now, the guest order is untouched
+        self.assertEqual([r[0] for r in old.execute("SELECT customer_id_local FROM orders ORDER BY order_id")],
+                         ["guest-t1aaaaaaaaaaaaaa", "guest-t2aaaaaaaaaaaaaa", "guest-t3aaaaaaaaaaaaaa", "guest-o9stranded"])
+        self.assertFalse({"member_salt", "point_rate"} & set(dict(old.execute("SELECT * FROM pos_settings").fetchone())))
+        dump = "\n".join(str(tuple(r)) for t in ("pos_tickets", "pos_settings", "orders") for r in old.execute("SELECT * FROM %s" % t))
+        self.assertNotIn("5678", dump)
+        self.assertNotIn("m-abc", dump)
+        # and not in the file either: dropped or rewritten pages are cleared, not only unlinked (C review on !108)
+        old.commit()
+        for path in (Path(tmp.name) / "old.sqlite", Path(tmp.name) / "old.sqlite-wal"):
+            if path.exists():
+                raw = path.read_bytes()
+                for secret in (b"phonehash-7f3a9c1e5b", b"m-abc"):
+                    self.assertNotIn(secret, raw, (path.name, secret))
+
+    def test_an_older_wal_store_keeps_no_member_bytes_after_the_purge(self):
+        """The real store files are WAL (orders_db.connect): the -wal file must not keep them either."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        import sqlite3
+        db = Path(tmp.name) / "orders.sqlite"
+        old = sqlite3.connect(db)
+        old.execute("PRAGMA journal_mode = WAL")
+        old.executescript("""
+            CREATE TABLE pos_settings (seller_id TEXT PRIMARY KEY, tables INTEGER NOT NULL DEFAULT 12,
+                point_rate INTEGER NOT NULL DEFAULT 5, open_hours TEXT, member_salt TEXT);
+            CREATE TABLE pos_tickets (seller_id TEXT NOT NULL, ticket_id TEXT NOT NULL, table_no INTEGER, kind TEXT NOT NULL,
+                guests INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, member_id TEXT, opened_at TEXT NOT NULL, paid_at TEXT,
+                receipt_no TEXT, discount_minor INTEGER NOT NULL DEFAULT 0, points_used INTEGER NOT NULL DEFAULT 0,
+                points_earned INTEGER NOT NULL DEFAULT 0, order_id TEXT, note TEXT, PRIMARY KEY (seller_id, ticket_id));
+            CREATE TABLE pos_members (seller_id TEXT NOT NULL, member_id TEXT NOT NULL, phone_hash TEXT NOT NULL, last4 TEXT NOT NULL,
+                joined_at TEXT NOT NULL, last_visit_at TEXT, visits INTEGER NOT NULL DEFAULT 0, points INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (seller_id, member_id));
+            INSERT INTO pos_settings (seller_id, member_salt) VALUES ('rest-1', 'saltsecret-91be');
+        """)
+        old.executemany("INSERT INTO pos_members VALUES ('rest-1', ?, ?, '0000', '2026-10-01T00:00:00Z', NULL, 1, 0)",
+                        [("m-member%04d" % n, "phonehash-%04d-b7c1" % n) for n in range(200)])
+        old.commit()
+        old.close()
+        conn = orders_db.connect(db, schemas=(pos_db.ensure_schema,))  # the app's own way in, with WAL
+        conn.close()
+        for path in (db, Path(str(db) + "-wal")):
+            if path.exists():
+                raw = path.read_bytes()
+                for secret in (b"phonehash-0000-b7c1", b"phonehash-0199-b7c1", b"saltsecret-91be", b"m-member0123"):
+                    self.assertNotIn(secret, raw, (path.name, secret))
+
+    def test_split_and_cash_settle_one_order_that_b_sees_without_payment_or_buyer(self):
         t = self._ticket()
         pos.add_line(self.conn, S, t, "m-kimchi", 2)
         pos.add_line(self.conn, S, t, "m-rice", 2)
-        m = pos.attach_member(self.conn, S, t, "01055556666")
-        pos.set_consent(self.conn, S, t, True)
         v = pos.pay(self.conn, S, t, method="card", amount=10000, runtime=self.runtime)
         self.assertEqual((v["status"], v["due"]), ("open", 10000))
         with self.assertRaises(ContractError):
             pos.pay(self.conn, S, t, method="cash", received=5000, runtime=self.runtime)  # not enough cash
         v = pos.pay(self.conn, S, t, method="cash", received=20000, runtime=self.runtime)
-        self.assertEqual((v["status"], v["change"], v["points_earned"]), ("paid", 10000, 1000))  # 5% of 20,000
+        self.assertEqual((v["status"], v["change"]), ("paid", 10000))
         self.assertTrue(v["receipt_no"].endswith("-0001"))
         events = list(self.runtime.ingested_events.values())
         self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["customer_id_local"], m["member_id"])
+        self.assertEqual(events[0]["customer_id_local"], "guest-" + t[:16])  # the check, not a person
         self.assertEqual(sorted((i["item_id_local"], i["quantity_observed"]) for i in events[0]["items"]),
                          [("m-kimchi", 2), ("m-rice", 2)])
-        self.assertNotIn("5555", repr(events[0]))
-        self.assertEqual(pos.member(self.conn, S, m["member_id"])["visits"], 1)
+        self.assertNotIn("card", repr(events[0]))
 
-    def test_walk_ins_are_separate_customers_and_points_pay(self):
+    def test_every_check_is_its_own_one_off_customer(self):
         a, b = self._ticket(1), self._ticket(2)
         for t in (a, b):
             pos.add_line(self.conn, S, t, "m-cola")
             pos.pay(self.conn, S, t, method="easy", runtime=self.runtime)
         ids = {e["customer_id_local"] for e in self.runtime.ingested_events.values()}
-        self.assertEqual(len(ids), 2)
+        self.assertEqual(len(ids), 2)  # two visits can never be linked
         self.assertTrue(all(i.startswith("guest-") for i in ids))
-        t = self._ticket(3)
-        pos.add_line(self.conn, S, t, "m-kimchi")
-        pos.attach_member(self.conn, S, t, "01077778888")
-        with self.assertRaises(ContractError):
-            pos.pay(self.conn, S, t, method="points", amount=1000)  # no points yet
 
-    def test_refund_takes_points_back_and_void_reaches_nobody(self):
+    def test_refund_keeps_the_order_and_void_reaches_nobody(self):
         t = self._ticket()
         pos.add_line(self.conn, S, t, "m-kimchi")
-        m = pos.attach_member(self.conn, S, t, "01011112222")
         pos.pay(self.conn, S, t, method="card", runtime=self.runtime)
         pos.refund(self.conn, S, t)
-        self.assertEqual(pos.member(self.conn, S, m["member_id"])["points"], 0)
         self.assertEqual(pos.view(self.conn, S, t)["status"], "refunded")
         t2 = self._ticket(2)
         pos.add_line(self.conn, S, t2, "m-cola")
@@ -263,9 +342,12 @@ class PosScreensTest(unittest.TestCase):
         self.assertEqual(self.client.post(api + "/lines", json={"item_id": "m-kimchi"}).status_code, 403)  # no CSRF
         j = self.client.post(api + "/lines", json={"item_id": "m-kimchi", "quantity": 2}, headers=self._h()).json()
         self.assertEqual(j["ticket"]["total"], 18000)
-        j = self.client.post(api + "/member", json={"phone": "01012345678"}, headers=self._h()).json()
-        self.assertEqual(j["ticket"]["member"]["label"], "****-5678")
-        self.assertTrue(j["member_new"])
+        for path, body in (("member", {"phone": "01012345678"}), ("consent", {"agree": True})):  # no buyer data on the POS either
+            self.assertEqual(self.client.post(api + "/" + path, json=body, headers=self._h()).status_code, 404)
+        for absent in ("m-member", "m-consent", "phone-pad", "적립", "포인트", "member-bar"):
+            self.assertNotIn(absent, page.text)
+        for kept in ("ol.appendChild(li)", "$('check-sum').innerHTML = sum", "renderRecs"):  # the order screen still draws its lines
+            self.assertIn(kept, page.text)
         j = self.client.post(api + "/send", headers=self._h()).json()
         self.assertEqual(j["sent"], 1)
         self.assertIn("김치찌개", self.client.get(f"/pos/{S}/kitchen").text)
@@ -276,35 +358,37 @@ class PosScreensTest(unittest.TestCase):
         self.assertEqual(j["redirect"], f"/pos/{S}/receipts/{ticket}")
         receipt = self.client.get(j["redirect"]).text
         self.assertIn("영수증", receipt)
-        self.assertIn("****-5678", receipt)
+        self.assertNotIn("회원", receipt)
         self.assertEqual(len(self.runtime.ingested_events), 1)
         self.assertEqual(self.client.get(f"/pos/{S}/tickets/{ticket}").headers["location"], f"/pos/{S}/receipts/{ticket}")
 
     def test_counter_recommendation_skips_sold_out_and_ordered_menus(self):
-        self.runtime.recommendation = {
-            "schema_version": "recommendation.v1", "seller_id": S, "customer_id_local": "x", "as_of": "2026-10-06T00:00:00.000000Z",
-            "model_version": "ic100-R_lm-r500", "score_semantics": "next_purchase", "horizon_days": None, "is_cold_start": False,
-            "fallback_reason": None, "items": [{"item_id_local": i, "score": 1.0 - n / 10} for n, (i, *_) in enumerate(MENU)]}
         r = self.client.get(f"/pos/{S}/tables/1")
         ticket = r.headers["location"].rsplit("/", 1)[1]
         api = f"/pos/{S}/api/tickets/{ticket}"
+        for item in ("m-rice", "m-cola"):  # something sold, so there are best sellers to suggest
+            t = self.client.get(f"/pos/{S}/takeout").headers["location"].rsplit("/", 1)[1]
+            self.client.post(f"/pos/{S}/api/tickets/{t}/lines", json={"item_id": item}, headers=self._h())
+            self.client.post(f"/pos/{S}/api/tickets/{t}/pay", json={"method": "card"}, headers=self._h())
         self.client.post(f"/seller/{S}/menu/m-rice/soldout", data={"sold_out": "1", "csrf_token": self._h()["X-CSRF-Token"]})
-        self.client.post(api + "/member", json={"phone": "01099998888"}, headers=self._h())
-        self.client.post(api + "/consent", json={"agree": True}, headers=self._h())  # the model sees only members who agreed
         j = self.client.post(api + "/lines", json={"item_id": "m-kimchi"}, headers=self._h()).json()
-        self.assertEqual([m["item_id"] for m in j["recommend"]["items"]], ["m-cola"])
-        self.assertTrue(j["recommend"]["personal"])
+        self.assertEqual([m["item_id"] for m in j["recommend"]["cart"]], ["m-cola"])  # 공기밥 sold out, 김치찌개 already ordered
+        self.assertFalse({"items", "usual", "personal", "consent"} & set(j["recommend"]))  # nothing per person
 
-    def test_owner_pages_open_and_menu_add_points_to_new_menu_targets(self):
-        for page in ("today", "sales", "menu", "guests", "fl", "settings"):
+    def test_owner_pages_open_and_have_no_customer_list(self):
+        for page in ("today", "sales", "menu", "pairs", "fl", "settings"):
             r = self.client.get(f"/seller/{S}/{page}")
             self.assertEqual(r.status_code, 200, (page, r.text[:300]))
+            for absent in ("적립 회원", "적립 번호", "포인트", "단골", "회원 결제", "/guests"):  # the pages only say none is taken
+                self.assertNotIn(absent, r.text, (page, absent))
+        self.assertEqual(self.client.get(f"/seller/{S}/guests").status_code, 404)
+        self.assertEqual(self.client.get(f"/seller/{S}/guests/m-abc").status_code, 404)
         self.assertNotIn("/buyer/", self.client.get(f"/seller/{S}/today").text)  # no link out to a buyer web or other store
         r = self.client.post(f"/seller/{S}/menu", data={"title_text": "들기름 막국수", "display_price_minor": "9000", "section": "식사",
                                                        "description_text": "메밀면", "csrf_token": self._h()["X-CSRF-Token"]})
-        self.assertIn("/guests?item=menu-", r.headers["location"])
+        self.assertIn("/menu?saved=new#m-menu-", r.headers["location"])
         self.assertIn("들기름 막국수", self.client.get(r.headers["location"]).text)
-        r = self.client.post(f"/seller/{S}/settings", data={"point_rate": "3", "open_hours": "11~21", "service_mode": "prepay",
+        r = self.client.post(f"/seller/{S}/settings", data={"open_hours": "11~21", "service_mode": "prepay",
                                                            "time_limit": "90", "store_intro": "", "csrf_token": self._h()["X-CSRF-Token"]})
         self.assertEqual(r.status_code, 303)
         floor = self.client.get(f"/pos/{S}/").text
@@ -357,12 +441,25 @@ class KioskTest(unittest.TestCase):
                                                          "business_reg_no": "1234567890", "business_open_date": "20200101", "business_rep_name": "홍길동"})
         self.assertEqual(r.status_code, 303, r.text)
         conn = orders_db.connect(root / "orders.sqlite", schemas=(pos_db.ensure_schema,))
-        pos.save_settings(conn, S, point_rate=5, open_hours="", service_mode="prepay", theme="teal", kiosk_enabled=True)
+        pos.save_settings(conn, S, open_hours="", service_mode="prepay", theme="teal", kiosk_enabled=True)
         conn.close()
         self.client.cookies.clear()
 
     def _login(self):
         self.client.post(f"/seller/{S}/login", data={"username": "owner", "password": "pw-1234"})
+
+    def test_a_number_that_is_not_a_number_is_refused_not_a_crash(self):
+        self._login()
+        token = re.search(r'"csrf": "([^"]+)"', self.client.get(f"/kiosk/{S}/").text).group(1)
+        h = {"X-CSRF-Token": token}
+        order = self.client.post(f"/kiosk/{S}/api/orders", json={"kind": "takeout"}, headers=h).json()["order"]["ticket_id"]
+        r = self.client.post(f"/kiosk/{S}/api/orders/{order}/lines", json={"item_id": "m-kimchi", "quantity": "abc"}, headers=h)
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(r.json()["error"], "숫자를 확인해 주세요.")
+        j = self.client.post(f"/kiosk/{S}/api/orders/{order}/lines", json={"item_id": "m-kimchi"}, headers=h).json()
+        line = j["order"]["lines"][0]["line_id"]
+        r = self.client.post(f"/kiosk/{S}/api/orders/{order}/lines/{line}", json={"quantity": None}, headers=h)
+        self.assertEqual(r.status_code, 422)
 
     def test_kiosk_needs_a_staff_member_once_then_runs_on_its_own_cookie(self):
         r = self.client.get(f"/kiosk/{S}/")
@@ -384,25 +481,24 @@ class KioskTest(unittest.TestCase):
         j = self.client.post(f"/kiosk/{S}/api/orders/{order}/lines", json={"item_id": "m-kimchi", "quantity": 2, "memo": "덜 맵게"}, headers=h).json()
         self.assertEqual(j["order"]["total"], 18000)
         self.assertEqual(j["recommend"]["cart_mode"], "together")
-        j = self.client.post(f"/kiosk/{S}/api/orders/{order}/member", json={"phone": "01055556666"}, headers=h).json()
-        self.assertTrue(j["member_new"])
-        self.assertFalse(j["consent"])  # joined for points; the model is not told about them yet
-        self.assertNotIn("ai", [t for t in ("ai",) if j["recommend"]["consent"]])
+        self.assertFalse({"items", "usual", "personal", "consent"} & set(j["recommend"]))  # the cart is the only input
+        # D0036: no personal data of the buyer at the kiosk -- no phone number, points or consent
+        for path, body in (("member", {"phone": "01055556666"}), ("consent", {"agree": True})):
+            self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders/{order}/{path}", json=body, headers=h).status_code, 404)
+        page = self.client.get(f"/kiosk/{S}/").text
+        for absent in ('id="k-phone"', 'id="k-pad"', "v-points", "point_rate", "휴대폰 번호를 누르면"):  # the reader's drawn phone (class k-phone) stays
+            self.assertNotIn(absent, page)
         j = self.client.post(f"/kiosk/{S}/api/orders/{order}/pay", json={"method": "card"}, headers=h).json()
         self.assertTrue(j["paid"])
         self.assertEqual(j["call_no"], 1)
         self.assertEqual(len(self.runtime.ingested_events), 1)  # the purchase reached B
-        self.assertTrue(next(iter(self.runtime.ingested_events.values()))["customer_id_local"].startswith("guest-"))
-        # the next visit: they agree, and from then on the sale carries their member id
         order2 = self.client.post(f"/kiosk/{S}/api/orders", json={"kind": "takeout"}, headers=h).json()["order"]["ticket_id"]
         self.client.post(f"/kiosk/{S}/api/orders/{order2}/lines", json={"item_id": "m-rice"}, headers=h)
-        j = self.client.post(f"/kiosk/{S}/api/orders/{order2}/member", json={"phone": "01055556666"}, headers=h).json()
-        self.assertFalse(j["consent"])
-        j = self.client.post(f"/kiosk/{S}/api/orders/{order2}/consent", json={"agree": True}, headers=h).json()
-        self.assertTrue(j["consent"] and j["recommend"]["consent"])
         self.client.post(f"/kiosk/{S}/api/orders/{order2}/pay", json={"method": "card"}, headers=h)
         ids = sorted(e["customer_id_local"] for e in self.runtime.ingested_events.values())
-        self.assertTrue(ids[0].startswith("guest-") and ids[1].startswith("m-"), ids)
+        # every kiosk sale is anonymous and unlinkable: a fresh guest id per order
+        self.assertEqual(len(ids), 2)
+        self.assertTrue(all(i.startswith("guest-") for i in ids) and ids[0] != ids[1], ids)
         self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders/{order}/pay", json={"method": "cash"}, headers=h).status_code, 422)
         # the kiosk cookie reaches nothing of the POS
         self.assertEqual(self.client.get(f"/pos/{S}/").status_code, 303)
@@ -426,7 +522,7 @@ class KioskTest(unittest.TestCase):
 
     def test_kiosk_is_off_until_the_owner_turns_it_on(self):
         self._login()
-        self.client.post(f"/seller/{S}/settings", data={"point_rate": "5", "open_hours": "", "service_mode": "prepay", "theme": "navy",
+        self.client.post(f"/seller/{S}/settings", data={"open_hours": "", "service_mode": "prepay", "theme": "navy",
                                                        "csrf_token": session.csrf_token(self.client.cookies.get(session.seller_cookie(S)))})
         r = self.client.get(f"/kiosk/{S}/")
         self.assertIn("키오스크가 꺼져 있습니다", r.text)
@@ -473,7 +569,7 @@ class MenuOptionsTest(unittest.TestCase):
 
 class ReviewFixesTest(unittest.TestCase):
     """Edge cases the review turned up: a discount cannot strand a part-paid check, a refund gives
-    the visit and the stock back, re-closing a day keeps what was learned, a kiosk order goes
+    the stock back, re-closing a day keeps what was learned, a kiosk order goes
     stale by its last activity, a floor counter order is not opened twice."""
 
     def setUp(self):
@@ -492,16 +588,15 @@ class ReviewFixesTest(unittest.TestCase):
         pos.set_discount(self.conn, S, t, amount=1000)
         self.assertEqual(pos.view(self.conn, S, t)["due"], 1000)
 
-    def test_refund_returns_visit_and_stock(self):
+    def test_refund_returns_stock(self):
         from commerce.services.merchant_api import fulfillment
         fulfillment.set_stock(self.conn, S, "m-kimchi", 5)
         t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
         pos.add_line(self.conn, S, t, "m-kimchi", 2)
-        m = pos.attach_member(self.conn, S, t, "01055556666")
         pos.pay(self.conn, S, t, method="card", runtime=self.runtime)
-        self.assertEqual((fulfillment.stock_levels(self.conn, S)["m-kimchi"], pos.member(self.conn, S, m["member_id"])["visits"]), (3, 1))
+        self.assertEqual(fulfillment.stock_levels(self.conn, S)["m-kimchi"], 3)
         pos.refund(self.conn, S, t)
-        self.assertEqual((fulfillment.stock_levels(self.conn, S)["m-kimchi"], pos.member(self.conn, S, m["member_id"])["visits"]), (5, 0))
+        self.assertEqual(fulfillment.stock_levels(self.conn, S)["m-kimchi"], 5)
 
     def test_reclosing_keeps_the_learning_record(self):
         day = pos.business_date(pos._now())
@@ -593,22 +688,24 @@ class LegacyGateTest(unittest.TestCase):
 class RestaurantDatasetTest(unittest.TestCase):
     def test_small_store_is_deterministic_and_complete(self):
         from commerce.services.merchant_api import platform_dataset, restaurant_dataset as rd
-        store = dataclasses.replace(rd.STORES[0], members=10, per_day=(4, 6), history_days=12)
+        store = dataclasses.replace(rd.STORES[0], per_day=(4, 6), history_days=12)
         exports = []
         for _ in range(2):
             tmp = tempfile.TemporaryDirectory()
             self.addCleanup(tmp.cleanup)
             conn = orders_db.connect(Path(tmp.name) / "orders.sqlite")
             self.addCleanup(conn.close)
-            rd.seed_store(conn, "merchant-1", store, salt_secret="test-only-secret")
+            rd.seed_store(conn, "merchant-1", store)
             exports.append(platform_dataset.export_seller_input(conn, "merchant-1"))
         self.assertEqual(exports[0], exports[1])
         s = rd.summary(conn, "merchant-1")
         self.assertGreater(s["tickets_paid"], 30)
-        self.assertGreater(s["member_events"], 0)
+        self.assertFalse({"members", "member_events"} & set(s))
         self.assertEqual(rd.seed_store(conn, "merchant-1", store)["tickets"], 0)  # a re-run adds nothing
-        names = {r[0] for r in conn.execute("SELECT customer_id_local FROM orders")}
-        self.assertTrue(any(n.startswith("m-") for n in names) and any(n.startswith("guest-") for n in names))
+        names = [r[0] for r in conn.execute("SELECT customer_id_local FROM orders")]
+        self.assertTrue(all(n.startswith("guest-") for n in names))  # no buyer anywhere in the demo data
+        self.assertEqual(len(names), len(set(names)))                # and no two checks share one
+        self.assertIsNone(conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'pos_members'").fetchone())
 
     def test_each_store_has_its_own_floor_and_counter_style(self):
         from commerce.services.merchant_api import restaurant_dataset as rd
@@ -618,8 +715,8 @@ class RestaurantDatasetTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         conn = orders_db.connect(Path(tmp.name) / "orders.sqlite")
         self.addCleanup(conn.close)
-        hansik = dataclasses.replace(rd.STORES[0], members=8, per_day=(4, 6), history_days=6)
-        bunsik = dataclasses.replace(rd.STORES[2], members=8, per_day=(4, 6), history_days=6)
+        hansik = dataclasses.replace(rd.STORES[0], per_day=(4, 6), history_days=6)
+        bunsik = dataclasses.replace(rd.STORES[2], per_day=(4, 6), history_days=6)
         rd.seed_store(conn, "merchant-1", hansik)
         rd.seed_store(conn, "merchant-3", bunsik)
         self.assertEqual(pos_layout.plan(conn, "merchant-1")["zones"], ["홀", "방"])
@@ -629,6 +726,78 @@ class RestaurantDatasetTest(unittest.TestCase):
         self.assertEqual(pos.settings(conn, "merchant-3")["service_mode"], "prepay")
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM pos_tickets WHERE seller_id = 'merchant-3' AND table_no IS NOT NULL").fetchone()[0], 0)
         self.assertGreater(conn.execute("SELECT MAX(call_no) FROM pos_tickets WHERE seller_id = 'merchant-3'").fetchone()[0], 1)
+        channels = dict(conn.execute("SELECT channel, COUNT(*) FROM pos_tickets WHERE seller_id = 'merchant-3' GROUP BY channel"))
+        self.assertGreater(channels.get("kiosk", 0), 0)  # the kiosk store's history shows both devices
+        self.assertGreater(channels.get("pos", 0), 0)
+
+
+class AuditFixesTest(unittest.TestCase):
+    """What the 2026-11 code audit found: a refused payment sends nothing, a failed settling can
+    be finished, revenue is what was kept."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conn = _db(Path(tmp.name))
+        self.addCleanup(self.conn.close)
+        self.t = pos.open_ticket(self.conn, S, table_no=1)["ticket_id"]
+        pos.add_line(self.conn, S, self.t, "m-kimchi", 1)  # 9,000
+
+    def test_a_screen_number_is_a_whole_number_or_a_refusal(self):
+        self.assertEqual(pos.whole_number("3"), 3)
+        for bad in ("abc", None, [], float("inf")):
+            with self.assertRaises(ContractError) as caught:
+                pos.whole_number(bad)
+            self.assertEqual(caught.exception.field_path, "/number")
+
+    def test_a_refused_payment_sends_nothing_to_the_kitchen(self):
+        with self.assertRaises(ContractError):
+            pos.pay(self.conn, S, self.t, method="cash", received=1000)
+        self.assertEqual(pos.kitchen_queue(self.conn, S), [])
+        self.assertEqual(pos.view(self.conn, S, self.t)["unsent"], 1)
+        pos.pay(self.conn, S, self.t, method="cash", received=10000)
+        self.assertEqual(len(pos.kitchen_queue(self.conn, S)), 1)
+
+    def test_a_failed_settling_is_finished_and_the_bill_cannot_move(self):
+        with mock.patch.object(pos.orders_service, "transition_order", side_effect=RuntimeError("died")):
+            with self.assertRaises(RuntimeError):
+                pos.pay(self.conn, S, self.t, method="card")
+        for change in (lambda: pos.add_line(self.conn, S, self.t, "m-cola", 1), lambda: pos.set_discount(self.conn, S, self.t, amount=1000)):
+            with self.assertRaises(ContractError) as caught:
+                change()
+            self.assertEqual(caught.exception.field_path, "/paid")
+        v = pos.pay(self.conn, S, self.t, method="card")  # finishes, charges nothing more
+        self.assertEqual((v["status"], v["paid"], len(v["payments"])), ("paid", 9000, 1))
+        order = self.conn.execute("SELECT customer_id_local FROM orders WHERE seller_id = ?", (S,)).fetchone()
+        self.assertEqual(order[0], "guest-" + self.t[:16])  # the order as first made
+
+    def test_revenue_keeps_discounts_and_drops_refunds(self):
+        from commerce.services.merchant_api import sales
+        pos.set_discount(self.conn, S, self.t, amount=1000)
+        pos.pay(self.conn, S, self.t, method="card")
+        other = pos.open_ticket(self.conn, S, table_no=2)["ticket_id"]
+        pos.add_line(self.conn, S, other, "m-cola", 1)
+        pos.pay(self.conn, S, other, method="card")
+        pos.refund(self.conn, S, other)
+        orders = orders_service.list_orders(self.conn, seller_id=S)
+        stats = sales.summary(orders, {}, net=pos.order_net(self.conn, S))
+        self.assertEqual((stats["revenue_today"], stats["orders_today"]), (8000, 1))
+
+    def test_a_refund_is_counted_on_the_day_the_money_went_back(self):
+        pos.pay(self.conn, S, self.t, method="card", at="2026-10-01T03:00:00.000000Z")
+        pos.refund(self.conn, S, self.t, at="2026-10-02T03:00:00.000000Z")
+        self.assertEqual(pos.day_summary(self.conn, S, "2026-10-01")["refunds"], 0)
+        day = pos.day_summary(self.conn, S, "2026-10-02")
+        self.assertEqual((day["refunds"], day["refunded_amount"]), (1, 9000))
+
+    def test_stock_limits_the_line_and_a_refund_does_not_reopen_a_sold_out_menu(self):
+        fulfillment.set_stock(self.conn, S, "m-cola", 1)
+        with self.assertRaises(ContractError):
+            pos.add_line(self.conn, S, self.t, "m-cola", 2)
+        pos.pay(self.conn, S, self.t, method="card")
+        fulfillment.set_stock(self.conn, S, "m-kimchi", 0)  # the owner marks it sold out
+        pos.refund(self.conn, S, self.t)
+        self.assertTrue(next(m for m in pos.menu(self.conn, S) if m["item_id"] == "m-kimchi")["sold_out"])
 
 
 class PartialPaymentTest(unittest.TestCase):
@@ -720,14 +889,160 @@ class PartialPaymentTest(unittest.TestCase):
             pos.pay(self.conn, S, self.t, method="card", amount=stale["due"])
         self.assertEqual(pos.view(self.conn, S, self.t)["paid"], 5000)
 
-    def test_points_spent_come_back(self):
-        m = pos.attach_member(self.conn, S, self.t, "01012345678")
-        with self.conn:
-            self.conn.execute("UPDATE pos_members SET points = 3000 WHERE seller_id = ? AND member_id = ?", (S, m["member_id"]))
-        pos.pay(self.conn, S, self.t, method="points", amount=1000)
-        pos.cancel_payments(self.conn, S, self.t)
-        self.assertEqual(pos.member(self.conn, S, m["member_id"])["points"], 3000)
-        self.assertEqual(pos.view(self.conn, S, self.t)["points_used"], 0)
+    def test_a_failed_settling_is_finished_by_the_next_pay(self):
+        """B review S1: the last payment is saved, then the settling fails (the order step here).
+        The check is open with nothing due; pay() then settles it on the same order, charging nothing."""
+        real = orders_service.transition_order
+        calls = []
+
+        def fail_on_complete(*a, **k):
+            calls.append(k["action"])
+            if k["action"] == "complete" and calls.count("complete") == 1:
+                raise RuntimeError("store PC lost power")
+            return real(*a, **k)
+        with mock.patch.object(orders_service, "transition_order", fail_on_complete):
+            with self.assertRaises(RuntimeError):
+                pos.pay(self.conn, S, self.t, method="card")  # the remaining 6,000
+            v = pos.view(self.conn, S, self.t)
+            self.assertEqual((v["status"], v["paid"], v["due"]), ("open", 11000, 0))
+            v = pos.pay(self.conn, S, self.t, method="card")  # "결제 마무리"
+        self.assertEqual((v["status"], v["paid"], v["total"]), ("paid", 11000, 11000))
+        self.assertEqual(len(v["payments"]), 2)  # nothing more was charged
+        order = orders_db.fetch_order(self.conn, S, v["order_id"])
+        self.assertEqual(order["status"], "completed")
+        self.assertEqual(calls, ["accept", "complete", "complete"])  # the same order went on from accepted
+
+
+class CartModelTest(unittest.TestCase):
+    """The "같이 주문" tab asks the FL model through the store's past orders that held the cart's
+    menus (cart_model): order baskets only, never a person; never a pick behind fewer than three
+    orders; and the counted pairs when the model cannot answer."""
+
+    class _Runtime(FakeRecommenderRuntime):
+        def __init__(self, seller_id, ranking, fail=None):
+            super().__init__(seller_id)
+            self.ranking, self.fail, self.asked = ranking, fail, []
+
+        def predict_local(self, request, *, model_variant="text_relation", mode="auto"):
+            self.asked.append(request["customer_id_local"])
+            if isinstance(self.fail, Exception):
+                raise self.fail
+            items = [i for i in self.ranking if i in request["candidate_item_ids"]]
+            return {"model_version": "model-test", "fallback_reason": self.fail,
+                    "items": [{"item_id_local": i, "score": 1.0 / (n + 1)} for n, i in enumerate(items)]}
+
+    def setUp(self):
+        from commerce.services.merchant_api import cart_model
+        cart_model.forget()
+        self.addCleanup(cart_model.forget)
+        pos.forget_sales(S)
+        self.addCleanup(pos.forget_sales, S)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conn = _db(Path(tmp.name))
+        self.addCleanup(self.conn.close)
+        from commerce.services.merchant_api import shop_db
+        shop_db.ensure_schema(self.conn)  # the screens put menu photos next to each pick
+        self.kimchi_orders = [self._sale(n, "m-kimchi") for n in range(1, 5)]  # four past checks with 김치찌개
+
+    def _sale(self, table, item):
+        """One paid check holding `item`; returns the one-off customer id B knows it by."""
+        t = pos.open_ticket(self.conn, S, table_no=table)["ticket_id"]
+        pos.add_line(self.conn, S, t, item, 1)
+        pos.pay(self.conn, S, t, method="card")
+        return "guest-" + t[:16]
+
+    def _recs(self, runtime, cart=("m-kimchi",)):
+        from commerce.services.merchant_api import routes_pos
+        return routes_pos.recommendations(self.conn, S, runtime, set(cart), cart=list(cart))
+
+    def test_the_cart_gets_the_models_pick_from_past_orders(self):
+        runtime = self._Runtime(S, ["m-kimchi", "m-rice", "m-cola"])
+        r = self._recs(runtime)
+        self.assertEqual(r["cart_mode"], "model")
+        self.assertEqual(r["cart_orders"], 4)
+        picks = [m for m in r["cart"] if m.get("orders")]
+        self.assertTrue(picks and all(m["item_id"] != "m-kimchi" for m in r["cart"]))  # the cart's own menu left out
+        self.assertEqual(picks[0]["orders"], 4)
+        self.assertEqual(sorted(runtime.asked), sorted(self.kimchi_orders))  # order baskets, each a one-off id
+        self.assertFalse(any("people" in m for m in r["cart"]))
+
+    def test_the_orders_closest_to_the_cart_are_asked_first(self):
+        from commerce.services.merchant_api import cart_model
+        t = pos.open_ticket(self.conn, S, table_no=9)["ticket_id"]
+        for item in ("m-kimchi", "m-rice"):
+            pos.add_line(self.conn, S, t, item, 1)
+        pos.pay(self.conn, S, t, method="card")
+        cola = self._sale(10, "m-cola")
+        mine, others = cart_model.orders_for(self.conn, S, ["m-kimchi", "m-rice"])
+        self.assertEqual(mine[0], "guest-" + t[:16])  # holds both of the cart's menus
+        self.assertEqual(set(mine[1:]), set(self.kimchi_orders))
+        self.assertEqual(others, [cola])  # holds none of them: the comparison
+
+    def test_an_order_under_a_person_id_is_never_asked_about(self):
+        """An order that still carries a buyer id (legacy web account, or a member id the purge
+        has not rewritten) is skipped, and one id is asked about once even with several orders."""
+        from commerce.services.merchant_api import cart_model
+        for n, customer in enumerate(("buyer-7", "m-0123456789abcdef", "m-0123456789abcdef", "guest-dup0000000000", "guest-dup0000000000")):
+            order = orders_service.place_order(self.conn, seller_id=S, customer_id_local=customer, idempotency_key="person-%d" % n,
+                                               items=[{"item_id_local": "m-kimchi", "quantity": 1, "unit_price_minor": 9000}], currency="KRW")
+            for action in ("accept", "complete"):
+                order = orders_service.transition_order(self.conn, seller_id=S, order_id=order["order_id"], action=action,
+                                                        expected_status_version=order["status_version"])
+        pos.forget_sales(S)
+        mine, others = cart_model.orders_for(self.conn, S, ["m-kimchi"])
+        self.assertEqual(sorted(mine), sorted(self.kimchi_orders + ["guest-dup0000000000"]))  # only guest ids, the repeated one once
+        self.assertTrue(all(c.startswith("guest-") for c in mine + others))
+
+    def test_a_menu_given_after_every_order_is_not_this_carts_pick(self):
+        """Three more checks that never had 김치찌개; the model puts 콜라 first after every order,
+        but 공기밥 only after the 김치찌개 orders. 공기밥 is the cart's pick, 콜라 is not."""
+        for n in (6, 7, 8):
+            self._sale(n, "m-cola")
+        kimchi_orders = set(self.kimchi_orders)
+
+        class ByOrder(self._Runtime):
+            def predict_local(inner, request, **kw):
+                inner.ranking = ["m-cola", "m-rice"] if request["customer_id_local"] in kimchi_orders else ["m-cola"]
+                return super().predict_local(request, **kw)
+        r = self._recs(ByOrder(S, []))
+        picks = [m["item_id"] for m in r["cart"] if m.get("orders")]
+        self.assertEqual((r["cart_mode"], picks), ("model", ["m-rice"]))
+
+    def test_the_owner_page_bundles_pair_a_best_seller_with_the_models_pick(self):
+        from commerce.services.merchant_api import cart_model
+        got = cart_model.bundles(self.conn, S, self._Runtime(S, ["m-kimchi", "m-rice", "m-cola"]))
+        self.assertEqual([(p["a"], p["b"]) for p in got], [("김치찌개", "공기밥"), ("김치찌개", "콜라")])
+        self.assertEqual((got[0]["orders"], got[0]["together"]), (4, 0))  # predicted, never paid together yet
+        self.assertEqual(cart_model.bundles(self.conn, S, None), [])  # no model: the section stays empty
+        self.assertEqual(len(cart_model.bundles(self.conn, S, self._Runtime(S, ["m-rice", "m-cola"]), most_per_menu=1)), 1)
+
+    def test_fewer_than_three_orders_keep_the_counted_pairs(self):
+        for n in (6, 7):
+            self._sale(n, "m-cola")
+        runtime = self._Runtime(S, ["m-rice", "m-kimchi"])
+        r = self._recs(runtime, cart=("m-cola",))
+        self.assertEqual(r["cart_mode"], "together")
+        self.assertEqual(runtime.asked, [])  # two past orders with 콜라: the model is not even asked
+
+    def test_no_model_keeps_the_counted_pairs(self):
+        for fail in (RuntimeError("no model on this PC"), "no_shared_model"):
+            from commerce.services.merchant_api import cart_model
+            cart_model.forget()
+            r = self._recs(self._Runtime(S, ["m-rice"], fail=fail))
+            self.assertEqual(r["cart_mode"], "together", fail)
+        self.assertEqual(self._recs(None)["cart_mode"], "together")
+
+    def test_an_empty_cart_is_still_the_best_sellers(self):
+        r = self._recs(self._Runtime(S, ["m-rice"]), cart=())
+        self.assertEqual(r["cart_mode"], "popular")
+
+    def test_the_answer_is_kept_a_minute(self):
+        runtime = self._Runtime(S, ["m-rice", "m-cola"])
+        self._recs(runtime)
+        first = len(runtime.asked)
+        self._recs(runtime)
+        self.assertEqual(len(runtime.asked), first)
 
 
 if __name__ == "__main__":

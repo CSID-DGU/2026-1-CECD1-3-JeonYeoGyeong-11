@@ -147,8 +147,10 @@ def expected_metrics(scores: Sequence[float], relevant: Iterable[int], ks: Seque
     if not relevant_ids:
         raise ValueError("an example needs at least one relevant candidate")
     values = np.asarray(scores, dtype=np.float64)
+    if np.isnan(values).any():
+        raise ValueError("a score is NaN; a model that produced one cannot be graded")
     reach = range(len(values))
-    if ks and len(values) > max(ks) and not np.isnan(values).any():
+    if ks and len(values) > max(ks):
         reach = np.flatnonzero(values >= np.partition(values, -max(ks))[-max(ks)])
     ranked = _sorted_by_score((str(int(i)), float(values[i])) for i in reach)
     out: dict[str, float] = {}

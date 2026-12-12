@@ -200,5 +200,12 @@ class CrossCheckWithTemporaryScoringTest(unittest.TestCase):
             self.assertAlmostEqual(a["micro"][name], b["micro"][name], places=12)
 
 
+class NanScoreTest(unittest.TestCase):
+    def test_a_nan_score_is_refused_rather_than_looping(self):
+        from commerce.evaluation.metrics.ranking import expected_metrics
+        with self.assertRaises(ValueError):
+            expected_metrics([0.5, float("nan")], [0], ks=(1,))
+
+
 if __name__ == "__main__":
     unittest.main()

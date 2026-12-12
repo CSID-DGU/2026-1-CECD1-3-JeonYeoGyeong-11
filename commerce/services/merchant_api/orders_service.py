@@ -451,7 +451,8 @@ def deliver_all_pending(conn: sqlite3.Connection, *, seller_id: str, runtime: Re
     """Retry the whole outbox once: catalog first, so B knows an item before an
     event that names it. Called at app startup (interfaces.md §2: a restart
     redelivers what was committed but not acknowledged) -- which also hands B
-    every order the demo seed wrote while no runtime was attached."""
+    every order the demo seed wrote while no runtime was attached -- and every
+    five minutes after that (main._redelivery_loop)."""
     deliver_pending_catalog_items(conn, seller_id=seller_id, runtime=runtime)
     deliver_pending_purchase_events(conn, seller_id=seller_id, runtime=runtime)
 
