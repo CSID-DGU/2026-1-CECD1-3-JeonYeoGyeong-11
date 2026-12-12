@@ -1,5 +1,5 @@
 # 데이터와 전처리
-갱신: 2026-10-13 · D0017, D0028 · 소유: B
+갱신: 2026-11-20 · D0017, D0028, D0038 · 소유: B
 
 ## 1. 데이터가 대표하는 상황
 
@@ -39,6 +39,13 @@ R 파일은 `commerce/packages/data_adapters/rds.py`가 R 없이 읽는다(OQ12:
 이전 탐색 스크립트용 경로는 `fedcommerce/data/transactions.rds`, `fedcommerce/data/products.rda` 및 `fedcommerce/data/instacart/`다. Instacart에서 사용하는 파일은 `orders.csv`, `order_products__prior.csv`, `products.csv`, `aisles.csv`, `departments.csv`이며 `order_products__train.csv`는 현행 학습 입력에 쓰지 않는다. 스크립트의 상대 경로 기준 작업 디렉터리는 `fedcommerce/`다. 새 어댑터·실험 산출물의 경로는 §6을 따른다.
 
 B는 실제 사용 파일별로 `출처 URL / 배포판·revision / 취득일 / 파일명·크기·SHA-256 / 스키마·행 수 / 이용 조건 확인 근거`를 Git 제외 실행 기록에 남긴다. 미확인 값은 미확인으로 표시하고 행 수가 같다는 이유만으로 같은 파일이라고 판정하지 않는다. 출처 인용과 원자료 재배포 허용은 별개이며, 이 안내는 원자료의 Git 업로드 허가가 아니다. 조원 간 파일 해시·전처리 설정을 맞춘 후 재현 완료를 보고한다.
+
+**키오스크 모델(D0038)의 근거 데이터.** D0038의 근거 숫자는 비공개 연구 저장소에서 두 공개 데이터로 쟀다. 이 저장소에는 [B 결과 요약](results.md) §6의 집계 표만 있고, 원자료·주문 단위 파생물·어댑터·그 데이터로 학습한 가중치는 없다. DHRD로 학습한 release를 이 저장소에 두려면 §6과 D0028의 "Instacart로 학습한 공통 base만"을 사람이 다시 정해야 한다(OQ26).
+
+| 데이터 | 출처 | 이용 조건(2026-11-20 원문 확인) | 이 저장소에서의 취급 |
+| --- | --- | --- | --- |
+| DHRD(Delivery Hero Recommendation Dataset, Stockholm·Taipei·Singapore 배달 주문) | [deliveryhero/dh-reco-dataset](https://github.com/deliveryhero/dh-reco-dataset)(데이터는 README의 Google Drive). Stockholm 주 대비는 같은 주문을 파일 하나로 바꾼 재배포본(HyperHawkes 저장소, GPL-3.0 저장소 안의 파일)으로 쟀다 | README: 데이터셋은 MIT. 논문 인용 요청(Assylbekov 외, RecSys 2023) | 집계 결과만. 약칭 DH는 이 문서에서 Dunnhumby이므로 DHRD는 줄여 쓰지 않는다 |
+| TRD(Meituan 배달, 베이징, 2021-03) | [Zenodo 8025855](https://zenodo.org/records/8025855) v1.0 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)(출처 표기) | 집계 결과만, results.md §6에 출처 표기. 메뉴 이름이 익명 토큰이라 이름 벡터(MiniLM)의 의미가 없어 이 저장소의 학습·parity에는 쓰지 않는다 |
 
 ## 2. 정제와 판매자 배정
 
