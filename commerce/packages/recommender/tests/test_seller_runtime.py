@@ -7,15 +7,17 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 import random
+import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
 import numpy as np
 
 from commerce.packages.contracts.errors import ContractError, JobBusyError
-from commerce.packages.contracts.ids import manifest_hash, purchase_event_id, snapshot_digest
+from commerce.packages.contracts.ids import canonical_json, manifest_hash, purchase_event_id, snapshot_digest
 from commerce.packages.contracts.ports import RecommenderRuntime, SnapshotDigest
 from commerce.packages.recommender import seller_runtime
 from commerce.packages.recommender.feature_store import FeatureStore
@@ -179,6 +181,120 @@ class FeatureStoreTest(unittest.TestCase):
     def test_a_store_belongs_to_one_seller(self):
         with self.assertRaises(ValueError):
             FeatureStore(self.store.path, "seller-other")
+
+    def customers(self, store=None, epoch=None):
+        return [b.customer_id_local for b in (store or self.store).snapshot(epoch).baskets]
+
+    def test_an_old_member_id_is_stored_as_one_guest_per_order_and_its_replay_is_identical(self):
+        old = [event("m-0123456789abcdef", "b%d" % i, START + timedelta(days=i), [1, 2]) for i in range(2)]
+        for e in old:
+            self.assertTrue(self.store.ingest_event(e))
+        self.assertTrue(self.store.ingest_event(event("guest-t1", "b9", START, [3])))
+        stored = self.customers()
+        self.assertTrue(all(c.startswith("guest-") for c in stored))
+        self.assertEqual(len(set(stored)), 3)  # the two member orders no longer share a customer
+        self.assertFalse(self.store.ingest_event(dict(old[0])))  # A's outbox redelivers the m- body
+        self.assertEqual(self.store.feature_epoch, 3)
+
+    def write_old_ledger(self, n=30):
+        """A ledger written before the rewrite existed: n live events of one member ID at epoch 1.
+
+        Several rows per page, because SQLite overwrites the bytes of a page's only row in place
+        but leaves an updated row's old bytes in free space once a page holds more than one."""
+        old = [event("m-0123456789abcdef", "b%d" % i, START + timedelta(hours=i), [1, 2]) for i in range(n)]
+        db = sqlite3.connect(str(self.store.path))
+        try:
+            with db:
+                db.executemany("INSERT INTO events VALUES (?, ?, 1)",
+                               [(e["purchase_event_id"], canonical_json(e).decode()) for e in old])
+                db.execute("UPDATE meta SET value = '1' WHERE key = 'feature_epoch'")
+                db.execute("DELETE FROM meta WHERE key = 'legacy_member_ids'")
+        finally:
+            db.close()
+        return old
+
+    def leftover(self):
+        """How often the old member ID is in features.sqlite and its WAL as stored on disk
+        (free page space and old WAL frames included)."""
+        files = [self.store.path, Path(str(self.store.path) + "-wal")]
+        return sum(f.read_bytes().count(b"m-0123456789abcdef") for f in files if f.exists())
+
+    def cleanup_state(self):
+        db = sqlite3.connect(str(self.store.path))
+        try:
+            return db.execute("SELECT value FROM meta WHERE key = 'legacy_member_ids'").fetchone()[0]
+        finally:
+            db.close()
+
+    def test_opening_an_old_store_rewrites_member_ids_once(self):
+        old = self.write_old_ledger()
+        kept = event("cust-1", "c1", START, [3])
+        reopened = FeatureStore(self.store.path, SELLER)
+        self.assertEqual(reopened.feature_epoch, 2)  # bumped once for the rewrite
+        self.assertEqual(self.leftover(), 0)  # not even in free page space
+        self.assertEqual(self.cleanup_state(), "compacted")
+        self.assertTrue(reopened.ingest_event(kept))
+        rewritten = self.customers(reopened)[:len(old)]
+        self.assertTrue(all(c.startswith("guest-") for c in rewritten))
+        self.assertEqual(len(set(rewritten)), len(old))  # one customer per order
+        self.assertEqual(self.customers(reopened, 1), rewritten)  # past epochs too
+        self.assertEqual(self.customers(reopened)[-1], "cust-1")  # other customers are untouched
+        self.assertFalse(reopened.ingest_event(old[0]))
+        again = FeatureStore(self.store.path, SELLER)  # recorded in meta: no second bump
+        self.assertEqual(again.feature_epoch, 3)
+        self.assertEqual(self.leftover(), 0)
+
+    def test_a_cleanup_cut_off_after_the_rewrite_runs_at_the_next_opening(self):
+        self.write_old_ledger()
+        with mock.patch.object(FeatureStore, "_compact_after_rewrite"):  # the process stopped after COMMIT
+            FeatureStore(self.store.path, SELLER)
+        self.assertGreater(self.leftover(), 0)  # what the cleanup is for
+        self.assertEqual(self.cleanup_state(), "rewritten")
+        reopened = FeatureStore(self.store.path, SELLER)
+        self.assertEqual(reopened.feature_epoch, 2)  # the rewrite itself is not repeated
+        self.assertEqual(self.leftover(), 0)
+        self.assertEqual(self.cleanup_state(), "compacted")
+
+    def test_an_idle_connection_does_not_keep_the_replaced_ids_in_the_wal(self):
+        self.write_old_ledger()
+        idle = sqlite3.connect(str(self.store.path))  # keeps the WAL file from being deleted on close
+        try:
+            idle.execute("SELECT count(*) FROM events").fetchall()
+            FeatureStore(self.store.path, SELLER)
+            self.assertEqual(self.leftover(), 0)  # the TRUNCATE checkpoint emptied it
+        finally:
+            idle.close()
+
+    def test_a_reader_of_the_old_snapshot_defers_the_cleanup_without_stalling_the_opening(self):
+        self.write_old_ledger()
+        reader = sqlite3.connect(str(self.store.path), isolation_level=None)
+        try:
+            reader.execute("BEGIN")
+            reader.execute("SELECT count(*) FROM events").fetchall()  # holds the snapshot from before the rewrite
+            started = time.monotonic()
+            with self.assertLogs("commerce.packages.recommender.feature_store", "WARNING"):
+                reopened = FeatureStore(self.store.path, SELLER)
+            self.assertLess(time.monotonic() - started, 10)  # not the 30 s busy timeout
+            self.assertEqual(reopened.feature_epoch, 2)
+            self.assertEqual(self.cleanup_state(), "rewritten")
+        finally:
+            reader.close()
+        FeatureStore(self.store.path, SELLER)
+        self.assertEqual(self.leftover(), 0)
+        self.assertEqual(self.cleanup_state(), "compacted")
+
+    def test_a_store_without_member_ids_is_marked_clean_without_a_vacuum(self):
+        self.assertEqual(self.cleanup_state(), "compacted")  # a new store: nothing was rewritten
+        statements, connect = [], sqlite3.connect
+
+        def traced(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            db.set_trace_callback(statements.append)
+            return db
+        with mock.patch("sqlite3.connect", traced):
+            FeatureStore(self.store.path, SELLER)
+        self.assertIn("COMMIT", statements)  # the trace saw the opening
+        self.assertNotIn("VACUUM", statements)
 
 
 class ServingTest(Base):
