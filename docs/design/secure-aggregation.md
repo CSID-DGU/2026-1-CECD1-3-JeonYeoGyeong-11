@@ -144,6 +144,17 @@ def mask(self, vec, peers, round_id, model_version):
 
   - 결론: 두 base와 두 variant의 24건 모두 잘린 원소가 없다. AdamW는 한 step에 원소마다 대략 `lr`만큼만 움직이므로 delta 크기는 데이터보다 step 수와 lr이 정한다. 라운드마다 새 AdamW라 한 원소는 20 step에 최대 약 1.06 × `local_steps × lr`, 40 step에 약 1.19배까지 갈 수 있고(B가 실제 AdamW로 재현), clip(2배)에 닿는 것은 약 169 step이다. 그래서 실제 Instacart 판매자 측정은 이 확인에 필요하지 않다고 본다. `local_steps`가 150을 넘거나 AdamW의 beta·optimizer가 바뀌면 다시 확인한다.
   - 한계: 판매자는 모두 합성이다. clip을 넘는 값은 잘려 평균이 조금 치우칠 뿐 개별 값이 드러나지는 않으며, 합의 감김은 coordinator가 라운드를 열 때 막는다. 스크립트는 `commerce/deploy/clip_probe.py`다. 첫 표의 base는 fl_demo가 g3 cohort 3곳의 합성 데이터로 학습한 것이라 같은 base를 쓰려면 그 실행의 registry가 필요하다. B가 같은 release로 따로 잰 큰 판매자 최대값(0.017)은 표의 0.0168과 같다.
+- **모델 G 재측정 (2026-12-13, #65):** base는 `dhrd-se-g-fit76-s0`(kiosk_cart, D0038·D0039)다. DHRD Stockholm 0~75일의 비보호 FL 시뮬레이션 20라운드이고(D0020) 가중치 최대는 4.10이다. 판매자·설정·명령은 2026-10-12 재측정과 같고 variant만 `kiosk_cart`다. G는 전체 softmax로 학습해 설정의 음성 수를 쓰지 않는다([모델 경계](model.md) §9). 원소는 222,099개다.
+
+  | 설정 | clip | 판매자 | \|delta\| 최대 | 99.9% 분위 | 잘린 원소 | 최대 / clip |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | fl_demo | 0.04 | g3 cohort 3곳 | 0.0186~0.0194 | 0.0163~0.0186 | 0 | 0.48 |
+  | fl_demo | 0.04 | 큰 판매자 | 0.0185 | 0.0170 | 0 | 0.46 |
+  | model.md §6 | 0.08 | g3 cohort 3곳 | 0.0178~0.0182 | 0.0169~0.0177 | 0 | 0.23 |
+  | model.md §6 | 0.08 | 큰 판매자 | 0.0398 | 0.0359 | 0 | 0.50 |
+
+  - 결론: 8건 모두 잘린 원소가 없어 `clip = 2 × local_steps × learning_rate`를 유지한다. 가장 큰 값은 clip의 50%로, 앞선 base들(최대 43%)보다 여유가 조금 작다.
+  - 한계: 판매자는 모두 합성이고 seed는 하나다. 실제 매장 데이터로는 재지 않았다.
 - uint32는 float32와 같은 4바이트다. 전송 한도 8 MiB([인터페이스](interfaces.md) §5)는 마스크 전에도 후에도 같다. 헤더를 제외하면 약 209만 원소가 상한이다.
 
 ## 6. 한계와 결정
