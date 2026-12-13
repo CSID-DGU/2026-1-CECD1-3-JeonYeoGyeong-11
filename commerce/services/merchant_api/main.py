@@ -1,10 +1,10 @@
 """Merchant app: health, lifecycle, order/catalog domain routes, and screens.
 
 The plain JSON routes under /sellers/{seller_id}/... have no caller
-authentication -- who is allowed to act as a given seller_id there is exactly
-OQ13 (auth error code) and OQ15 (order_id in seller-origin URLs), both open
-human decisions (docs/design/open-questions.md), kept for local/integration
-testing only.
+authentication yet. The human decisions are made -- D0031 (auth error code)
+and D0040 (order_id may appear in seller-origin URLs, customer ids may not) --
+but the caller check itself is not built, so these routes are kept for
+local/integration testing only and the demo gateway does not expose them.
 
 The screen routes under /buyer/{seller_id}/... and /seller/{seller_id}/...
 check caller identity via signed session cookies (accounts_service.py,
@@ -14,7 +14,7 @@ an order, joining a group-buy, messaging, viewing order history) requires a
 customer login. Browsing (catalog, feed, group-buy listing) stays open. Every
 state-changing form of a logged-in user carries a session-bound CSRF token
 (require_*_form). Prices come from the server's catalog or group-buy row,
-never from the form. OQ13's error-code question and OQ15 stay open.
+never from the form. Caller authentication of the JSON routes is still owed.
 """
 import asyncio
 from datetime import datetime, timedelta, timezone

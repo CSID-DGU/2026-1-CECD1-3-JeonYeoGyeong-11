@@ -34,7 +34,7 @@
 
 ## 모듈 (이전 버전부터 이어지는 것 포함)
 
-- `main.py`: FastAPI lifespan·health·주문/카탈로그 JSON 라우트(`/sellers/...`) + 이전 버전 구매자·판매자 화면 HTML 라우트의 일부(`/buyer/{seller_id}/...`, `/seller/{seller_id}/...`; 나머지는 `routes_*.py`). 화면은 로그인과 폼별 CSRF 토큰을 확인하고, 주문 가격은 폼이 아니라 서버의 카탈로그 가격으로 정한다. JSON `/sellers/...` 라우트는 아직 호출자 인증이 없고(OQ13·OQ15 대기, 아래 참고) 본문의 `unit_price_minor`를 그대로 저장하므로 시연 게이트웨이는 이 경로를 막는다. JSON 라우트의 본문이 형식에 맞지 않으면 `contract_error.v1`(`SCHEMA_INVALID`, 422)로 답한다. `/healthz`는 `{service, status, ready}`이고 `ready`는 B runtime이 열린 뒤 `true`다.
+- `main.py`: FastAPI lifespan·health·주문/카탈로그 JSON 라우트(`/sellers/...`) + 이전 버전 구매자·판매자 화면 HTML 라우트의 일부(`/buyer/{seller_id}/...`, `/seller/{seller_id}/...`; 나머지는 `routes_*.py`). 화면은 로그인과 폼별 CSRF 토큰을 확인하고, 주문 가격은 폼이 아니라 서버의 카탈로그 가격으로 정한다. JSON `/sellers/...` 라우트는 아직 호출자 인증이 없고(결정은 D0031·D0040, 구현이 남음. 아래 참고) 본문의 `unit_price_minor`를 그대로 저장하므로 시연 게이트웨이는 이 경로를 막는다. JSON 라우트의 본문이 형식에 맞지 않으면 `contract_error.v1`(`SCHEMA_INVALID`, 422)로 답한다. `/healthz`는 `{service, status, ready}`이고 `ready`는 B runtime이 열린 뒤 `true`다.
 - `context.py`: 판매자별 B runtime 하나를 만들고 같은 객체·작업 실행기를 C client에 주입한다. `merchant_db_path`(orders.sqlite 위치)도 여기서 들고 있다.
 - `jobs.py`: FL/개인화가 함께 쓰는 단일 background 실행기. 중복 제출은 JobBusyError, 완료/실패 후 다시 제출할 수 있다.
 - `orders_db.py`: orders.sqlite 스키마·행 단위 접근. 이 파일만 SQL을 실행한다.
@@ -72,7 +72,7 @@
 작업 순서는 [A 카드](../../../docs/team/tasks/A.md)를 따른다. 경계: event/outbox는 B ingest가 정상 반환한 뒤에만 전달 완료로 표시한다. 현재 B stub은 항상 미구현 예외를 내므로 delivered로 처리하면 안 된다.
 A는 주문 DB, B는 특징 DB·모델만 수정한다. 웹 worker는 판매자당 1개이며 학습은 `context.jobs.submit(...)`으로 실행한다. 호출 예제는 [개발 안내](../../../docs/development.md)를 따른다.
 
-**OQ13의 화면 쪽은 구현됨, 결정은 D0031.** `/seller/...` 전체(가입/로그인 제외)는 `seller_accounts` 로그인(국세청 인증 완료)을, 주문·공동구매참여·쪽지 같은 구매자 행동은 고객 로그인을 요구한다. 로그인한 사용자의 모든 POST 폼은 그 세션 쿠키에 묶인 CSRF 토큰을 확인한다(host-only·HttpOnly·SameSite=Lax 쿠키와 함께, 인터페이스 계약 §6의 "호스트별 쿠키와 CSRF"). 남은 것: ① JSON `/sellers/...` 라우트의 호출자 인증 ② OQ15(주문 URL에 order_id 노출) ③ 가입·로그인 폼은 세션이 없어 SameSite=Lax에만 기댄다.
+**OQ13의 화면 쪽은 구현됨, 결정은 D0031.** `/seller/...` 전체(가입/로그인 제외)는 `seller_accounts` 로그인(국세청 인증 완료)을, 주문·공동구매참여·쪽지 같은 구매자 행동은 고객 로그인을 요구한다. 로그인한 사용자의 모든 POST 폼은 그 세션 쿠키에 묶인 CSRF 토큰을 확인한다(host-only·HttpOnly·SameSite=Lax 쿠키와 함께, 인터페이스 계약 §6의 "호스트별 쿠키와 CSRF"). 남은 것: ① JSON `/sellers/...` 라우트의 호출자 인증 ② 주문 URL의 order_id는 D0040으로 허용됨(추측할 수 없는 값, 화면은 로그인·키오스크 쿠키 확인. 고객 ID는 계속 금지) ③ 가입·로그인 폼은 세션이 없어 SameSite=Lax에만 기댄다.
 
 ## 외부로 나가는 요청
 

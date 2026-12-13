@@ -4,11 +4,11 @@ other-seller rejection, evaluation metrics hand-checkable example.
 Exit codes follow gate.py's convention: 0 all done, 3 partial (remaining items
 printed), 1 failure, 2 the check itself is broken.
 
-Deliberately NOT covered here (remaining, pending open human decisions):
-- Caller authentication / cookie scope (OQ13, OQ15): the screen routes check a
-  session login and a CSRF token (tests/test_screens.py), but the JSON routes
-  under /sellers/... still have no caller auth, and OQ13's error code and
-  OQ15 are open human decisions.
+Deliberately NOT covered here (remaining):
+- Caller authentication of the JSON routes: the screen routes check a session
+  login and a CSRF token (tests/test_screens.py), but the JSON routes under
+  /sellers/... still have no caller auth. The decisions are made (D0031 for the
+  error code, D0040 for order_id in seller-origin URLs); the check is not built.
 - g2 (real B runtime wired in): B's runtime is still UnimplementedRuntime; this
   selfcheck injects its own FakeRecommenderRuntime test double instead.
 """
@@ -89,7 +89,7 @@ def _check_unit_tests(verbose: bool) -> unittest.TestResult:
 
 
 REMAINING = [
-    "쿠키/세션 인증 범위(OQ13, OQ15 결정 대기 — 화면은 로그인·CSRF 확인, JSON /sellers/... 라우트는 아직 호출자 인증 없음)",
+    "JSON /sellers/... 라우트의 호출자 인증(결정은 D0031·D0040으로 끝남 — 화면은 로그인·CSRF 확인, JSON 라우트는 아직 호출자 인증 없음)",
     "B 실제 추천 연결(g2) — FakeRecommenderRuntime 더블로만 검증됨",
 ]
 
