@@ -362,6 +362,18 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
 
 근거: v1의 task_kind를 넓히면 v1만 아는 소비자(지금의 B runtime)가 `add_to_cart` release를 v1로 받아 다음 방문 모델 자리에 설치할 수 있다. 새 버전으로 나누면 모르는 소비자는 버전에서 거부한다. D0037이 고객 없는 요청을 v2로 나눈 것과 같다. 필드는 v1과 같게 두어 B와 C가 고칠 곳을 줄였다. variant 표를 계약 한 곳에 두면 coordinator·client·runtime이 같은 대응을 쓴다. A·B·C 사람 각자가 이 결정의 MR에서 Approve를 누른다(D0028).
 
+## D0040 · 주문 ID는 판매자 origin의 URL에 넣을 수 있고, 고객 ID는 넣지 않는다 (OQ15)
+
+2026-12-14 C 제안(사람 결정). OQ15를 닫는다. 코드와 계약은 바꾸지 않는다.
+
+- **허용.** 판매자 서버가 직접 제공하는 주소(`/pos/...`, `/kiosk/...`, `/seller/...`, `/sellers/...`)의 경로와 query에는 주문 ID(`order_id`, POS·키오스크의 `ticket_id`·`line_id`)를 넣어도 된다.
+- **조건.** 주문 ID는 추측할 수 없는 값이어야 하고 순번·전화번호·날짜 같은 뜻을 담지 않는다. 주소를 아는 것은 권한이 아니다. 주문을 보거나 바꾸는 화면은 지금처럼 로그인이나 키오스크 쿠키를 확인한다.
+- **그대로 금지.** 고객 ID는 판매자 로컬에서도 URL·로그에 넣지 않는다([인터페이스](interfaces.md) §1). 주문 ID와 고객 ID는 중앙으로 보내지 않고, 중앙·coordinator의 URL과 로그에도 넣지 않는다(§5).
+- **로그.** 판매자 앱은 접속 로그를 끄고 띄운다(`--no-access-log`). 켜면 주문 ID가 판매자 PC의 로그에 남는다. 그 로그는 주문 DB와 같은 매장 자료로 다루고 밖으로 보내지 않는다.
+- **남은 한계.** 이전 버전 화면에는 고객 ID가 든 주소가 남아 있다(`/seller/{s}/messages/{customer_id_local}`, 리뷰 답글, 비교 화면의 query). 이 결정은 그것을 허용하지 않는다. D0036에 따라 서비스 범위 밖이고 정리는 OQ23이다. JSON `/sellers/...` 라우트에는 아직 호출자 인증이 없다(A). 게이트웨이는 이 라우트를 밖으로 열지 않는다.
+
+근거: 주문 ID는 `uuid4`이거나 `uuid4`인 `ticket_id`에서 만든 `uuid5`라 추측하기 어렵다. D0036 뒤로 매장 주문에는 구매자 정보가 없어 주문 ID로 사람을 찾을 수 없다. 주소는 판매자 origin 안에서만 쓰이고, `serve_demo`와 `run_local`은 접속 로그를 끄며 게이트웨이도 요청을 기록하지 않는다. URL에서 빼려면 POS·키오스크·사장님 화면의 경로를 모두 바꿔야 하는데 그만큼 얻는 보호가 없다. A·B·C 사람 각자가 이 결정의 MR에서 Approve를 누른다(D0028).
+
 ## 초기 공통 코드에서 고정한 경계
 
 PR #3은 공통 import·Protocol·dataclass·예외를 정하고, A lifespan이 판매자 runtime 하나를 만들고 C client에 같은 runtime/jobs를 주입하도록 했다. runtime은 동기 API, start/stop은 async이며 학습 작업은 판매자별 단일 background 실행기로 보낸다. worker는 판매자당 1개다.
