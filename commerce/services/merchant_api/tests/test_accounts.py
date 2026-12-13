@@ -47,6 +47,13 @@ class AccountsServiceTest(unittest.TestCase):
             svc.signup_customer(self.conn, seller_id=SELLER, customer_id_local="cust-1",
                                  display_name="b", password="other-pw")
 
+    def test_store_check_prefix_is_not_a_customer_id(self):
+        # a `guest-` buyer would make orders_service treat their orders as kiosk checks (v2, no buyer)
+        with self.assertRaises(AccountError):
+            svc.signup_customer(self.conn, seller_id=SELLER, customer_id_local="guest-77",
+                                 display_name="a", password="pw1234")
+        self.assertIsNone(db.fetch_customer(self.conn, SELLER, "guest-77"))
+
     def test_password_is_not_stored_in_plaintext(self):
         svc.signup_customer(self.conn, seller_id=SELLER, customer_id_local="cust-1",
                              display_name="a", password="pw1234")

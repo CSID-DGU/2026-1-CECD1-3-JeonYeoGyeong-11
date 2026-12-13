@@ -33,8 +33,10 @@ def suggest(conn, seller_id: str, cart: Iterable[str], on_sale: dict[str, dict],
     """{"items": [menu + score], "model": version}, or None when the model did not score the cart.
 
     `on_sale` maps menu id -> menu row (pos_service.menu, sold-out rows left out); the candidates
-    are the on-sale menus that are not in the cart and not excluded, so B never has to know a
-    menu A has not delivered yet (an unknown explicit candidate is NOT_FOUND on B's side)."""
+    are the on-sale menus that are not in the cart and not excluded. B must already know every
+    candidate: one on-sale menu that has not reached B yet (no delivered event names it) makes B
+    answer NOT_FOUND, and this store's carts fall back to the aggregate pairs until it is
+    delivered."""
     cart = sorted({c for c in cart if c in on_sale})
     if not cart or runtime is None:
         return None
