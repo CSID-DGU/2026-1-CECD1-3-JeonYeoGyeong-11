@@ -42,7 +42,11 @@
     <div class="row between"><span class="list-title">추천 모델</span>
       <span class="badge {{ 'solid' if model_ok else 'muted' }}">{{ '돌아가는 중' if model_ok else '준비 중' }}</span></div>
     {% if model_ok %}
+    {% if model_g %}
+    <p class="body-text">스톡홀름 배달 매장들의 공개 주문 기록(DHRD, 0~75일)으로 미리 학습한 장바구니 모델입니다(보호 집계 없는 시뮬레이션). 이 PC에서 우리 가게 메뉴와 주문 기록으로 돌리고 있고, 손님이 메뉴를 담으면 같이 고를 메뉴를 골라 줍니다. 손님이 누구인지는 받지도 쓰지도 않습니다.</p>
+    {% else %}
     <p class="body-text">장보기 매장 100곳 데이터로 미리 학습한 공통 모델입니다(보호 집계 없는 시뮬레이션). 이 PC에서 우리 가게 주문 기록으로 돌리고 있고, 손님이 메뉴를 담으면 같이 고를 메뉴를 골라 줍니다. 손님이 누구인지는 받지도 쓰지도 않습니다.</p>
+    {% endif %}
     <p class="muted-note">모델 <span class="mono">{{ model_version }}</span></p>
     {% else %}
     <p class="body-text">공통 모델이 아직 이 PC에 없습니다. 지금은 많이 팔린 순서로 추천합니다.</p>
