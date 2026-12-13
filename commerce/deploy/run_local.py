@@ -26,7 +26,7 @@ def service_plan(merchants: int) -> list[tuple[str, str, int, dict[str, str]]]:
         plan.append(("merchant", "commerce.services.merchant_api.main:app", 8100 + i, {
             "MERCHANT_ID": f"merchant-{i}", "FEATURE_DB_PATH": str(base / "features.sqlite"),
             "MODEL_DIR": str(base / "models"), "FL_ENABLED": "false", "FL_MODE": "protected",
-            "FL_MODEL_VARIANT": "text_relation",
+            "FL_MODEL_VARIANT": "kiosk_cart",
         }))
     return plan
 
