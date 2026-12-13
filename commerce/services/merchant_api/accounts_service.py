@@ -14,6 +14,7 @@ from typing import Any, Optional
 
 from commerce.services.merchant_api import accounts_db as db
 from commerce.services.merchant_api import nts_client
+from commerce.services.merchant_api.orders_service import STORE_CUSTOMER_PREFIX
 
 _PBKDF2_ITERATIONS = 200_000
 
@@ -44,6 +45,10 @@ def signup_customer(conn: sqlite3.Connection, *, seller_id: str, customer_id_loc
                      display_name: str, password: str) -> dict[str, Any]:
     if not customer_id_local.strip() or not password:
         raise AccountError("아이디와 비밀번호를 입력하세요.")
+    if customer_id_local.startswith(STORE_CUSTOMER_PREFIX):
+        # `guest-` is the POS/kiosk check id (orders_service.is_store_order): a buyer with that
+        # prefix would have their orders sent to B as buyer-less purchase_event.v2.
+        raise AccountError("'%s'로 시작하는 아이디는 사용할 수 없습니다." % STORE_CUSTOMER_PREFIX)
     if len(password) < 4:
         raise AccountError("비밀번호는 4자 이상이어야 합니다.")
     if db.fetch_customer(conn, seller_id, customer_id_local) is not None:
