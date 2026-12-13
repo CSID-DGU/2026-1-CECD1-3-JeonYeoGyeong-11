@@ -88,7 +88,7 @@
         {% endif %}
       </div>
       {% if not model_connected %}
-      <p class="muted-note">추천 모델(B)이 아직 이 서버에 연결되지 않아, 매장 인기순으로 추천하고 있습니다.</p>
+      <p class="muted-note">추천 모델이 아직 이 서버에 연결되지 않아, 매장 인기순으로 추천하고 있습니다.</p>
       {% elif model_fallback %}
       <p class="muted-note">추천 모델은 연결됐지만 아직 답할 수 없어 인기순으로 대신 보여줍니다 (사유: {{ fallback_label or model_fallback }}).</p>
       {% else %}
