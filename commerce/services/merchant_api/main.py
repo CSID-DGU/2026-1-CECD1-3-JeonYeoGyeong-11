@@ -286,7 +286,9 @@ def settings_from_env() -> MerchantSettings:
         model_dir=Path(os.environ["MODEL_DIR"]),
         merchant_db_path=merchant_db_path_from_env(),
         fl=FLClientConfig(enabled=enabled == "true", mode=os.environ.get("FL_MODE", "protected"),
-                          model_variant=os.environ.get("FL_MODEL_VARIANT", "text_relation")),
+                          # the store's service model is kiosk_cart (model G, D0038·D0039); the FL
+                          # client joins that variant's rounds (interfaces.md §5)
+                          model_variant=os.environ.get("FL_MODEL_VARIANT", "kiosk_cart")),
     )
 
 

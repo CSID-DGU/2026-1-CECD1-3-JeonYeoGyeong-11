@@ -913,16 +913,18 @@ def export_seller_input(conn, seller_id: str) -> dict[str, Any]:
     """The store's history in the shape of B's scenario SellerInput (plain JSON types).
 
     catalog: each item's latest catalog_item.v1 body, ordered by its source_seq;
-    events: purchase_event.v1 bodies of completed orders in completion order;
-    customers: everyone with at least one purchase event. These are exactly the
-    bodies A's outbox hands to B, so loading them directly gives B the same ledger.
+    events: purchase_event bodies of completed orders in completion order (v1 for a web
+    buyer's order, v2 without a buyer for a store check, orders_service);
+    customers: every buyer with at least one v1 purchase event (a store check names none).
+    These are exactly the bodies A's outbox hands to B, so loading them directly gives B
+    the same ledger.
     """
     catalog = [json.loads(r["payload_json"]) for r in conn.execute(
         "SELECT payload_json FROM catalog_items WHERE seller_id = ? ORDER BY source_seq, item_id_local", (seller_id,))]
     events = [json.loads(r["payload_json"]) for r in conn.execute(
         "SELECT payload_json FROM purchase_events WHERE seller_id = ?", (seller_id,))]
     events.sort(key=lambda e: (e["time"]["value"], e["basket_id_local"]))
-    customers = sorted({e["customer_id_local"] for e in events})
+    customers = sorted({e["customer_id_local"] for e in events if "customer_id_local" in e})
     return {"seller_id": seller_id, "catalog": catalog, "events": events, "customers": customers}
 
 
@@ -931,12 +933,13 @@ def summary(conn, seller_id: str) -> dict[str, Any]:
     events = export_seller_input(conn, seller_id)["events"]
     basket_sizes = [len(e["items"]) for e in events]
     per_customer: dict[str, int] = {}
-    for e in events:
-        per_customer[e["customer_id_local"]] = per_customer.get(e["customer_id_local"], 0) + 1
+    for e in events:  # a store check (v2, no buyer) counts as its own visitor
+        who = e.get("customer_id_local", e["basket_id_local"])
+        per_customer[who] = per_customer.get(who, 0) + 1
     repeat = 0
     seen: dict[str, set] = {}
     for e in events:
-        prior = seen.setdefault(e["customer_id_local"], set())
+        prior = seen.setdefault(e.get("customer_id_local", e["basket_id_local"]), set())
         items = {i["item_id_local"] for i in e["items"]}
         repeat += len(items & prior)
         prior |= items

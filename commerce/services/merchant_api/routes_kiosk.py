@@ -10,12 +10,12 @@ the CSRF token bound to that cookie.
 A kiosk order is an ordinary counter order (pos_service, channel "kiosk"): paying it is the
 purchase, settled through the same path as the POS, so B learns from it exactly as from any
 other check. D0036: the kiosk takes no personal data of the buyer -- no phone number, no
-points, no member, no learning consent -- so every kiosk sale reaches B under a fresh
-anonymous id per order (`guest-<ticket>`; purchase_event.v2 without any customer id once B
-takes it, D0037/OQ22). Suggestions come from the cart alone: the FL model's add-to-cart picks
-when it can answer (cart_model), else what the store's checks ordered together with the cart
-(counted), and the best sellers while the cart is empty. An order nobody finished is closed
-after ten minutes.
+points, no member, no learning consent -- so every kiosk sale reaches B as a purchase_event.v2
+without any customer id (D0037; the check's one-off `guest-<ticket>` id stays in A's own order
+table). Suggestions come from the cart alone: the FL model G's add-to-cart picks when it scores
+the cart (cart_picks, recommendation_request.v2), else what the store's checks ordered together
+with the cart (counted), and the best sellers while the cart is empty. An order nobody finished
+is closed after ten minutes.
 """
 from __future__ import annotations
 

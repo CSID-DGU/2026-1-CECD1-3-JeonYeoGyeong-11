@@ -42,6 +42,7 @@ NON_RETRYABLE_CODES = frozenset({"DUPLICATE_EVENT", "SCHEMA_INVALID", "FORBIDDEN
 # interfaces.md §2 table, "live" row.
 _LIVE_SOURCE = "live"
 _LIVE_PARTITION = "platform_seller"
+STORE_CUSTOMER_PREFIX = "guest-"  # a POS/kiosk check's one-off id (pos_service): no buyer behind it (D0036)
 
 _ALLOWED_TRANSITIONS = {
     "accept": ("requested",),
@@ -185,14 +186,25 @@ def transition_order(
     return _to_commerce_order(updated)
 
 
+def is_store_order(customer_id_local: str) -> bool:
+    """A POS or kiosk check (one-off `guest-<ticket>` id, pos_service) as opposed to a web buyer's order."""
+    return customer_id_local.startswith(STORE_CUSTOMER_PREFIX)
+
+
 def _build_purchase_event(seller_id: str, order_id: str, order_row: dict[str, Any], now_iso: str) -> dict[str, Any]:
+    """The purchase B learns from. A store check goes as purchase_event.v2, which has no buyer
+    field at all (D0036·D0037; B's kiosk model G learns from the basket); a web buyer's order keeps
+    purchase_event.v1 with its customer_id_local. An order already delivered as v1 is never re-sent
+    as v2: the outbox keeps the body it was queued with, and B answers a different body under the
+    same purchase_event_id with DUPLICATE_EVENT."""
     pe_id = purchase_event_id(seller_id, _LIVE_SOURCE, order_id)
+    store = is_store_order(order_row["customer_id_local"])
     return {
-        "schema_version": "purchase_event.v1",
+        "schema_version": "purchase_event.v2" if store else "purchase_event.v1",
         "seller_id": seller_id,
         "source": _LIVE_SOURCE,
         "seller_partition": _LIVE_PARTITION,
-        "customer_id_local": order_row["customer_id_local"],
+        **({} if store else {"customer_id_local": order_row["customer_id_local"]}),
         "basket_id_local": order_id,
         "purchase_event_id": pe_id,
         "time": {"kind": "absolute", "value": now_iso},
@@ -295,6 +307,22 @@ def build_recommendation_request(
         "seller_id": seller_id,
         "customer_id_local": customer_id_local,
         "as_of": _now_iso(),
+        "candidate_item_ids": candidate_item_ids,
+        "top_n": top_n,
+    }
+
+
+def build_cart_recommendation_request(
+    seller_id: str, cart_item_ids: list[str], *,
+    candidate_item_ids: Optional[list[str]] = None, top_n: Optional[int] = None,
+) -> dict[str, Any]:
+    """recommendation_request.v2 (interfaces.md §4.2): the cart is the only input, no buyer. B's
+    predict_local routes on the schema_version to the kiosk_cart base (model G, D0038·D0039)."""
+    return {
+        "schema_version": "recommendation_request.v2",
+        "seller_id": seller_id,
+        "as_of": _now_iso(),
+        "cart_item_ids": list(cart_item_ids),
         "candidate_item_ids": candidate_item_ids,
         "top_n": top_n,
     }

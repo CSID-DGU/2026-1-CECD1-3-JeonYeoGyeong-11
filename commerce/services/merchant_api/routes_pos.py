@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from commerce.packages.contracts.errors import ContractError
-from commerce.services.merchant_api import cart_model, personalization, pos_db, pos_service as pos, session, shop_db
+from commerce.services.merchant_api import cart_picks, personalization, pos_db, pos_service as pos, session, shop_db
 from commerce.services.merchant_api.routes_sns import ScreenDeps
 
 ERRORS = {
@@ -38,28 +38,28 @@ def recommendations(conn, seller_id: str, runtime, exclude: set[str] = frozenset
     """What the screens suggest next to an order: what to add to the cart. The buyer is never
     identified, so the cart is the only input (D0036).
 
-    - `cart`: the FL model's pick when it can answer (cart_model: the past orders that held
-      these menus, the model's predictions after them summed; `cart_mode` "model", `cart_orders`
-      how many orders stand behind it), else what the store's past checks ordered together with
-      the cart (counted, "together"); with an empty cart, the best sellers ("popular"). A model
-      pick carries the menu's rank by sales (`pop_rank`), so one that is not simply a best seller
-      is visible as the model's own.
+    - `cart`: the FL model's picks when it scores the cart (cart_picks: the cart itself as a
+      recommendation_request.v2 to B's kiosk_cart base, model G; `cart_mode` "model", each pick
+      marked `ai` with its score), else what the store's past checks ordered together with the
+      cart (counted, "together"); with an empty cart, the best sellers ("popular"). A model pick
+      carries the menu's rank by sales (`pop_rank`), so one that is not simply a best seller is
+      visible as the model's own.
     """
     menu = {m["item_id"]: m for m in pos.menu(conn, seller_id)}
     ranks = pos.popularity(conn, seller_id)
     cart_based = pos.cart_suggestions(conn, seller_id, cart or [], exclude=exclude)
-    cart_mode, cart_orders = ("together" if cart else "popular"), None
-    picked = cart_model.suggest(conn, seller_id, cart or [], {i: m for i, m in menu.items() if not m["sold_out"]},
+    cart_mode = "together" if cart else "popular"
+    picked = cart_picks.suggest(conn, seller_id, cart or [], {i: m for i, m in menu.items() if not m["sold_out"]},
                                 runtime, exclude=exclude) if cart else None
     if picked:  # the model's picks first; counted pairs fill the rest, each keeping its own mark
         chosen = {m["item_id"] for m in picked["items"]}
         cart_based = [dict(m, pop_rank=ranks.get(m["item_id"], {}).get("rank")) for m in picked["items"]] + \
                      [m for m in cart_based if m["item_id"] not in chosen][:max(0, 4 - len(chosen))]
-        cart_mode, cart_orders = "model", picked["orders"]
+        cart_mode = "model"
     photos = shop_db.photos(conn, seller_id)
     for m in cart_based:
         m["photo"] = photos.get(m["item_id"], [None])[0]
-    return {"cart": cart_based, "cart_mode": cart_mode, "cart_orders": cart_orders,
+    return {"cart": cart_based, "cart_mode": cart_mode,
             "model": picked["model"] if picked else None, "menu_count": len(menu)}
 
 

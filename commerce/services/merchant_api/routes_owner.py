@@ -17,14 +17,16 @@ from fastapi import Body, Depends, FastAPI, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from commerce.packages.contracts.errors import ContractError
-from commerce.services.merchant_api import (cart_model, fulfillment, model_status, orders_service, personalization, pos_layout,
+from commerce.services.merchant_api import (cart_picks, fulfillment, model_status, orders_service, personalization, pos_layout,
                                             pos_service as pos, sales, session, shop_db, social_db)
 from commerce.services.merchant_api.routes_sns import ScreenDeps
 
 SHARED_GROUPS = {
     "text_only": ["text_proj", "fusion", "position", "sequence", "query_proj", "scorer"],
     "text_relation": ["text_proj", "fusion", "position", "sequence", "query_proj", "scorer", "time_mlp", "relation_mlp", "relation_pool"],
+    "kiosk_cart": ["text_proj", "position", "sequence", "query_proj", "scorer", "prior_w", "scaler"],  # model G (D0038)
 }
+VARIANT_LABELS = {"text_relation": "텍스트+관계", "text_only": "텍스트", "kiosk_cart": "장바구니(키오스크 모델 G)"}
 
 
 def _today() -> str:
@@ -40,7 +42,7 @@ def release_info(model_dir: Optional[Path]) -> list[dict[str, Any]]:
     out = []
     installed = model_status.installed_models(model_dir)
     for variant, version in installed["variants"].items():
-        info = {"variant": variant, "label": "텍스트+관계" if variant == "text_relation" else "텍스트", "version": version,
+        info = {"variant": variant, "label": VARIANT_LABELS.get(variant, variant), "version": version,
                 "size_kb": None, "groups": SHARED_GROUPS[variant]}
         if version and model_dir:
             try:
@@ -65,14 +67,12 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
         stats = sales.summary(orders, titles, net=pos.order_net(conn, seller_id))
         floor = pos.floor(conn, seller_id)
         context = request.app.state.merchant
-        probe = orders_service.get_recommendations_for_display(
-            conn, seller_id=seller_id, customer_id_local=model_status.probe_customer(conn, seller_id), runtime=context.runtime)
+        probe = cart_picks.probe(conn, seller_id, context.runtime)  # a cart of the best seller; no person
         return T.TemplateResponse(request, "today.html", {
             "seller_id": seller_id, "active_tab": "today", "staff": staff, "today": s_today, "yesterday": s_yday,
             "stats": stats, "chart": sales.bar_chart(stats["series"], stats["peak"]), "hours": _hours_chart(s_today["hours"]),
             "floor": floor, "kitchen": len(pos.kitchen_queue(conn, seller_id)),
-            "model_ok": probe["model_version"] != orders_service.MOCK_MODEL_VERSION and not probe.get("fallback_reason"),
-            "model_version": probe["model_version"],
+            "model_ok": probe["ok"], "model_version": probe["model"],
             "low_stock": [(titles.get(i, i), n) for i, n in fulfillment.stock_levels(conn, seller_id).items() if n is not None and n <= 3]})
 
     @app.get("/seller/{seller_id}/sales")
@@ -130,7 +130,7 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
         picks next to them. Orders only; there is no customer list (D0036)."""
         return T.TemplateResponse(request, "pairs.html", {
             "seller_id": seller_id, "active_tab": "pairs", "staff": staff, "pairs": pos.menu_pairs(conn, seller_id),
-            "ai_pairs": cart_model.bundles(conn, seller_id, request.app.state.merchant.runtime)})
+            "ai_pairs": cart_picks.bundles(conn, seller_id, request.app.state.merchant.runtime)})
 
     @app.get("/seller/{seller_id}/fl")
     def owner_fl(seller_id: str, request: Request, conn=Depends(d.get_conn), staff=Depends(d.require_seller)):

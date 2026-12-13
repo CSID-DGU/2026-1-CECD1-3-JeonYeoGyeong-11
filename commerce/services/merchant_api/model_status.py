@@ -1,16 +1,18 @@
 """What the seller dashboard says about the recommender: which shared models are installed in
-MODEL_DIR (the working-agreement §3 layout: frozen_text/, base/<variant>/CURRENT), and how B
-answers a customer who has bought here. Read-only; B owns the files."""
+MODEL_DIR (the working-agreement §3 layout: frozen_text/, base/<variant>/CURRENT). The store's
+serving model is kiosk_cart (model G, D0038·D0039); text_relation and text_only are the lab
+variants of the web shop. Read-only; B owns the files."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Optional
 
-VARIANTS = ("text_relation", "text_only")
+VARIANTS = ("kiosk_cart", "text_relation", "text_only")
 FALLBACK_LABELS = {
     "no_shared_model": "공유 모델이 아직 설치되지 않음",
     "no_seller_history": "이 매장의 판매 기록이 아직 없음",
     "no_customer_history": "구매 기록이 없는 고객(첫 방문)",
+    "unknown_cart_items": "담은 메뉴를 모델이 아직 모름",
 }
 
 

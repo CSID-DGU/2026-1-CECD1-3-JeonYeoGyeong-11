@@ -15,6 +15,7 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 from commerce.packages.contracts.errors import ContractError
+from commerce.packages.data_adapters.validation import check_payload
 from commerce.services.merchant_api import fulfillment, orders_db, orders_service, pos_db, pos_layout, pos_service as pos, session
 from commerce.services.merchant_api.context import MerchantSettings, build_context
 from commerce.services.merchant_api.tests.fakes import FakeRecommenderRuntime, ScriptedRuntime
@@ -254,7 +255,9 @@ class PosServiceTest(unittest.TestCase):
         self.assertTrue(v["receipt_no"].endswith("-0001"))
         events = list(self.runtime.ingested_events.values())
         self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["customer_id_local"], "guest-" + t[:16])  # the check, not a person
+        self.assertEqual(events[0]["schema_version"], "purchase_event.v2")  # a store check: no buyer field at all (D0037)
+        self.assertNotIn("customer_id_local", events[0])
+        check_payload("purchase_event.v2", events[0])
         self.assertEqual(sorted((i["item_id_local"], i["quantity_observed"]) for i in events[0]["items"]),
                          [("m-kimchi", 2), ("m-rice", 2)])
         self.assertNotIn("card", repr(events[0]))
@@ -264,8 +267,11 @@ class PosServiceTest(unittest.TestCase):
         for t in (a, b):
             pos.add_line(self.conn, S, t, "m-cola")
             pos.pay(self.conn, S, t, method="easy", runtime=self.runtime)
-        ids = {e["customer_id_local"] for e in self.runtime.ingested_events.values()}
-        self.assertEqual(len(ids), 2)  # two visits can never be linked
+        events = list(self.runtime.ingested_events.values())
+        self.assertEqual(len(events), 2)
+        self.assertTrue(all("customer_id_local" not in e for e in events))  # B gets no id to link two visits by
+        ids = {r[0] for r in self.conn.execute("SELECT customer_id_local FROM orders WHERE seller_id = ?", (S,))}
+        self.assertEqual(len(ids), 2)  # A's own order table: a one-off guest id per check
         self.assertTrue(all(i.startswith("guest-") for i in ids))
 
     def test_refund_keeps_the_order_and_void_reaches_nobody(self):
@@ -495,10 +501,10 @@ class KioskTest(unittest.TestCase):
         order2 = self.client.post(f"/kiosk/{S}/api/orders", json={"kind": "takeout"}, headers=h).json()["order"]["ticket_id"]
         self.client.post(f"/kiosk/{S}/api/orders/{order2}/lines", json={"item_id": "m-rice"}, headers=h)
         self.client.post(f"/kiosk/{S}/api/orders/{order2}/pay", json={"method": "card"}, headers=h)
-        ids = sorted(e["customer_id_local"] for e in self.runtime.ingested_events.values())
-        # every kiosk sale is anonymous and unlinkable: a fresh guest id per order
-        self.assertEqual(len(ids), 2)
-        self.assertTrue(all(i.startswith("guest-") for i in ids) and ids[0] != ids[1], ids)
+        events = list(self.runtime.ingested_events.values())
+        # every kiosk sale is anonymous and unlinkable: purchase_event.v2 carries no buyer at all
+        self.assertEqual(len(events), 2)
+        self.assertTrue(all(e["schema_version"] == "purchase_event.v2" and "customer_id_local" not in e for e in events))
         self.assertEqual(self.client.post(f"/kiosk/{S}/api/orders/{order}/pay", json={"method": "cash"}, headers=h).status_code, 422)
         # the kiosk cookie reaches nothing of the POS
         self.assertEqual(self.client.get(f"/pos/{S}/").status_code, 303)
@@ -913,28 +919,31 @@ class PartialPaymentTest(unittest.TestCase):
         self.assertEqual(calls, ["accept", "complete", "complete"])  # the same order went on from accepted
 
 
-class CartModelTest(unittest.TestCase):
-    """The "같이 주문" tab asks the FL model through the store's past orders that held the cart's
-    menus (cart_model): order baskets only, never a person; never a pick behind fewer than three
-    orders; and the counted pairs when the model cannot answer."""
+class CartPicksTest(unittest.TestCase):
+    """The "같이 주문" tab sends the cart itself to the FL model as recommendation_request.v2
+    (cart_picks): the cart and the on-sale candidates, never a person; the model's ranking when it
+    scores the cart, and the counted pairs when it falls back or cannot answer."""
 
     class _Runtime(FakeRecommenderRuntime):
         def __init__(self, seller_id, ranking, fail=None):
             super().__init__(seller_id)
-            self.ranking, self.fail, self.asked = ranking, fail, []
+            self.ranking, self.fail, self.requests = ranking, fail, []
 
         def predict_local(self, request, *, model_variant="text_relation", mode="auto"):
-            self.asked.append(request["customer_id_local"])
+            self.requests.append(request)
+            check_payload("recommendation_request.v2", request)
             if isinstance(self.fail, Exception):
                 raise self.fail
-            items = [i for i in self.ranking if i in request["candidate_item_ids"]]
-            return {"model_version": "model-test", "fallback_reason": self.fail,
+            items = [i for i in self.ranking if i in request["candidate_item_ids"]][:request["top_n"] or 10]
+            return {"schema_version": "recommendation.v2", "seller_id": request["seller_id"], "as_of": request["as_of"],
+                    "cart_item_ids": request["cart_item_ids"], "model_version": "kiosk-g-test", "score_semantics": "add_to_cart",
+                    "is_cold_start": self.fail is not None, "fallback_reason": self.fail,
                     "items": [{"item_id_local": i, "score": 1.0 / (n + 1)} for n, i in enumerate(items)]}
 
     def setUp(self):
-        from commerce.services.merchant_api import cart_model
-        cart_model.forget()
-        self.addCleanup(cart_model.forget)
+        from commerce.services.merchant_api import cart_picks
+        cart_picks.forget()
+        self.addCleanup(cart_picks.forget)
         pos.forget_sales(S)
         self.addCleanup(pos.forget_sales, S)
         tmp = tempfile.TemporaryDirectory()
@@ -943,106 +952,85 @@ class CartModelTest(unittest.TestCase):
         self.addCleanup(self.conn.close)
         from commerce.services.merchant_api import shop_db
         shop_db.ensure_schema(self.conn)  # the screens put menu photos next to each pick
-        self.kimchi_orders = [self._sale(n, "m-kimchi") for n in range(1, 5)]  # four past checks with 김치찌개
 
-    def _sale(self, table, item):
-        """One paid check holding `item`; returns the one-off customer id B knows it by."""
+    def _sale(self, table, *items):
         t = pos.open_ticket(self.conn, S, table_no=table)["ticket_id"]
-        pos.add_line(self.conn, S, t, item, 1)
+        for item in items:
+            pos.add_line(self.conn, S, t, item, 1)
         pos.pay(self.conn, S, t, method="card")
-        return "guest-" + t[:16]
 
     def _recs(self, runtime, cart=("m-kimchi",)):
         from commerce.services.merchant_api import routes_pos
         return routes_pos.recommendations(self.conn, S, runtime, set(cart), cart=list(cart))
 
-    def test_the_cart_gets_the_models_pick_from_past_orders(self):
+    def test_the_cart_is_sent_as_a_v2_request_and_the_models_ranking_is_shown(self):
         runtime = self._Runtime(S, ["m-kimchi", "m-rice", "m-cola"])
         r = self._recs(runtime)
         self.assertEqual(r["cart_mode"], "model")
-        self.assertEqual(r["cart_orders"], 4)
-        picks = [m for m in r["cart"] if m.get("orders")]
-        self.assertTrue(picks and all(m["item_id"] != "m-kimchi" for m in r["cart"]))  # the cart's own menu left out
-        self.assertEqual(picks[0]["orders"], 4)
-        self.assertEqual(sorted(runtime.asked), sorted(self.kimchi_orders))  # order baskets, each a one-off id
-        self.assertFalse(any("people" in m for m in r["cart"]))
+        self.assertEqual(r["model"], "kiosk-g-test")
+        self.assertEqual([m["item_id"] for m in r["cart"] if m.get("ai")], ["m-rice", "m-cola"])  # B's order, the cart left out
+        self.assertNotIn("m-kimchi", [m["item_id"] for m in r["cart"]])
+        req = runtime.requests[0]
+        self.assertEqual((req["schema_version"], req["cart_item_ids"]), ("recommendation_request.v2", ["m-kimchi"]))
+        self.assertNotIn("customer_id_local", req)  # the cart is the only input (D0036·D0037)
+        self.assertNotIn("m-kimchi", req["candidate_item_ids"])  # candidates: the on-sale menus not in the cart
+        self.assertFalse(any("people" in m or "orders" in m for m in r["cart"]))
 
-    def test_the_orders_closest_to_the_cart_are_asked_first(self):
-        from commerce.services.merchant_api import cart_model
-        t = pos.open_ticket(self.conn, S, table_no=9)["ticket_id"]
-        for item in ("m-kimchi", "m-rice"):
-            pos.add_line(self.conn, S, t, item, 1)
-        pos.pay(self.conn, S, t, method="card")
-        cola = self._sale(10, "m-cola")
-        mine, others = cart_model.orders_for(self.conn, S, ["m-kimchi", "m-rice"])
-        self.assertEqual(mine[0], "guest-" + t[:16])  # holds both of the cart's menus
-        self.assertEqual(set(mine[1:]), set(self.kimchi_orders))
-        self.assertEqual(others, [cola])  # holds none of them: the comparison
+    def test_the_cart_goes_as_it_is_even_with_no_past_order(self):
+        """Model G scores a cart with the shared base: a store with no sales still gets AI picks."""
+        r = self._recs(self._Runtime(S, ["m-cola"]), cart=("m-kimchi", "m-rice"))
+        self.assertEqual((r["cart_mode"], [m["item_id"] for m in r["cart"] if m.get("ai")]), ("model", ["m-cola"]))
 
-    def test_an_order_under_a_person_id_is_never_asked_about(self):
-        """An order that still carries a buyer id (legacy web account, or a member id the purge
-        has not rewritten) is skipped, and one id is asked about once even with several orders."""
-        from commerce.services.merchant_api import cart_model
-        for n, customer in enumerate(("buyer-7", "m-0123456789abcdef", "m-0123456789abcdef", "guest-dup0000000000", "guest-dup0000000000")):
-            order = orders_service.place_order(self.conn, seller_id=S, customer_id_local=customer, idempotency_key="person-%d" % n,
-                                               items=[{"item_id_local": "m-kimchi", "quantity": 1, "unit_price_minor": 9000}], currency="KRW")
-            for action in ("accept", "complete"):
-                order = orders_service.transition_order(self.conn, seller_id=S, order_id=order["order_id"], action=action,
-                                                        expected_status_version=order["status_version"])
+    def test_sold_out_and_excluded_menus_are_not_candidates(self):
+        fulfillment.set_stock(self.conn, S, "m-cola", 0)  # sold out
+        runtime = self._Runtime(S, ["m-rice", "m-cola"])
+        r = self._recs(runtime)
+        self.assertEqual(runtime.requests[0]["candidate_item_ids"], ["m-rice"])  # not the cart, not the sold-out menu
+        self.assertEqual([m["item_id"] for m in r["cart"] if m.get("ai")], ["m-rice"])
+        from commerce.services.merchant_api import routes_pos
+        r = routes_pos.recommendations(self.conn, S, runtime, {"m-kimchi", "m-rice"}, cart=["m-kimchi"])
+        self.assertEqual((len(runtime.requests), r["cart_mode"]), (1, "together"))  # nothing left to rank: B is not asked
+
+    def test_the_owner_page_bundles_a_best_seller_with_the_models_pick(self):
+        from commerce.services.merchant_api import cart_picks
+        for n in range(1, 5):
+            self._sale(n, "m-kimchi")
         pos.forget_sales(S)
-        mine, others = cart_model.orders_for(self.conn, S, ["m-kimchi"])
-        self.assertEqual(sorted(mine), sorted(self.kimchi_orders + ["guest-dup0000000000"]))  # only guest ids, the repeated one once
-        self.assertTrue(all(c.startswith("guest-") for c in mine + others))
-
-    def test_a_menu_given_after_every_order_is_not_this_carts_pick(self):
-        """Three more checks that never had 김치찌개; the model puts 콜라 first after every order,
-        but 공기밥 only after the 김치찌개 orders. 공기밥 is the cart's pick, 콜라 is not."""
-        for n in (6, 7, 8):
-            self._sale(n, "m-cola")
-        kimchi_orders = set(self.kimchi_orders)
-
-        class ByOrder(self._Runtime):
-            def predict_local(inner, request, **kw):
-                inner.ranking = ["m-cola", "m-rice"] if request["customer_id_local"] in kimchi_orders else ["m-cola"]
-                return super().predict_local(request, **kw)
-        r = self._recs(ByOrder(S, []))
-        picks = [m["item_id"] for m in r["cart"] if m.get("orders")]
-        self.assertEqual((r["cart_mode"], picks), ("model", ["m-rice"]))
-
-    def test_the_owner_page_bundles_pair_a_best_seller_with_the_models_pick(self):
-        from commerce.services.merchant_api import cart_model
-        got = cart_model.bundles(self.conn, S, self._Runtime(S, ["m-kimchi", "m-rice", "m-cola"]))
+        got = cart_picks.bundles(self.conn, S, self._Runtime(S, ["m-kimchi", "m-rice", "m-cola"]))
         self.assertEqual([(p["a"], p["b"]) for p in got], [("김치찌개", "공기밥"), ("김치찌개", "콜라")])
-        self.assertEqual((got[0]["orders"], got[0]["together"]), (4, 0))  # predicted, never paid together yet
-        self.assertEqual(cart_model.bundles(self.conn, S, None), [])  # no model: the section stays empty
-        self.assertEqual(len(cart_model.bundles(self.conn, S, self._Runtime(S, ["m-rice", "m-cola"]), most_per_menu=1)), 1)
+        self.assertEqual((got[0]["score"], got[0]["together"]), (1.0, 0))  # predicted, never paid together yet
+        self.assertEqual(cart_picks.bundles(self.conn, S, None), [])  # no model: the section stays empty
+        cart_picks.forget()
+        self.assertEqual(len(cart_picks.bundles(self.conn, S, self._Runtime(S, ["m-rice", "m-cola"]), most_per_menu=1)), 1)
 
-    def test_fewer_than_three_orders_keep_the_counted_pairs(self):
-        for n in (6, 7):
-            self._sale(n, "m-cola")
-        runtime = self._Runtime(S, ["m-rice", "m-kimchi"])
-        r = self._recs(runtime, cart=("m-cola",))
-        self.assertEqual(r["cart_mode"], "together")
-        self.assertEqual(runtime.asked, [])  # two past orders with 콜라: the model is not even asked
-
-    def test_no_model_keeps_the_counted_pairs(self):
-        for fail in (RuntimeError("no model on this PC"), "no_shared_model"):
-            from commerce.services.merchant_api import cart_model
-            cart_model.forget()
+    def test_a_fallback_or_no_model_keeps_the_counted_pairs(self):
+        from commerce.services.merchant_api import cart_picks
+        for fail in (RuntimeError("no model on this PC"), "no_shared_model", "unknown_cart_items"):
+            cart_picks.forget()
             r = self._recs(self._Runtime(S, ["m-rice"], fail=fail))
             self.assertEqual(r["cart_mode"], "together", fail)
+            self.assertFalse(any(m.get("ai") for m in r["cart"]), fail)
         self.assertEqual(self._recs(None)["cart_mode"], "together")
 
     def test_an_empty_cart_is_still_the_best_sellers(self):
-        r = self._recs(self._Runtime(S, ["m-rice"]), cart=())
-        self.assertEqual(r["cart_mode"], "popular")
+        runtime = self._Runtime(S, ["m-rice"])
+        r = self._recs(runtime, cart=())
+        self.assertEqual((r["cart_mode"], runtime.requests), ("popular", []))  # nothing in the cart: the model is not asked
 
     def test_the_answer_is_kept_a_minute(self):
         runtime = self._Runtime(S, ["m-rice", "m-cola"])
         self._recs(runtime)
-        first = len(runtime.asked)
+        first = len(runtime.requests)
         self._recs(runtime)
-        self.assertEqual(len(runtime.asked), first)
+        self.assertEqual(len(runtime.requests), first)
+
+    def test_the_today_page_probe_sends_a_cart_not_a_person(self):
+        from commerce.services.merchant_api import cart_picks
+        runtime = self._Runtime(S, ["m-rice", "m-cola"])
+        self.assertEqual(cart_picks.probe(self.conn, S, runtime), {"ok": True, "model": "kiosk-g-test"})
+        self.assertEqual(len(runtime.requests[0]["cart_item_ids"]), 1)
+        cart_picks.forget()
+        self.assertEqual(cart_picks.probe(self.conn, S, self._Runtime(S, [], fail="no_shared_model"))["ok"], False)
 
 
 if __name__ == "__main__":
