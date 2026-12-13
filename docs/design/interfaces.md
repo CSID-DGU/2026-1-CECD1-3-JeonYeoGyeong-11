@@ -30,7 +30,7 @@ JSON 필드·타입은 commerce/packages/contracts/schemas/의 같은 이름 파
 보호 집계의 전송 메시지는 D0026의 `protected_*.v1`이다(§7). round_submission을 암호화 없이 실거래 유래 업데이트에 사용하는 것은 금지한다.
 
 - UTF-8 JSON, Unicode NFC, 모든 객체 additionalProperties=false. 필드 순서는 의미가 없다.
-- ID는 해당 schema의 길이·패턴을 따른다. 고객·주문 ID를 중앙으로 보내지 않는다. 판매자 로컬에서도 고객 ID를 URL·로그에 넣지 않는다.
+- ID는 해당 schema의 길이·패턴을 따른다. 고객·주문 ID를 중앙으로 보내지 않는다. 판매자 로컬에서도 고객 ID를 URL·로그에 넣지 않는다. 주문 ID는 판매자 origin의 URL에 넣을 수 있다(D0040).
 - 절대 시각은 유효한 RFC3339 UTC Z. schema의 정규식은 달력 유효성까지 확인하지 않으므로 런타임에서 파싱한다.
 - 정규 JSON: json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)의 UTF-8. manifest_hash 계산은 manifest_hash 키를 뺀 객체를 사용한다.
 - 숫자는 유한값. NaN·Infinity 금지. ID 공간은 출처와 판매자별로 분리한다.
