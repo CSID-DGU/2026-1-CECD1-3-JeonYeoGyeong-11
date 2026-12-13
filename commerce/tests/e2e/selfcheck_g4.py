@@ -11,7 +11,6 @@ REMAINING = (
     "A and B confirm nothing of a transaction stays central once central_api stores data (CENTRAL_DB_PATH);"
     " fl_demo --rehearse R9 already reads the coordinator's files, A's central log and both temp folders",
     "A turning on close_snapshot in the seller app (D0029)",
-    "B's has_training_examples (OQ20: a store with no training example stays away; D0030 agreed in !90)",
     "A wiring real_data in the seller app, merged only after the items above",
 )
 
