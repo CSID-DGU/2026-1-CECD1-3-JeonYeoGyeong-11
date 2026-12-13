@@ -33,7 +33,7 @@ A는 lifespan hook, B는 runtime API를 제공한다. C가 다른 소유자의 D
 [독립 모델 실험](../../design/model-lab.md)과 D0018에 따라 집계 모듈을 HTTP 앱과 분리하고 B의 실험 실행기에서도 재사용한다. 초기 학습 release의 로컬 import/검증/registry 등록을 제공한다. G4 보호 모듈 테스트는 A 화면 없이 합성 입력으로 실행할 수 있으며, 서비스 전체 비잔류는 A 연결 후 추가 검사한다.
 
 ## 공통 모델과 개인화 분리
-D0019/[모델 비교](../../design/comparison.md)을 따른다. FL_MODEL_VARIANT는 한 실행 동안 고정하고 text_only/text_relation의 registry·라운드·인증 설정을 분리한다. 먼저 순차 실행하고 두 공통 release를 판매자에 미리 설치한다. shape가 같더라도 architecture/variant가 다른 제출은 c1에서 거부한다.
+D0019/[모델 비교](../../design/comparison.md)을 따른다. FL_MODEL_VARIANT는 한 실행 동안 고정하고 text_only/text_relation/kiosk_cart(키오스크 모델 G, D0038·D0039)마다 registry·라운드·인증 설정을 분리한다. text_only/text_relation 비교는 먼저 순차 실행하고 두 공통 release를 판매자에 미리 설치한다. shape가 같더라도 architecture/variant가 다른 제출은 c1에서 거부한다.
 B train_round는 round_config의 공통 base에서 시작해야 한다. C는 B의 서빙 state_dict나 개인화 경로를 읽어 제출물을 만들지 않는다. 개인화 결과·개별 검증 결과·로컬 식별자는 중앙 등록/집계 대상이 아니다.
 새 공통 버전 설치 후 옛 개인화 사용 중단과 새 base에서의 재개를 g3에서 B와 확인한다. A 비교 화면에 필요한 metadata는 판매자 내부 반환 객체이며 중앙 수집 API를 추가하지 않는다.
 
