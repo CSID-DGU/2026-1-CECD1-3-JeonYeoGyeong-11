@@ -5,11 +5,11 @@ Boundary (docs/design/interfaces.md §2-3, A card "경계와 통합"):
 - completed order + purchase_event + outbox row are written in one DB
   transaction, then B's runtime.ingest_purchase_event is called after commit.
   A never marks an event delivered before B returns normally.
-- Screens/HTTP auth are intentionally not built here: OQ13 (auth error code),
-  OQ14/OQ19 (central catalog auth and seller link discovery) and OQ15 (order_id
-  in seller-origin URLs) are open human decisions (docs/design/open-questions.md).
-  This module only exposes plain Python calls a route layer can wrap once those
-  land.
+- Screens/HTTP auth are intentionally not built here. The auth error code is
+  D0031 and order_id in seller-origin URLs is allowed by D0040; OQ14/OQ19
+  (central catalog auth and seller link discovery) are open human decisions
+  (docs/design/open-questions.md). This module only exposes plain Python calls
+  a route layer wraps.
 """
 from __future__ import annotations
 
