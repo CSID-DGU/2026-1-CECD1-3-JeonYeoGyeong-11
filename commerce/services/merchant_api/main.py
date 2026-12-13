@@ -142,7 +142,7 @@ _LAB_SCREENS = os.environ.get("LAB_SCREENS") == "1"
 
 # Platform name shown on every screen. Placeholder until the team settles the
 # "OO" part; change it here only.
-BRAND_NAME = "오이OO"
+BRAND_NAME = "오이시장"
 
 # Thumbnail emoji: shared with the demo media generator (presentation.py).
 _product_emoji = product_emoji

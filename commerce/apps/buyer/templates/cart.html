@@ -48,7 +48,7 @@
     <div class="row between when-delivery"><span class="muted-note">택배비</span><span>{{ "{:,}".format(delivery_fee) ~ '원' if delivery_fee else '무료' }}</span></div>
     <div class="row between"><span class="list-title">결제 예정 금액</span><span class="price-now lg" data-subtotal="{{ cart.total }}" data-fee="{{ delivery_fee }}" id="grand-total">{{ "{:,}".format(cart.total) }}원</span></div>
     <button class="btn primary block" type="submit">주문하기</button>
-    <p class="muted-note">결제는 이 데모에 없어요. 판매자가 주문을 확인한 뒤 픽업 또는 배송을 준비합니다.</p>
+    <p class="muted-note">판매자가 주문을 확인한 뒤 픽업 또는 배송을 준비합니다.</p>
   </form>
   <script>
   (function () {

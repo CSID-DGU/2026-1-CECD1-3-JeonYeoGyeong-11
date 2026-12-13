@@ -42,6 +42,7 @@ KIOSK = {3, 4, 6}
 SIGNUP = re.compile(r"^/(?:seller|buyer)/merchant-\d+/signup(?:/|$)")
 SHARED = ("/static/", "/favicon.ico", "/healthz")  # the same on every store; served by the first
 GATE_COOKIE = "oioo_gate"
+BRAND = "오이시장"  # shown on the gateway's own pages; the store apps take theirs from main.BRAND_NAME
 
 
 def _gate_token(code: str) -> str:
@@ -86,13 +87,14 @@ def make_handler(merchants: int, base_port: int = 8100, access_code: str | None 
             return self._store_port(1)
 
         PAGE = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-                "<title>%s</title><style>body{font:15px/1.6 Pretendard,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;"
+                "<title>%s · " + BRAND + "</title><style>body{font:15px/1.6 Pretendard,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;"
                 "max-width:420px;margin:60px auto;padding:0 20px;color:#1b2118}h1{font-size:22px;margin:0 0 18px}"
                 "label{display:block;font-size:13px;color:#5e685a;margin:12px 0 4px}input{width:100%%;box-sizing:border-box;font:inherit;"
                 "padding:10px 12px;border:1px solid #c9cfc0;border-radius:8px}button{margin-top:18px;width:100%%;font:600 15px inherit;"
                 "padding:12px;border:0;border-radius:8px;background:#3f5b2b;color:#fff}table{border-collapse:collapse;width:100%%}"
                 "td{padding:10px 8px;border-bottom:1px solid #d8ddd0}td:first-child{font-weight:600}a{color:#3f5b2b;font-weight:600}"
-                "p{color:#5e685a;font-size:13px}.err{color:#a3301f;font-size:13px;margin:10px 0 0}</style>%s")
+                "p{color:#5e685a;font-size:13px}.err{color:#a3301f;font-size:13px;margin:10px 0 0}.brand{font-weight:700;color:#3f5b2b;font-size:15px;margin:0 0 6px}</style>"
+                "<p class=brand>" + BRAND + "</p>%s")
 
         def _page(self, title: str, body: str, status: int = 200) -> None:
             data = (self.PAGE % (html.escape(title), body)).encode("utf-8")
@@ -179,7 +181,7 @@ def make_handler(merchants: int, base_port: int = 8100, access_code: str | None 
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return False
-            self._page("입장 코드", "<h1>입장 코드</h1><form method=post action=/gate><label for=c>팀에서 받은 코드</label>"
+            self._page("입장 코드", "<h1>입장 코드</h1><form method=post action=/gate><label for=c>코드</label>"
                        "<input id=c name=code required autofocus>%s<button type=submit>들어가기</button></form>"
                        % ("<p class=err>코드가 맞지 않습니다</p>" if code else ""), status=401)
             return False

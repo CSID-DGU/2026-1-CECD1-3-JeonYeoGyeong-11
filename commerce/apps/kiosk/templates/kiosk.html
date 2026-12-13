@@ -69,7 +69,7 @@
               <div class="k-methods">
                 {% for key, label in methods.items() %}<button type="button" data-method="{{ key }}">{{ label }}<small>{{ '아래 리더기에 카드를 꽂습니다' if key == 'card' else '휴대폰을 리더기에 댑니다' }}</small></button>{% endfor %}
               </div>
-              <label class="k-demo" style="margin-top:14px;justify-content:center"><input type="checkbox" id="k-fail"> 승인 거부 연출 (데모)</label>
+              <label class="k-demo" style="margin-top:14px;justify-content:center"><input type="checkbox" id="k-fail"> 승인 거부</label>
               <button type="button" class="kbtn light sm" data-go="menu" style="margin-top:10px">메뉴로 돌아가기</button>
             </div>
             <div id="pay-wait" class="k-wait" hidden>
@@ -98,7 +98,7 @@
           {% endif %}
           <div class="dev-boot" hidden>
             <div class="b-logo">OI-KIOSK<small>SELF ORDER 21.5</small></div>
-            <ul><li>시스템 점검</li><li>카드 단말 연결 (데모)</li><li>영수증 프린터 연결</li><li>{{ store_name }} 메뉴 불러오기</li></ul>
+            <ul><li>시스템 점검</li><li>카드 단말 연결</li><li>영수증 프린터 연결</li><li>{{ store_name }} 메뉴 불러오기</li></ul>
             <div class="bar"><i></i></div>
           </div>
           <div class="dev-off" hidden><span>전원이 꺼져 있습니다 · 화면을 누르세요</span></div>
@@ -119,7 +119,6 @@
   <button type="button" id="dev-sound" aria-pressed="false">소리 끄기</button>
   <button type="button" data-power>전원</button>
 </div>
-<p class="dev-note">데모 · 결제·주문표 출력은 연출, 번호는 저장하지 않음</p>
 <div class="dev-modal" id="dev-print-modal" hidden>
   <div class="sheet"><div class="print-sheet"></div>
     <div class="actions"><button type="button" id="dev-print-again">다시 출력</button><button type="button" class="primary" id="dev-print-close">닫기</button></div>
