@@ -4,7 +4,7 @@
 
 ## 현재 실행 가능한 범위
 
-이 코드는 세 파트가 같은 import·함수·반환 타입으로 시작하기 위한 초기 뼈대다. JSON 계약 검사, Python 인터페이스, 판매자 객체 연결, 단일 작업 실행기, health-only 앱이 있다. 주문 저장·NLP·모델 학습·추천·FL 전송·보호 집계는 미구현이다.
+세 파트는 같은 import·함수·반환 타입(JSON 계약, Python 인터페이스, 판매자 객체 연결, 단일 작업 실행기)으로 연결된다. 주문 저장·모델 학습·추천·FL 전송·합성 데이터 보호 집계가 그 위에 구현돼 있다. 실데이터 보호 라운드는 아직 켜지 않았고 중앙 앱은 health만 제공한다.
 
 ```text
 python -m venv .venv
@@ -17,9 +17,9 @@ python -m venv .venv
 .venv\Scripts\python -m commerce.deploy.run_local --smoke --merchants 2
 ```
 
-Linux/macOS에서는 `.venv/bin/python`을 사용한다. PATH의 `python`은 다른 프로젝트의 가상환경일 수 있으므로 쓰지 않는다. Git Bash처럼 UTF-8로 읽는 콘솔에서 게이트의 한국어 요약 줄이 깨지면 `PYTHONUTF8=1`을 준다. 판정은 영어 마지막 줄로 하므로 결과는 같다. cp949 콘솔에서는 그대로 돌며, cp949에 없는 문자(예: `—`)만 `\u2014`처럼 바꿔 쓴다. Python 3.11 기준이며 프로젝트 루트에서 실행한다. lock은 검증한 초기 개발 환경이다. 의존성을 바꾸면 작성자가 아닌 팀원 한 명이 자기 PC에서 다시 설치해 게이트가 통과하는지 확인한다. CI는 B의 Windows PC에서 같은 lock을 설치하고 위 게이트와 smoke를 돌린다([작업 규칙](team/working-agreement.md) §3 '머신이 세 대라는 전제'). lock에는 PyTorch(CPU 빌드)와 transformers가 들어 있다(OQ18). 보호 집계용 `cryptography`도 있다(D0026). 판매자 앱과 policy 게이트는 보호 라운드에 참여할 때만 이 패키지를 불러온다. coordinator를 불러오는 scaffold·business 게이트와 테스트·리허설은 쓰므로 lock이 바뀌면 venv를 다시 설치한다. 모델 가중치와 frozen 인코더 파일은 lock으로 설치되지 않는다. frozen 인코더 파일은 Git에 없고, 모델 파일은 `commerce/models/releases/` 아래에 Instacart로 학습한 공통 base release 묶음만 Git에 둔다([데이터](design/data.md) §6).
+Linux/macOS에서는 `.venv/bin/python`을 사용한다. PATH의 `python`은 다른 프로젝트의 가상환경일 수 있으므로 쓰지 않는다. Git Bash처럼 UTF-8로 읽는 콘솔에서 게이트의 한국어 요약 줄이 깨지면 `PYTHONUTF8=1`을 준다. 판정은 영어 마지막 줄로 하므로 결과는 같다. cp949 콘솔에서는 그대로 돌며, cp949에 없는 문자(예: `—`)만 `\u2014`처럼 바꿔 쓴다. Python 3.11 기준이며 프로젝트 루트에서 실행한다. lock은 검증한 초기 개발 환경이다. 의존성을 바꾸면 작성자가 아닌 팀원 한 명이 자기 PC에서 다시 설치해 게이트가 통과하는지 확인한다. CI는 B의 Windows PC에서 같은 lock을 설치하고 위 게이트와 smoke를 돌린다([작업 규칙](team/working-agreement.md) §3 '머신이 세 대라는 전제'). lock에는 PyTorch(CPU 빌드)와 transformers가 들어 있다(OQ18). 보호 집계용 `cryptography`도 있다(D0026). 판매자 앱과 policy 게이트는 보호 라운드에 참여할 때만 이 패키지를 불러온다. coordinator를 불러오는 scaffold·business 게이트와 테스트·리허설은 쓰므로 lock이 바뀌면 venv를 다시 설치한다. 모델 가중치와 frozen 인코더 파일은 lock으로 설치되지 않는다. frozen 인코더 파일은 Git에 없고, 모델 파일은 `commerce/models/releases/` 아래에 공개 데이터(Instacart, DHRD Stockholm)로 학습한 공통 base release 묶음만 Git에 둔다([데이터](design/data.md) §6).
 
-`scaffold` 성공은 기능 완성을 뜻하지 않는다. `a1/b1/b2/c1/g2/g3/g4`는 담당이 selfcheck를 추가하기 전까지 종료 코드 3의 `NOT_IMPLEMENTED`이고, `business`는 이들 중 실패가 없다는 뜻일 뿐이다. health의 200은 프로세스 기동이며 `ready=false`가 업무 미준비를 뜻한다. 런처는 FL를 비활성으로 고정하며 데이터·모델을 만들지 않는다.
+`scaffold` 성공은 기능 완성을 뜻하지 않는다. `a1/b1/b2/c1/g2/g3/g4`의 종료 코드 3은 구현된 검사는 통과했지만 남은 항목이 있다는 뜻이고(selfcheck가 없으면 `NOT_IMPLEMENTED`), `business`는 이들 중 실패가 없다는 뜻일 뿐이다. health의 200은 프로세스 기동이며 `ready=false`가 업무 미준비를 뜻한다. 런처는 FL를 비활성으로 고정하며 데이터·모델을 만들지 않는다.
 
 ## 파트별 시작점
 
@@ -115,4 +115,4 @@ flowchart LR
 
 ## 남은 결정과 인계
 
-실제 연결 전에 정할 것은 [열린 구현 항목](design/open-questions.md), 검토·병합·인계는 [Git 협업](team/git-workflow.md)에만 적는다. 이 뼈대는 import·객체 수명·동기 호출·작업 실행 위치를 고정했고, 남은 결정을 임의 기본값으로 숨기지 않는다.
+실제 연결 전에 정할 것은 [열린 구현 항목](design/open-questions.md), 검토·병합·인계는 [Git 협업](team/git-workflow.md)에만 적는다. 공통 코드는 import·객체 수명·동기 호출·작업 실행 위치를 고정했고, 남은 결정을 임의 기본값으로 숨기지 않는다.

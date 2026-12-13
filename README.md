@@ -1,38 +1,55 @@
 # 연합 커머스 플랫폼
 
-판매자별 거래 데이터를 로컬에 보관하면서 공통 추천 모델을 학습하는 팀프로젝트입니다. 서로 다른 상품 목록을 가진 판매자와 구매 이력이 없는 신상품을 대상으로 추천·학습·서비스 연결을 검증합니다.
+매장마다 주문 기록을 자기 PC에 둔 채 공통 추천 모델을 함께 학습하는 팀프로젝트입니다(플랫폼 이름: 오이시장). 손님이 키오스크나 POS에서 메뉴를 담으면 같이 고를 메뉴를 추천합니다. 키오스크와 POS 주문에서는 손님의 개인정보를 받지 않습니다.
 
 작업은 gitlab.com의 비공개 그룹 저장소 https://gitlab.com/JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11 에서 합니다. **최종 제출은 GitHub 공개 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11입니다.** GitLab `main`을 push mirror로 GitHub `main`에 계속 복사하므로, GitHub에서는 PR을 열거나 직접 push하지 않습니다. 2026-10-13까지의 PR·이슈 기록은 GitHub에 그대로 남아 있습니다([작업 규칙](docs/team/working-agreement.md) §7).
 
 ## 현재 상태
 
-현재 구현된 범위는 **JSON 계약 스키마·검증기, A/B/C 공통 Python 인터페이스와 서비스 기동 뼈대**입니다. 구매·판매 서비스, 추천 모델 학습, 연합학습과 보호 집계는 개발 예정이며 성능·보안 검증이 완료된 상태가 아닙니다.
+매장 화면, 추천 모델, 합성 데이터의 보호 연합학습이 이어져 동작합니다. 실제 매장 주문으로 하는 보호 연합학습은 아직 켜지 않았습니다.
 
-## 목표 구조
+| 영역 | 되는 것 | 아직인 것 |
+| --- | --- | --- |
+| 매장 서비스 | POS·키오스크·사장님 화면, 주문 저장과 추천 모델로의 전달 | JSON 주문 API의 호출자 인증, 중앙 공개 카탈로그 |
+| 추천 모델 | 담은 메뉴로 추천하는 키오스크 모델 G와 학습된 공통 base | G의 최종 test 평가. 지금 숫자는 모두 탐색 결과입니다 |
+| 연합학습 | 라운드 운영, 새 공통 모델 배포·설치, 매장별 업데이트를 가리는 보호 집계(합성 데이터) | 실제 매장 주문 연결(`real_data`) |
+
+- 저장소의 학습된 모델은 공개 데이터로 돌린 **비보호 FL 시뮬레이션** 결과입니다. 보호 연합학습의 성능이 아닙니다.
+- 보호 집계는 중앙이 정해진 절차를 따른다고 가정합니다. 가정과 한계는 [보호 집계](docs/design/secure-aggregation.md)에 있습니다.
+- 남은 결정은 [열린 구현 항목](docs/design/open-questions.md), 측정 결과는 [결과 요약](docs/design/results.md)에 있습니다.
+
+## 구조
 
 ```mermaid
 flowchart LR
-  Buyer[구매자] --> Seller[판매자 서비스]
-  Seller --> Local[(로컬 주문·고객 이력)]
-  Local --> Recommend[로컬 추천·학습]
-  Recommend --> Seller
-  Recommend --> Protect[보호된 모델 업데이트]
-  Protect --> Aggregate[중앙 집계]
-  Aggregate --> Model[공통 모델 배포]
-  Model --> Recommend
-  Seller -->|공개 상품 정보| Catalog[중앙 공개 카탈로그]
+  Guest[손님] -->|메뉴 담기| Store[매장 키오스크 · POS]
+  Store --> Local[(매장 PC의 주문 기록)]
+  Local --> Recommend[매장 안 추천 · 학습]
+  Recommend -->|같이 고를 메뉴| Store
+  Recommend -->|가려진 업데이트| Aggregate[중앙 집계]
+  Aggregate -->|새 공통 모델| Recommend
 ```
 
-- **서비스:** 판매자별 주문 처리와 완료 거래 기록, 로컬 추천.
-- **모델:** 고정 텍스트 표현과 로컬 구매 관계를 결합한 다음 구매 상품 예측.
-- **학습:** 공통 추천 가중치의 연합학습과 판매자별 후반부 개인화.
-- **데이터 경계:** 거래·고객 이력·특징은 로컬 보관. 최종 학습 경로에서는 개별 평문 업데이트를 중앙에 전달하지 않는 보호 집계를 목표로 합니다.
+- **서비스:** 매장마다 주문을 처리하고 완료된 주문을 자기 PC에 남깁니다. 추천도 그 PC에서 계산합니다.
+- **모델:** 메뉴 이름의 텍스트 벡터와 그 매장의 주문 통계로, 담은 메뉴에 더할 메뉴를 고릅니다([모델 경계](docs/design/model.md) §9).
+- **학습:** 여러 매장이 공통 가중치를 연합학습으로 만듭니다. 매장별 개인화 장치도 있지만 모델 G에서는 기본으로 끕니다.
+- **데이터 경계:** 주문 기록과 특징은 매장 PC를 떠나지 않습니다. 보호 라운드에서 중앙은 매장별 업데이트가 아니라 합만 봅니다.
 
-## 데이터와 평가 계획
+## 데이터와 평가
 
-Dunnhumby와 Instacart를 판매자 단위로 분할한 시뮬레이션을 사용합니다. 점포·가상 client 분할을 실제 독립 기업의 관측 자료라고 해석하지 않습니다. 두 출처 모두 식료품 중심이므로 모든 업종으로의 이전 효과를 가정하지 않습니다.
+- **키오스크 모델 G:** 공개 배달 주문 데이터 DHRD의 스톡홀름 매장으로 학습했습니다. 근거 숫자는 [결과 요약](docs/design/results.md) §6에 있습니다.
+- **실험실 비교:** Instacart와 Dunnhumby를 판매자 단위로 나눈 시뮬레이션입니다. 나눈 판매자를 실제 독립 기업의 자료로 해석하지 않으며, 식료품 중심이라 모든 업종으로 일반화하지 않습니다.
+- **시연 매장:** 식당 6곳의 메뉴와 주문은 모두 만든 데이터입니다. 실제 결제는 없습니다.
 
-텍스트 기반 모델과 관계 결합 모델을 각각 학습하고 개인화 전후를 비교합니다. FL 효과는 같은 구조의 로컬 단독 학습과 비교하며, 신규 판매자와 구매 무이력 상품을 별도로 평가할 계획입니다. 초기 실행은 작은 고정 표본부터 시작합니다.
+## 시연 실행
+
+- 식당 6곳의 POS·키오스크·사장님 화면: [시연 순서](commerce/services/merchant_api/DEMO.md) 0절.
+- 모델 설치: [모델 release](commerce/models/releases/README.md) '설치'. 키오스크 추천에는 `dhrd-se-g-fit76-s0`(`kiosk_cart`)이 필요합니다. 없으면 같이 팔린 횟수로 추천합니다.
+- 합성 데이터 연합학습과 전체 흐름 리허설: [로컬 실행](commerce/deploy/README.md). 아래 명령은 작은 모델로 보호 라운드를 두 번 돌리고 전체 흐름을 확인합니다.
+
+```text
+python -m commerce.deploy.fl_demo --mode protected --rounds 2 --rehearse
+```
 
 ## 개발 시작
 
@@ -47,7 +64,7 @@ Dunnhumby와 Instacart를 판매자 단위로 분할한 시뮬레이션을 사�
 
 팀원과 개발 도구는 저장소의 같은 문서를 사용합니다. 별도 내부 ZIP은 필요 없습니다.
 
-## 계약·뼈대 검사
+## 검사
 
 Python 3.11 가상환경에서 개발 의존성을 준비한 뒤 프로젝트 루트에서 실행합니다.
 
@@ -67,7 +84,7 @@ python -m commerce.deploy.run_local --smoke --merchants 2
 CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 ```
 
-이 검사는 입력 형태와 일부 의미 규칙을 확인합니다. 실제 주문 복구·모델 품질·보호 집계 동작을 검증하는 것은 아닙니다. `scaffold`는 객체 연결과 미구현 경계를 검사하고, 로컬 smoke는 health-only 프로세스를 기동했다가 종료합니다. 업무 게이트는 담당이 selfcheck를 추가하기 전까지 `NOT_IMPLEMENTED`와 종료 코드 3을 반환하고, `business`는 그중 실패가 없는지만 봅니다.
+`contracts`는 입력 형태와 의미 규칙을, `scaffold`는 객체 연결을 검사합니다. `business`는 역할별 게이트(`a1`·`b1`·`b2`·`c1`)와 통합 게이트(`g2`·`g3`·`g4`)를 모두 돌려 실패가 없는지 봅니다. 게이트의 종료 코드 3은 구현된 검사는 통과했지만 남은 항목이 있다는 뜻이고, 남은 항목은 출력에 나옵니다. 로컬 smoke는 서비스를 기동했다가 종료합니다. 이 검사들은 모델 품질이나 실데이터 보호를 증명하지 않습니다.
 
 ## 구성
 
@@ -87,7 +104,7 @@ CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 │       └── tasks/               역할 카드 A · B · C
 │
 ├── commerce/                    프로젝트 코드
-│   ├── apps/                A   구매자 · 판매자 화면
+│   ├── apps/                A   키오스크 · POS · 사장님 화면 (buyer는 이전 버전)
 │   ├── services/
 │   │   ├── central_api/     A   중앙 공개 카탈로그
 │   │   ├── merchant_api/    A   판매자 서비스
@@ -112,4 +129,4 @@ CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 
 기존 Graph-FL 연구는 Git 이력에 보존합니다. [fedcommerce/](fedcommerce/README.md)의 이전 탐색 분석 스크립트는 B의 출발점으로만 공개한 참고 자료이며 현행 계약을 따르지 않고 게이트 대상도 아닙니다.
 
-원자료·개인별 파생 데이터·DB·인증 정보는 저장소에 포함하지 않습니다. 모델 파일은 `commerce/models/releases/` 아래에 Instacart 2017로 학습한 공통 base release 묶음만 출처 기록과 함께 둡니다. 이 묶음도 GitHub 공개 저장소로 복사됩니다. 가중치에는 원자료 행이 없고, Instacart의 원 이용 조건("as-is, 비상업적 사용")에 맞는 비상업 학교 과제라서 허용합니다. Dunnhumby로 학습한 모델은 두지 않습니다([데이터](docs/design/data.md) §6). 구현이 진행되면 재현 방법과 측정 결과를 해당 변경과 함께 갱신합니다.
+원자료·개인별 파생 데이터·DB·인증 정보는 저장소에 포함하지 않습니다. 모델 파일은 `commerce/models/releases/` 아래에 공개 데이터(Instacart 2017, DHRD Stockholm)로 학습한 공통 base release 묶음만 출처 기록과 함께 둡니다. 이 묶음도 GitHub 공개 저장소로 복사됩니다. 가중치에는 원자료 행이 없고, 데이터 이용 조건(Instacart "as-is, 비상업적 사용", DHRD MIT)에 맞는 비상업 학교 과제라서 허용합니다. Dunnhumby로 학습한 모델은 두지 않습니다([데이터](docs/design/data.md) §6).
