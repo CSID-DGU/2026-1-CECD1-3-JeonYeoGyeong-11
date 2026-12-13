@@ -181,6 +181,19 @@ class FlDemoPlatformStores(unittest.TestCase):
         self.assertIn("!49", message)
 
 
+class FlDemoKioskCart(unittest.TestCase):
+    """fl_demo --variant kiosk_cart: model G (D0038) has no CI-sized architecture."""
+
+    def test_it_needs_the_real_encoder(self):
+        import contextlib
+        import io
+        from commerce.deploy import fl_demo
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
+            fl_demo.main(["--variant", "kiosk_cart"])
+        self.assertIn("kiosk_cart needs --encoder-dir", stderr.getvalue())
+
+
 class FlDemoPorts(unittest.TestCase):
     """--port-base moves every port together, so two demos can run side by side."""
 

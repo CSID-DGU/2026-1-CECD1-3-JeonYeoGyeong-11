@@ -4,6 +4,7 @@
     python -m commerce.deploy.fl_demo --rounds 2 --keep     # stay up afterwards (Ctrl+C to stop)
     python -m commerce.deploy.fl_demo --rounds 2 --rehearse # whole-flow checks over A's screens and routes
     python -m commerce.deploy.fl_demo --encoder-dir <frozen_text> --release-dir <release>  # real model
+    python -m commerce.deploy.fl_demo --variant kiosk_cart --encoder-dir <frozen_text> --release-dir <release>  # model G
     python -m commerce.deploy.fl_demo --mode protected --rounds 2 --rehearse  # D0026 masking, five sellers
     python -m commerce.deploy.fl_demo --platform-stores 6 --rehearse  # A's six stores (#49) train and serve
 
@@ -492,13 +493,15 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
     cohort, store = source.cohort, source.storefront
     url = plan[store]["url"]
     if source.platform:  # A's presenter login is a buyer and seller staff in every store
-        from commerce.services.merchant_api import orders_db, platform_dataset as pd
+        from commerce.services.merchant_api import fulfillment, orders_db, platform_dataset as pd
         customer, password, staff_login = pd.MASTER_ID, pd.MASTER_PASSWORD, (pd.OWNER, pd.PASSWORD)
         conn = orders_db.connect(root / store / "orders.sqlite")
         try:
+            stock = fulfillment.stock_levels(conn, store)  # the POS refuses a sold-out menu
             listed = [row for row in (orders_db.fetch_catalog_item(conn, store, item["item_id_local"])
                                       for item in _platform_input(conn, store).catalog)
-                      if row and row["payload"]["listing_status"] == "active" and row["display_price_minor"] > 0]
+                      if row and row["payload"]["listing_status"] == "active" and row["display_price_minor"] > 0
+                      and stock.get(row["payload"]["item_id_local"]) != 0]
         finally:
             conn.close()
         item, price = listed[0]["payload"]["item_id_local"], listed[0]["display_price_minor"]
@@ -534,20 +537,37 @@ def rehearse(plan: dict, root: Path, coordinator, variant: str, settings,
             state = step.json() if step.status_code == 200 else {}
         check("R4 order placed, accepted and completed through A (B ingests it)", state.get("status") == "completed",
               " ".join(trail))
-        started, ranked = time.monotonic(), False
+        started, ranked = time.monotonic(), variant == "kiosk_cart"  # model G ranks carts, not the buyer home
         while not ranked and time.monotonic() - started < 120:  # B folds the new purchase into its features
             status, ranked, shown = home_state(buyer)
             if not ranked:
                 time.sleep(2)
-        check("R5 after the order the buyer home shows a model ranking (FL base)", ranked,
-              "%s, %s after %.0fs" % (status, shown, time.monotonic() - started))
+        if variant != "kiosk_cart":
+            check("R5 after the order the buyer home shows a model ranking (FL base)", ranked,
+                  "%s, %s after %.0fs" % (status, shown, time.monotonic() - started))
 
     with httpx.Client(base_url=url, timeout=60.0) as staff:
         login = staff.post("/seller/%s/login" % store, data={"username": staff_login[0], "password": staff_login[1]})
-        compare = staff.get("/seller/%s/compare" % store, params={"customer_id_local": customer})
-        arms = all(arm in compare.text for arm in ("T-G", "R-G", "T-P", "R-P"))
-        check("R6 seller compare screen shows the four arms", login.status_code == 303 and compare.status_code == 200
-              and arms, "%s/%s" % (login.status_code, compare.status_code))
+        if variant == "kiosk_cart":  # D0038: the cart model answers on the POS and on the owner's page
+            page = staff.get("/pos/%s/takeout" % store, follow_redirects=True)
+            token = re.search(r'CSRF = "([^"]+)"', page.text)
+            added = staff.post("/pos/%s/api/tickets/%s/lines" % (store, page.url.path.rsplit("/", 1)[-1]),
+                               json={"item_id": item}, headers={"X-CSRF-Token": token.group(1) if token else ""})
+            picks = added.json().get("recommend", {}) if added.status_code == 200 else {}
+            check("R5 a POS cart gets model G's picks from the latest FL base",
+                  picks.get("cart_mode") == "model" and picks.get("model") == latest
+                  and any(m.get("ai") for m in picks.get("cart", [])),
+                  "%s/%s, %s, %s, %d picks" % (page.status_code, added.status_code, picks.get("cart_mode"),
+                                               picks.get("model"), sum(1 for m in picks.get("cart", []) if m.get("ai"))))
+            today = staff.get("/seller/%s/today" % store)
+            check("R6 the owner's page shows the cart model running on the latest FL base",
+                  login.status_code == 303 and today.status_code == 200 and "돌아가는 중" in today.text
+                  and latest in today.text, "%s/%s" % (login.status_code, today.status_code))
+        else:
+            compare = staff.get("/seller/%s/compare" % store, params={"customer_id_local": customer})
+            arms = all(arm in compare.text for arm in ("T-G", "R-G", "T-P", "R-P"))
+            check("R6 seller compare screen shows the four arms", login.status_code == 303
+                  and compare.status_code == 200 and arms, "%s/%s" % (login.status_code, compare.status_code))
 
     cohort_seller = cohort[0]
     with httpx.Client(base_url=plan[cohort_seller]["url"], timeout=60.0) as api:
@@ -661,7 +681,8 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command")
     child = sub.add_parser("merchant", help=argparse.SUPPRESS)
     for p in (parser, child):
-        p.add_argument("--variant", default="text_relation", choices=("text_only", "text_relation"))
+        p.add_argument("--variant", default="text_relation", choices=("text_only", "text_relation", "kiosk_cart"),
+                       help="kiosk_cart: model G (D0038, D0039), with --encoder-dir only")
         p.add_argument("--encoder-dir", help="frozen encoder folder for the real model (omit: CI-sized model)")
         p.add_argument("--mode", default="synthetic_plaintext", choices=MODES,
                        help="protected: pairwise-masked rounds over a five-seller cohort (D0026)")
@@ -695,6 +716,8 @@ def main(argv=None) -> int:
             parser.error("--platform-stores needs A's platform dataset (%s, !49)" % PLATFORM_GENERATOR)
     if args.release_dir and not args.encoder_dir:
         parser.error("--release-dir needs --encoder-dir (a real release needs the real encoder)")
+    if args.variant == "kiosk_cart" and not args.encoder_dir:
+        parser.error("--variant kiosk_cart needs --encoder-dir (B's CI-sized architectures have no model G)")
     return merchant(args) if args.command == "merchant" else run(args)
 
 

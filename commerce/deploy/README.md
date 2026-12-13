@@ -16,6 +16,14 @@ coordinator는 `REGISTRY_DIR`·`AUTH_FILE`·`ROUND_STATE_DIR` 없이 기동하�
 - 판매자 앱의 출력은 `<시연 폴더>/<판매자>/merchant.log`에, 중앙 앱의 출력은 `<시연 폴더>/central/central.log`에 남는다.
 - `--mode protected`는 같은 흐름을 D0026 보호 라운드로 돈다. 보호 라운드는 3곳 이상이면 열리지만(D0029), 전송 실패 뒤 재시도를 받을 수 있는 5곳으로 시연하려고 같은 생성기로 판매자 2곳(`g3-seller-d`·`g3-seller-e`)을 더 만들어 cohort 5곳 + cohort 밖 1곳이 된다. coordinator는 마스크 벡터의 합만 보고, release의 `provenance.json`에 `"mode":"protected"`가 남는다. 확인 파일은 그대로 필요하다(실데이터 보호 라운드는 G4의 마지막 단계). 이 모드는 D0025 수정(2026-10-17)으로 허용한다.
 
+### 키오스크 모델 G로 시연
+
+`python -m commerce.deploy.fl_demo --variant kiosk_cart --encoder-dir <인코더 폴더> --release-dir commerce/models/releases/dhrd-se-g-fit76-s0 --mode protected --rounds 2 --rehearse`
+
+- 서비스 기본 모델인 G(`kiosk_cart`, D0038·D0039)로 라운드와 리허설을 돈다. CI 크기 모델에는 G가 없어 `--encoder-dir`이 꼭 필요하다. `--release-dir`을 빼면 base-0은 random init이다.
+- G는 구매자가 아니라 장바구니로 추천하므로 R5·R6만 다르게 본다. R5는 POS 포장 주문에 메뉴를 하나 담았을 때 최신 FL base의 G 추천이 나오는지, R6은 사장님 '오늘' 화면에 추천 모델이 "돌아가는 중"이고 최신 base 버전이 보이는지다. R3의 구매자 홈은 이전 화면이라 인기순으로 나온다.
+- 측정(2026-12-13, Windows 11, `--rounds 2 --deadline 120`, 합성 입력): 평문 9/9(160초), 보호 cohort 5곳 9/9(171초), 보호 `--platform-stores 4` 9/9(218초).
+
 ### A 플랫폼 데이터셋으로 시연
 
 `python -m commerce.deploy.fl_demo --rounds 2 --rehearse --platform-stores 6`
