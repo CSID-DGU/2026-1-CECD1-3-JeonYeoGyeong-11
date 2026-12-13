@@ -124,7 +124,7 @@ Git에 두지 않는 것: 원자료(Instacart·Dunnhumby), 고객별 배정표, 
 **학습된 모델.** release 묶음은 Git에 둔다. 통합에 필요하기 때문이다(D0028). 위치는 `commerce/models/releases/<model_version>/`이고 release.json·manifest.json·weights.npz·provenance.json 네 파일만 둔다. 둘 수 있는 것은 FL로 만든 **공통 base**뿐이다. 판매자별 개인화 사본과 개별 업데이트는 두지 않는다. provenance.json에는 출처(데이터·실행·코드 커밋)와 "비보호 FL 시뮬레이션" 표시가 있어야 한다. 파일 하나는 5 MB 이하다. 실험 중간의 체크포인트(`*.pt`)는 계속 두지 않는다. 지금 있는 묶음과 설치 방법은 [모델 release](../../commerce/models/releases/README.md)에 있다.
 
 이 묶음도 GitHub 공개 저장소로 복사돼 공개된다. 그래도 두는 근거는 다음과 같다.
-- 공개되는 것은 Instacart 2017로 학습한 공통 base 가중치뿐이다. Instacart의 원 이용 조건은 "as-is, 비상업적 사용"이고(§1 '출처와 로컬 준비'), 이 프로젝트는 비상업 학교 과제다.
+- 공개되는 것은 Instacart 2017과 DHRD Stockholm(MIT, 키오스크 모델 G, D0028 수정 2026-12-13)으로 학습한 공통 base 가중치뿐이다. Instacart의 원 이용 조건은 "as-is, 비상업적 사용"이고(§1 '출처와 로컬 준비'), 이 프로젝트는 비상업 학교 과제다.
 - 가중치에는 원자료 행(고객·주문·상품 행)이 들어 있지 않다.
 - Dunnhumby로 학습한 모델은 두지 않는다.
 

@@ -14,3 +14,7 @@
 1923694870e69d076723c8549e92eff43df5845d4b8be7eeb6a2761e610f5b02 *ic100-R_lm-r1000/provenance.json
 b3db07f296cae66863d0395d521a3874c212cab387321887c989b4204dffdedb *ic100-R_lm-r1000/release.json
 41a5e1b4cce046249fa3ace95a95fc60a85ef8bb9b1221b07188283d5a770a3b *ic100-R_lm-r1000/weights.npz
+4611bbfd9ed2d3fb9ad5bb65b3a57f68641d666bdfac1bb6aab0e07ed7f3cd9d *dhrd-se-g-fit76-s0/manifest.json
+eff5f45845dea1bbf03e85e8671d16b7229da1df2987ec575967046faed6bedd *dhrd-se-g-fit76-s0/provenance.json
+5ea76bcf070f44dbdab440b210df1d1bb53626f7a31582bb50d1c5ee55ec4383 *dhrd-se-g-fit76-s0/release.json
+20e20cf9ca6cd07f4cb52111a70c5024380d309028448e16b4893ea4d7816135 *dhrd-se-g-fit76-s0/weights.npz

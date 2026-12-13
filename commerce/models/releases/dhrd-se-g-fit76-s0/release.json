@@ -1,0 +1,7 @@
+{
+ "schema_version": "model_release.v1",
+ "model_version": "dhrd-se-g-fit76-s0",
+ "manifest_hash": "49703f7f56a3607ccb6658b5173fb0dabcc8b86351f8d431778889a1492935d6",
+ "weights_sha256": "20e20cf9ca6cd07f4cb52111a70c5024380d309028448e16b4893ea4d7816135",
+ "weights_size_bytes": 894228
+}

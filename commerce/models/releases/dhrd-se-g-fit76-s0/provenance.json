@@ -1,0 +1,56 @@
+{
+ "kind": "unprotected FL simulation (D0020), not a protected FL release",
+ "use": "local install only (D0028 amended 2026-12-12: the v3 base and scaler come from DHRD Stockholm and stay out of Git)",
+ "data": {
+  "source": "DHRD Stockholm (Delivery Hero Recommendation Dataset, city se) as dhrd_hh: the HyperHawkes repository's copy of the DHRD orders (prepared dhrd-hh-v2)",
+  "licence": "DHRD is MIT; the dhrd_hh file is redistributed inside a GPL-3.0 repository",
+  "prepared": {
+   "dataset": "dhrd_hh",
+   "prep_version": "dhrd-hh-v2",
+   "data_hash": "54f7f9e4ed7f5e5d252405127b99fd1b5e2fe4d005e3806b100d2c80ff59e0ab",
+   "table_hashes": {
+    "item_stats": "413890bcdcbc70c1efd8e33a747089899636662b476e7243b5f6d37cc89b8557",
+    "items": "9c49c78437ed915e62450de1b290a017b2376c975e899e6b04ac576de520e541",
+    "lines": "4a1bfae162c508e4e7d2699cd3042830a558f601a87be6aafb18adf2fa9c5909",
+    "orders": "4de1a50d5889c6c412f0c2ec289ed350be572e9d3dec2ddaacff654d40893f9a",
+    "stores": "36aeddde6a29e37f287ce055587e9806b17bf739864aa118dd0e05b4f894109c"
+   },
+   "source_files": {
+    "dhrd.inter": "57489a010678749186eac350d7c4ed547447553b6cbbc2d4ef647e6e4b355399"
+   }
+  },
+  "split_days": {
+   "max_day": 89,
+   "min_day": 0,
+   "test_start": 76,
+   "val_start": 62
+  },
+  "days_fit": [
+   0,
+   75
+  ],
+  "days_loaded": [
+   0,
+   75
+  ],
+  "test_days_read": false,
+  "day0_local_date": "2023-01-01",
+  "local_time": "Europe/Stockholm",
+  "menu": "every item the store sold in the loaded days; text '[NAME] <name>' (live_fields)",
+  "chosen_stores": 968
+ },
+ "run": "g_dhrdse_fit76_s0",
+ "service_variant": "kiosk_cart",
+ "architecture_version": 3,
+ "architecture": "kiosk.S2_G.v1",
+ "round": "final",
+ "rounds": 20,
+ "seed": 0,
+ "labels": [
+  "비보호 FL 시뮬레이션 (unprotected FL simulation, D0020)",
+  "pilot / exploratory",
+  "single seed",
+  "not comparable to research numbers (data, name vectors, uniform mean)",
+  "DHRD Stockholm (dhrd_hh) train days only; local install only, not for git"
+ ]
+}
