@@ -73,6 +73,7 @@ def register(app: FastAPI, d: ScreenDeps) -> None:
             "stats": stats, "chart": sales.bar_chart(stats["series"], stats["peak"]), "hours": _hours_chart(s_today["hours"]),
             "floor": floor, "kitchen": len(pos.kitchen_queue(conn, seller_id)),
             "model_ok": probe["ok"], "model_version": probe["model"],
+            "model_g": bool(model_status.installed_models(context.model_dir)["variants"].get("kiosk_cart")),
             "low_stock": [(titles.get(i, i), n) for i, n in fulfillment.stock_levels(conn, seller_id).items() if n is not None and n <= 3]})
 
     @app.get("/seller/{seller_id}/sales")

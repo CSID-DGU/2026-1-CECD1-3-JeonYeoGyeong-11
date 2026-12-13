@@ -402,6 +402,20 @@ class PosScreensTest(unittest.TestCase):
         self.assertNotIn("＋ 포장 주문", floor)  # takeout box left unticked
         self.assertIn("90분 넘음", floor)
 
+    def test_owner_pages_describe_the_installed_shared_model(self):
+        # Without a kiosk_cart base the pages keep the v1 (Instacart) sentence; with one installed they describe model G (#65).
+        model_dir = Path(self.client.app.state.merchant.model_dir)
+        fl = self.client.get(f"/seller/{S}/fl").text
+        self.assertIn("장보기 매장 100곳", fl)
+        self.assertNotIn("DHRD", fl)
+        (model_dir / "base" / "kiosk_cart").mkdir(parents=True)
+        (model_dir / "base" / "kiosk_cart" / "CURRENT").write_text("dhrd-se-g-fit76-s0", encoding="utf-8")
+        fl = self.client.get(f"/seller/{S}/fl").text
+        self.assertIn("DHRD", fl)
+        self.assertNotIn("장보기 매장 100곳", fl)
+        today = self.client.get(f"/seller/{S}/today").text
+        self.assertNotIn("장보기 매장 100곳", today)
+
     def test_owner_draws_the_floor_and_the_pos_shows_it(self):
         self.assertEqual(self.client.get(f"/seller/{S}/floor").status_code, 200)
         plan = {"zones": ["1층", "2층"], "items": [
