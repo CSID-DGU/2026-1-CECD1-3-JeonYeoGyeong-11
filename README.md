@@ -1,8 +1,47 @@
-# 연합 커머스 플랫폼
+# 오이시장: 연합학습 기반 소상공인 키오스크 추천
 
-매장마다 주문 기록을 자기 PC에 둔 채 공통 추천 모델을 함께 학습하는 팀프로젝트입니다(플랫폼 이름: 오이시장). 손님이 키오스크나 POS에서 메뉴를 담으면 같이 고를 메뉴를 추천합니다. 키오스크와 POS 주문에서는 손님의 개인정보를 받지 않습니다.
+동네 식당 키오스크에서 손님이 장바구니에 담은 메뉴를 보고 함께 주문할 메뉴를 추천하는 시스템.
+주문 기록은 매장 PC 밖으로 나가지 않고, 여러 매장이 각자 학습한 모델 가중치만 모아 공통 추천 모델을 만듦.
 
-작업은 gitlab.com의 비공개 그룹 저장소 https://gitlab.com/JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11 에서 합니다. **최종 제출은 GitHub 공개 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11입니다.** GitLab `main`을 push mirror로 GitHub `main`에 계속 복사하므로, GitHub에서는 PR을 열거나 직접 push하지 않습니다. 2026-10-13까지의 PR·이슈 기록은 GitHub에 그대로 남아 있습니다([작업 규칙](docs/team/working-agreement.md) §7).
+2026년 동국대학교 종합설계2 **전여경** 팀, 기업 멘토 (주)하렉스인포텍
+
+<p align="center">
+  <img src="docs/images/readme/kiosk.png" width="340" alt="키오스크 주문 화면. 장바구니에 담은 메뉴를 보고 위쪽에 함께 고르면 좋은 메뉴가 뜸">
+</p>
+
+## 왜 만들었나
+
+- **데이터 불균형.** 프랜차이즈는 전국 주문 기록을 갖지만, 동네 가게는 자기 가게 주문 몇 건뿐이라 추천 모델을 학습할 데이터가 없음.
+- **데이터 공유 거부.** 손님 주문 기록은 매장의 자산이자 개인정보라 다른 가게나 서버로 내보내기 어려움.
+- **매장마다 다른 메뉴명.** 같은 메뉴도 가게마다 이름이 달라, 모은다 해도 바로 함께 학습할 수 없음.
+
+## 어떻게 동작하나
+
+![구매 기록은 매장 밖으로 나가지 않는다](docs/images/readme/federated.png)
+
+1. **매장 PC에서 추천.** 손님이 메뉴를 담으면 매장 PC가 그 장바구니로 함께 주문할 메뉴 4개를 추천. 손님 ID와 개인정보는 쓰지 않음.
+2. **매장 PC에서 학습.** 각 매장 PC가 자기 가게 주문으로 공통 모델을 학습. 영업 마감 때는 그날까지의 주문으로 우리 가게에 맞게 한 번 더 학습.
+3. **가중치만 모아 공통 모델.** 학습으로 바뀐 가중치에 난수를 더해 가린 채 서버로 보내고, 서버는 모든 매장 값을 더해 난수가 서로 지워진 평균만 얻음. 새 공통 모델은 모든 매장에 다시 배포.
+
+추천 한 번은 아래 순서로 계산함. 메뉴는 매장별 번호가 아니라 이름의 뜻과 매장 안 판매 특성으로 표현하므로, 메뉴판이 다른 가게도 한 모델로 함께 학습하고 오늘 연 가게도 첫날부터 추천을 받음.
+
+![추천 한 번의 흐름](docs/images/readme/pipeline.png)
+
+## 결과
+
+공개 배달 주문 데이터 두 곳(Delivery Hero 스톡홀름 식당 968곳, Meituan 베이징 식당 2,432곳)에서, 기존 매장의 과거 주문을 0건이나 3건만 남겨 가상의 새 매장을 만들고 평가함.
+적중률은 손님이 담은 메뉴로 추천한 4개 안에 같은 주문의 다른 메뉴가 들어 있는 비율(매장 메뉴 30개 기준).
+
+![새 매장 추천 적중률](docs/images/readme/result_first_day.png)
+
+- 주문이 한 건도 없는 개업 첫날, 우리 모델의 적중률은 스톡홀름 31.6%, 베이징 30.7%로 기존 HAREX 방식(23.7%, 21.9%)의 1.3~1.4배.
+- 매장 혼자 학습한 경우 대비 우리 모델의 적중률은 주문 0건에서 8.6~8.8%p, 주문 3건에서 1.0~2.4%p 높음. 주문이 적은 가게일수록 연합학습의 이득이 큼.
+
+![연합학습과 중앙 학습 비교](docs/images/readme/result_new_store.png)
+
+- 스톡홀름 새 매장에서 우리 모델의 적중률(36.2%)은 주문 원본을 한곳에 모아 학습한 경우(37.8%)의 약 96%.
+
+한계도 그대로 둠. 모두 검증 기간 결과이고, 학습은 가중치를 가리지 않은 연합학습 시뮬레이션으로 진행. 베이징 새 매장 숫자는 최종 모델 직전의 연합학습 모델로 잰 값. 그 매장에서 처음 함께 팔리는 메뉴 조합은 우리 모델이 HAREX 방식보다 낮게 맞힘(적중률 10% 대 25~26%).
 
 ## 현재 상태
 
@@ -18,40 +57,77 @@
 - 보호 집계는 중앙이 정해진 절차를 따른다고 가정합니다. 가정과 한계는 [보호 집계](docs/design/secure-aggregation.md)에 있습니다.
 - 남은 결정은 [열린 구현 항목](docs/design/open-questions.md), 측정 결과는 [결과 요약](docs/design/results.md)에 있습니다.
 
-## 구조
-
-```mermaid
-flowchart LR
-  Guest[손님] -->|메뉴 담기| Store[매장 키오스크 · POS]
-  Store --> Local[(매장 PC의 주문 기록)]
-  Local --> Recommend[매장 안 추천 · 학습]
-  Recommend -->|같이 고를 메뉴| Store
-  Recommend -->|가려진 업데이트| Aggregate[중앙 집계]
-  Aggregate -->|새 공통 모델| Recommend
-```
-
-- **서비스:** 매장마다 주문을 처리하고 완료된 주문을 자기 PC에 남깁니다. 추천도 그 PC에서 계산합니다.
-- **모델:** 메뉴 이름의 텍스트 벡터와 그 매장의 주문 통계로, 담은 메뉴에 더할 메뉴를 고릅니다([모델 경계](docs/design/model.md) §9).
-- **학습:** 여러 매장이 공통 가중치를 연합학습으로 만듭니다. 매장별 개인화 장치도 있지만 모델 G에서는 기본으로 끕니다.
-- **데이터 경계:** 주문 기록과 특징은 매장 PC를 떠나지 않습니다. 보호 라운드에서 중앙은 매장별 업데이트가 아니라 합만 봅니다.
-
 ## 데이터와 평가
 
 - **키오스크 모델 G:** 공개 배달 주문 데이터 DHRD의 스톡홀름 매장으로 학습했습니다. 근거 숫자는 [결과 요약](docs/design/results.md) §6에 있습니다.
 - **실험실 비교:** Instacart와 Dunnhumby를 판매자 단위로 나눈 시뮬레이션입니다. 나눈 판매자를 실제 독립 기업의 자료로 해석하지 않으며, 식료품 중심이라 모든 업종으로 일반화하지 않습니다.
 - **시연 매장:** 식당 6곳의 메뉴와 주문은 모두 만든 데이터입니다. 실제 결제는 없습니다.
 
-## 시연 실행
+## 시연 화면
 
-- 식당 6곳의 POS·키오스크·사장님 화면: [시연 순서](commerce/services/merchant_api/DEMO.md) 0절.
-- 모델 설치: [모델 release](commerce/models/releases/README.md) '설치'. 키오스크 추천에는 `dhrd-se-g-fit76-s0`(`kiosk_cart`)이 필요합니다. 없으면 같이 팔린 횟수로 추천합니다.
-- 합성 데이터 연합학습과 전체 흐름 리허설: [로컬 실행](commerce/deploy/README.md). 아래 명령은 작은 모델로 보호 라운드를 두 번 돌리고 전체 흐름을 확인합니다.
+맨 위 키오스크 화면은 분식집에서 떡볶이를 담은 직후로, 위쪽 띠에 함께 고르면 좋은 메뉴 4개가 뜸.
+
+| 매장 POS | 사장님 화면 |
+|:---:|:---:|
+| <img src="docs/images/readme/pos.png" width="420" alt="매장 POS 테이블 현황. 오른쪽에 키오스크로 들어온 주문이 보임"> | <img src="docs/images/readme/owner.png" width="420" alt="사장님 오늘 매출 화면"> |
+| 테이블 주문, 주방 화면, 영수증, 일일 마감. 키오스크 주문도 같은 목록에 들어옴 | 매출, 메뉴 관리, 메뉴 조합, 연합학습 참여 현황 |
+
+## 시스템 구성
+
+```mermaid
+flowchart LR
+  subgraph store["매장 PC (가게마다 하나)"]
+    K["키오스크"] --> M["판매자 서버"]
+    P["POS"] --> M
+    O["사장님 화면"] --> M
+    M --> DB[("주문 기록")]
+    DB --> R["추천 엔진"]
+    R --> M
+    R --> C["연합학습 클라이언트"]
+  end
+  C -- "가린 가중치" --> S["연합학습 서버"]
+  S -- "새 공통 모델" --> C
+```
+
+주문 기록, 메뉴 조합 통계, 학습 데이터는 모두 매장 PC 안에 있음. 서버와 주고받는 것은 가린 가중치와 공통 모델뿐.
+
+## 실행 방법
+
+Python 3.11, 저장소 루트에서 실행.
+
+```powershell
+python -m pip install -r commerce\requirements-lock.txt
+python -m commerce.services.merchant_api.restaurant_dataset --stores 6 --now today
+python -m commerce.services.merchant_api.serve_demo --merchants 6
+```
+
+- 두 번째 명령은 시연용 식당 6곳의 주문 기록을 만들며 15분쯤 걸림.
+- 서버가 뜨면 가게마다 주소가 출력됨. N번 가게: 키오스크 `http://127.0.0.1:810N/kiosk/merchant-N/`, POS `http://127.0.0.1:810N/pos/merchant-N/`, 사장님 화면 `http://127.0.0.1:810N/seller/merchant-N/today`.
+- 시연 계정은 `owner-N`, 비밀번호 `demo-pass-1234`.
+- 공통 모델을 설치하지 않으면 추천은 그 가게의 판매 통계(인기 메뉴, 함께 팔린 메뉴)로만 나옴. 공통 모델 설치와 시연 순서는 [시연 안내](commerce/services/merchant_api/DEMO.md).
+- 연합학습 라운드만 따로 보려면 `python -m commerce.deploy.fl_demo`. 아래 명령은 작은 모델로 보호 라운드를 두 번 돌리고 전체 흐름을 확인함([로컬 실행](commerce/deploy/README.md)).
 
 ```text
 python -m commerce.deploy.fl_demo --mode protected --rounds 2 --rehearse
 ```
 
-## 개발 시작
+## 팀
+
+| 이름 | 맡은 부분 | 한 일 |
+|---|---|---|
+| 이건 ([@DGUCSE-geonlee22](https://github.com/DGUCSE-geonlee22)) | 판매자 앱 | 사장님 화면, POS와 키오스크의 주문 및 결제 화면 개발. 시연용 가게 데이터 제작, 시연 서버 운영 |
+| 이민성 ([@2-mean](https://github.com/2-mean)) | 추천 모델 | 관련 연구 조사, 추천 실험 설계와 분석, 키오스크 장바구니 추천 모델 개발. 매장 PC의 추천 기능 구현, 팀 개발 규칙과 자동 검사 환경 정리 |
+| 이지우 ([@ziwoo0120](https://github.com/ziwoo0120)) | 연합학습 | 매장과 서버 사이 데이터 형식 정의, 연합학습 서버와 클라이언트 개발. 매장별 학습 결과를 안전하게 모으는 기능 구현, 통합 테스트 |
+
+발표 자료와 보고서는 셋이 함께 작성.
+
+![프로젝트 수행 과정과 역할](docs/images/readme/timeline.png)
+
+- 지도교수 권세진 교수님, 기업 멘토 박종일 상무님((주)하렉스인포텍)
+
+## 개발
+
+### 개발 시작
 
 **사람과 에이전트 모두 [AGENTS.md](AGENTS.md)를 먼저 읽습니다.** 공통 규칙·소유권·검사 기준이 거기 있고, 도구별 지시 파일(`CLAUDE.md` 등)은 그 문서를 가리키는 포인터일 뿐입니다. 이후 순서는 [팀 시작 안내](docs/team/start.md) → 자기 역할 카드이며, 설계 문서를 미리 다 읽을 필요는 없습니다.
 
@@ -64,7 +140,7 @@ python -m commerce.deploy.fl_demo --mode protected --rounds 2 --rehearse
 
 팀원과 개발 도구는 저장소의 같은 문서를 사용합니다. 별도 내부 ZIP은 필요 없습니다.
 
-## 검사
+### 검사
 
 Python 3.11 가상환경에서 개발 의존성을 준비한 뒤 프로젝트 루트에서 실행합니다.
 
@@ -86,7 +162,7 @@ CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 
 `contracts`는 입력 형태와 의미 규칙을, `scaffold`는 객체 연결을 검사합니다. `business`는 역할별 게이트(`a1`·`b1`·`b2`·`c1`)와 통합 게이트(`g2`·`g3`·`g4`)를 모두 돌려 실패가 없는지 봅니다. 게이트의 종료 코드 3은 구현된 검사는 통과했지만 남은 항목이 있다는 뜻이고, 남은 항목은 출력에 나옵니다. 로컬 smoke는 서비스를 기동했다가 종료합니다. 이 검사들은 모델 품질이나 실데이터 보호를 증명하지 않습니다.
 
-## 구성
+### 구성
 
 ```text
 ├── .gitlab/                     MR · 이슈 템플릿
@@ -130,3 +206,14 @@ CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 기존 Graph-FL 연구는 Git 이력에 보존합니다. [fedcommerce/](fedcommerce/README.md)의 이전 탐색 분석 스크립트는 B의 출발점으로만 공개한 참고 자료이며 현행 계약을 따르지 않고 게이트 대상도 아닙니다.
 
 원자료·개인별 파생 데이터·DB·인증 정보는 저장소에 포함하지 않습니다. 모델 파일은 `commerce/models/releases/` 아래에 공개 데이터(Instacart 2017, DHRD Stockholm)로 학습한 공통 base release 묶음만 출처 기록과 함께 둡니다. 이 묶음도 GitHub 공개 저장소로 복사됩니다. 가중치에는 원자료 행이 없고, 데이터 이용 조건(Instacart "as-is, 비상업적 사용", DHRD MIT)에 맞는 비상업 학교 과제라서 허용합니다. Dunnhumby로 학습한 모델은 두지 않습니다([데이터](docs/design/data.md) §6).
+
+## 개발 기록
+
+2026년 10월 팀원의 GitHub 계정에 문제가 생겨 GitLab으로 옮겨 작업을 마치고, 완성본을 이 저장소로 옮김. 그 기간의 MR 목록은 [개발 기록](docs/history/gitlab-mr-log.md).
+
+작업은 gitlab.com의 비공개 그룹 저장소 https://gitlab.com/JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11 에서 합니다. **최종 제출은 GitHub 공개 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11입니다.** GitLab `main`을 push mirror로 GitHub `main`에 계속 복사하므로, GitHub에서는 PR을 열거나 직접 push하지 않습니다. 2026-10-13까지의 PR·이슈 기록은 GitHub에 그대로 남아 있습니다([작업 규칙](docs/team/working-agreement.md) §7).
+
+## 참고
+
+- HAREX GCI: 메뉴 이름의 의미 벡터로 여러 매장을 함께 학습하는 선행 연구(AAAI 2024). 이 저장소의 HAREX 방식은 공개 논문을 다시 구현한 것으로, 실제 HAREX 시스템이 아님.
+- Delivery Hero Recommendation Dataset (MIT), Meituan Takeout Recommendation Dataset (CC BY 4.0), Instacart Market Basket Analysis (비상업 이용).
