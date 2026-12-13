@@ -191,7 +191,7 @@
     var t = S.ticket, r = S.recommend, box = $('rec-strip');
     var tabs = [];
     var cartTitle = {model: '담은 메뉴 다음에 고를 메뉴', together: '담은 메뉴와 같이 나가는 메뉴'}[r.cart_mode] || '오늘 많이 찾는 메뉴';
-    var cartSub = r.cart_mode === 'model' ? 'AI 예측(지난 주문 ' + r.cart_orders + '건 기준)과 주문 기록을 줄마다 표시'
+    var cartSub = r.cart_mode === 'model' ? '담은 메뉴를 보고 AI가 고른 메뉴와 주문 기록을 줄마다 표시'
       : r.cart_mode === 'together' ? '이 가게 결제 기록에서 센 조합' : '최근 30일 판매 순';
     tabs.push({k: 'cart', label: t.lines.length ? (r.cart_mode === 'model' ? 'AI 같이 주문' : '같이 주문') : '인기', title: cartTitle, sub: cartSub, items: r.cart, mark: r.cart_mode === 'model' ? 'cartai' : 'cart'});
     if (!tabs.some(function (x) { return x.k === recTab; })) recTab = tabs[0].k;
@@ -201,7 +201,7 @@
     if (!cur.items.length) html += '<div class="rec-empty">추천할 메뉴가 없습니다</div>';
     cur.items.slice(0, 4).forEach(function (m) {
       var meta = '';
-      if (cur.mark === 'cartai' && m.orders) meta = '<span class="ri-mark">AI 예측 · 주문 ' + m.orders + '건 상위</span>' + (m.pop_rank ? '<span class="ri-mark ' + (m.pop_rank > 5 ? '' : 'pop') + '">인기 ' + m.pop_rank + '위</span>' : '');
+      if (cur.mark === 'cartai' && m.ai) meta = '<span class="ri-mark">AI 예측</span>' + (m.pop_rank ? '<span class="ri-mark ' + (m.pop_rank > 5 ? '' : 'pop') + '">인기 ' + m.pop_rank + '위</span>' : '');
       else meta = m.with_title ? '<span class="ri-mark pop">' + esc(m.with_title) + '와 ' + m.times + '번</span>' : '<span class="ri-mark pop">' + m.times + '개 팔림</span>';
       html += '<button type="button" class="rec-item" data-add="' + m.item_id + '">' + (m.photo ? '<img src="' + photoUrl(m.photo) + '" alt="">' : '<span class="ph">' + esc(m.title.slice(0, 1)) + '</span>') +
         '<span><span class="ri-name">' + esc(m.title) + '</span><span class="ri-meta"><span>' + won(m.price) + '</span>' + meta + '</span></span></button>';

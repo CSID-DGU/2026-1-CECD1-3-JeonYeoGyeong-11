@@ -86,9 +86,9 @@ FL 클라이언트는 **판매자별 데이터·추천·학습을 처리하는 �
 주문이 B로 가는 규칙(`pos_service.py`):
 
 - 손님 정보는 받지 않는다(D0036, 2026-11-17 회의). POS와 키오스크 모두 전화번호·회원·포인트 적립·학습 동의가 없고, 가게 DB에 회원 표가 없다. 그 전에 만든 가게 DB는 앱이 시작할 때 회원 표와 열을 지운다.
-- 모든 결제는 결제마다 다른 `guest-<ticket>` ID로 B에 간다. v1 계약이 customer_id_local을 요구해서 주문마다 하나씩 쓰는 값이다. B 런타임이 v2를 받으면 D0037에 따라 구매자 식별자 없는 v2로 옮긴다. 바스켓은 B의 기록에 들어가지만 두 방문이 이어지지 않는다. 추천 입력은 담은 메뉴뿐이다(`cart_model.py`: 담은 메뉴가 든 지난 주문들에 대한 모델 예측을 모은다).
-- 그래서 지금 모델(architecture_version 1·2, 같은 손님의 다음 방문으로 학습)에는 이 가게의 학습 예제가 없다. 마감 뒤 맞춤 학습은 `insufficient_data`로 건너뛴다. 장바구니로 학습하는 모델 G(D0038, !107 병합)가 B runtime에 연결되면(OQ24, !113) 풀린다.
-- 환불해도 완료 주문과 purchase_event는 남는다. purchase_event.v1에 철회가 없기 때문이며 화면에 그렇게 적는다.
+- 매장 결제는 구매자 필드가 없는 `purchase_event.v2`로 B에 간다(D0037). 가게 DB의 주문 표에만 결제마다 다른 `guest-<ticket>` ID가 남고 B에는 가지 않는다. 바스켓은 B의 기록에 들어가지만 두 방문이 이어지지 않는다. 이미 v1로 보낸 지난 주문은 다시 보내지 않는다(같은 ID의 다른 본문은 DUPLICATE_EVENT). 추천 입력은 담은 메뉴뿐이다(`cart_picks.py`: 담은 메뉴를 `recommendation_request.v2`로 보내고 B의 `kiosk_cart` base가 점수를 낸다, interfaces.md §4.2).
+- 판매자 앱의 기본 variant는 `kiosk_cart`(모델 G, architecture_version 3, D0038·D0039)다. 지난 모델(architecture_version 1·2, 같은 손님의 다음 방문으로 학습)에는 이 가게의 학습 예제가 없었고, 모델 G는 장바구니로 학습한다. 마감 뒤 맞춤 학습(`personalization`)은 text 계열에만 있고 kiosk_cart에는 없다(NOT_FOUND).
+- 환불해도 완료 주문과 purchase_event는 남는다. purchase_event에 철회가 없기 때문이며 화면에 그렇게 적는다.
 - 일일 마감(`POST /pos/{s}/close`)이 학습 하루의 끝이다. 하루 합계를 남기고 같은 PC에서 개인화 학습(`personalization.start`)을 바로 돌린다. 라운드 전송 자체는 C의 FL client가 한다.
 
 보호 집계는 여러 입력의 합을 서버가 얻고 개별 입력을 숨기는 방식이다. 참여자가 많다는 사실, HTTPS, 업데이트 삭제만으로 이를 대신하지 않는다. [Secure Aggregation 원 논문](https://research.google/pubs/practical-secure-aggregation-for-privacy-preserving-machine-learning/)의 보장도 선택 프로토콜·참여/이탈·공모 가정 아래 성립한다.

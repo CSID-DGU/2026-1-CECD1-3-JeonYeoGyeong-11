@@ -8,11 +8,12 @@ A order that is accepted and completed at once, so the purchase_event reaches B 
 same outbox as every other order (interfaces.md §2). Nothing else about the ticket goes to B.
 
 No buyer is ever identified (D0036; the membership feature was removed after the 2026-11-17
-meeting): the POS and the kiosk take no phone number, keep no member, points or consent. The
-v1 contracts still need a customer_id_local, so every check gets its own one-off id
-(guest-<ticket>): B learns from the basket and can never link two visits.
+meeting): the POS and the kiosk take no phone number, keep no member, points or consent. A's
+own order table still needs a customer_id_local, so every check gets its own one-off id
+(guest-<ticket>); the purchase goes to B as purchase_event.v2, which has no buyer field at all
+(D0037), so B learns from the basket and can never link two visits.
 
-Refunds: a refunded ticket keeps its completed order, because purchase_event.v1 has no
+Refunds: a refunded ticket keeps its completed order, because purchase_event has no
 retraction (a team decision if one is wanted); the screen says so.
 """
 from __future__ import annotations
