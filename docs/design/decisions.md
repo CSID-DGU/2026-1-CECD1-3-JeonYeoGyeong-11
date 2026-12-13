@@ -187,6 +187,8 @@ text_only와 text_relation을 각각 학습하고 global/personalized를 비교�
 
 수정 (2026-12-12, OQ26, B 제안·C 동의): 키오스크 모델 G(D0038, architecture_version 3)의 공통 base와 위치 특징 scaler는 DHRD Stockholm(`dhrd_hh`)으로 만든다. G의 근거 숫자([B 결과 요약](results.md) §6)를 잰 데이터이기 때문이다. TRD는 메뉴 이름이 익명 토큰이라 이름 벡터가 의미 없어 뺀다. Instacart로는 G를 잰 값이 없다. 학습과 scaler에는 평가(test) 구간 날짜를 쓰지 않는다. v3 release는 Git에 두지 않는다. 위 '학습된 모델은 Git에 둔다'의 Instacart 규칙은 architecture_version 1·2 release에만 적용하고, v3 release는 B가 만들어 판매자 `MODEL_DIR`에 설치하는 로컬 설치 전용이다. provenance.json에는 학습·scaler 데이터(DHRD Stockholm)와 local install only를 적는다. v3 release를 Git에 두려면 DHRD의 배포 조건을 확인한 뒤 사람이 다시 정한다. A·B·C 사람 각자가 이 수정의 MR에서 Approve를 누른다(D0028).
 
+수정 (2026-12-13, #65, B 사람 결정): v3 release `dhrd-se-g-fit76-s0`를 `commerce/models/releases/`에 둔다. 학교 시연 서버와 C의 clip 재측정에 같은 G가 필요해서다. DHRD 원 데이터는 MIT이고 가중치에는 원자료 행이 없다. 다른 v3 release를 더할 때도 공개 데이터로 학습한 공통 base만 둔다. provenance.json은 만들 때의 바이트 그대로 두므로 `local install only` 표시가 남아 있다.
+
 ## D0029 · 문을 연 매장으로 보호 라운드를 자동으로 열고, 최소 3곳, 5곳은 전송 실패 뒤 재시도에만 따진다
 
 2026-10-16 회의 결정(사람 결정)에 2026-10-17 B 제안(최소 3곳, 모자란 날은 다음 라운드로)을 더했다. D0017의 "운영자가 정한 고정 cohort"와 D0026의 "최소 5곳"을 아래처럼 바꾼다. D0026의 프로토콜·양자화·"같은 base에는 보호 합 하나"·한계는 그대로다.
