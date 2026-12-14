@@ -213,7 +213,7 @@ CONTRACTS OK: schemas=<n> fixtures=<n> failures=0
 
 2026년 10월 팀원의 GitHub 계정에 문제가 생겨 GitLab으로 옮겨 작업을 마치고, 완성본을 이 저장소로 옮김. 그 기간의 MR 목록은 [개발 기록](docs/history/gitlab-mr-log.md).
 
-작업은 gitlab.com의 비공개 그룹 저장소 https://gitlab.com/JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11 에서 합니다. **최종 제출은 GitHub 공개 저장소 CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11입니다.** GitLab `main`을 push mirror로 GitHub `main`에 계속 복사하므로, GitHub에서는 PR을 열거나 직접 push하지 않습니다. 2026-10-13까지의 PR·이슈 기록은 GitHub에 그대로 남아 있습니다([작업 규칙](docs/team/working-agreement.md) §7).
+2026-10-13부터 2026-12-14까지의 작업은 gitlab.com의 비공개 그룹 저장소 JeonYeoGyeong/2026-1-CECD1-3-JeonYeoGyeong-11에서 했고, 최종 제출본인 이 GitHub 공개 저장소(CSID-DGU/2026-1-CECD1-3-JeonYeoGyeong-11)에는 2026-12-14에 GitLab `main`의 기록을 한 번에 옮김. 그 뒤로 두 저장소를 자동으로 맞추는 설정은 없음. 2026-10-13까지의 PR·이슈 기록은 이 저장소에 그대로 남아 있음([작업 규칙](docs/team/working-agreement.md) §7).
 
 ## 참고
 
